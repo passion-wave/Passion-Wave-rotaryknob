@@ -1,17 +1,21 @@
-# Firmware and integration 4.0.0-alpha.1
+# Firmware and integration 4.0.0-beta.1
 
-Orbit adds five day and night display profiles to the 360 × 360 RotaryKnob.
-This candidate includes the S3 renderer and rotary changes, the Bridge
-capability extension, and the Home Assistant integration with retained V3
-transport compatibility.
+Orbit brings Glass, Drive, Precision, Hearth and Buddy to the RotaryKnob in
+Day and Night. The display retains the V3 light, media, weather, timer, alarm,
+radar, photos and house routes. Kelvin is available for assigned lights that
+report a colour-temperature range.
 
-## Release evidence
+The knob applies continuous edits immediately on screen and sends the latest
+value after 250 milliseconds without rotation. Buddy enforces its local
+brightness and volume bounds and limits indirect commands. Home Assistant
+keeps the existing V3 runtime envelope and sends Orbit capabilities only to
+Bridges that advertise the additional action.
 
-- The Orbit HTML comparison renders 80 fixed RGB565 reference frames.
-- Native Factory and OTA binary checks and the exact candidate fingerprints are
-  reported by the Control release pipeline.
-- The USB test device requires separate identification of the Bridge and
-  Display ports before its Spotify firmware can be replaced.
-- V4 display, touch, haptics, and the test hardware's live HA interaction
-  require physical verification. The existing Timo and Marco V3 processors
-  are outside the firmware rollout.
+## Test evidence
+
+- The browser reference generates 80 RGB565 frames from the supplied simulator.
+- The Home Assistant suite runs the V3 runtime-envelope and V4 Kelvin tests.
+- Consult the Control receipt for the supported ESPHome configurations, binary
+  hashes and automated distribution checks.
+- Physical colour, input, rendered transition and live adoption checks are
+  tracked independently from automated checks.
