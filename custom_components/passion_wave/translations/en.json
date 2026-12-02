@@ -64,6 +64,7 @@
   },
   "options": {
     "error": {
+      "orbit_profile_unavailable": "The Orbit profile is unavailable. Try again when the display is connected.",
       "invalid_s3_device": "The selected display does not provide the required PassionWave target entities.",
       "invalid_bridge_registration_entity": "The selected entity is not the PassionWave registration entity of an ESPHome bridge.",
       "invalid_product_name": "Enter a product name with no more than 32 characters.",
@@ -94,6 +95,7 @@
           "light_slot_1": "Light position 1",
           "light_slot_2": "Light position 2",
           "light_slot_3": "Light position 3",
+          "orbit_profile": "Orbit display profile",
           "light_slot_4": "Light position 4"
         }
       },

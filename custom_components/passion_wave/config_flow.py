@@ -26,6 +26,7 @@ from .const import (
     CONF_BRIDGE_REGISTRATION_UNIQUE_ID,
     CONF_MA_CONFIG_ENTRY_ID,
     CONF_MEDIA_PLAYER,
+    CONF_ORBIT_PROFILE,
     CONF_PRODUCT_NAME,
     CONF_S3_CONFIG_ENTRY_ID,
     CONF_S3_HOST,
@@ -36,11 +37,13 @@ from .const import (
     LIBRARY_FILTER_KEYS,
     LIBRARY_SELECTION_LIMIT,
     MEDIA_ENTITY_ORIGINAL_NAME,
+    ORBIT_PROFILE_ORIGINAL_NAME,
     SHOW_ALL,
     S3_PROJECT_NAME,
     canonical_original_name,
     original_name_matches,
 )
+from .entity import entity_by_original_name
 from .identity import (
     logical_product_title,
     normalized_product_name,
@@ -788,6 +791,13 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
         self._pending_data: dict[str, Any] = {}
         self._catalogs: dict[str, list[dict[str, str]]] = {}
         self._library_error = False
+        self._orbit_profile: str | None = None
+
+    def _orbit_profile_entity(self, s3_id: str | None) -> str | None:
+        if not s3_id:
+            return None
+        return entity_by_original_name(self.hass, s3_id, ORBIT_PROFILE_ORIGINAL_NAME)
+
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -862,7 +872,23 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Update the four light positions before optional media filters."""
         defaults = {**self._entry.data, **self._entry.options}
+        s3_id = self._pending_data.get(CONF_S3_CONFIG_ENTRY_ID)
+        entity_id = self._orbit_profile_entity(s3_id)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        schema = _lights_schema(self.hass, defaults)
+        orbit_options = state.attributes.get("options", ()) if state else ()
+        if state is not None and state.state in orbit_options:
+            schema = schema.extend(
+                {
+                    vol.Optional(CONF_ORBIT_PROFILE, default=state.state):
+                        selector.SelectSelector(selector.SelectSelectorConfig(
+                            options=list(orbit_options),
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )),
+                }
+            )
         if user_input is not None:
+            self._orbit_profile = user_input.pop(CONF_ORBIT_PROFILE, None)
             self._pending_data.update(user_input)
             try:
                 self._catalogs = await _async_load_catalogs(
@@ -873,7 +899,7 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
             return await self.async_step_library()
         return self.async_show_form(
             step_id="lights",
-            data_schema=_lights_schema(self.hass, defaults),
+            data_schema=schema,
         )
 
     async def async_step_library(
@@ -881,6 +907,31 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Update the visible Music Assistant entries."""
         defaults = {**self._entry.data, **self._entry.options}
+        if user_input is not None and self._orbit_profile is not None:
+            entity_id = self._orbit_profile_entity(
+                self._pending_data.get(CONF_S3_CONFIG_ENTRY_ID)
+            )
+            state = self.hass.states.get(entity_id) if entity_id else None
+            try:
+                if (
+                    state is None
+                    or state.state in ("unknown", "unavailable")
+                    or self._orbit_profile not in state.attributes.get("options", ())
+                ):
+                    raise HomeAssistantError("The Orbit profile selector is unavailable")
+                if state.state != self._orbit_profile:
+                    await self.hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {"entity_id": entity_id, "option": self._orbit_profile},
+                        blocking=True,
+                    )
+            except HomeAssistantError:
+                return self.async_show_form(
+                    step_id="library",
+                    data_schema=_library_schema(self._catalogs, {**defaults, **user_input}),
+                    errors={"base": "orbit_profile_unavailable"},
+                )
         if user_input is not None:
             return self.async_create_entry(
                 title="",

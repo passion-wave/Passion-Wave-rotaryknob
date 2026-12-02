@@ -1,0 +1,401 @@
+script:
+  - id: orbit_apply_backlight
+    mode: restart
+    parameters:
+      standby: bool
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(display_sleeping);'
+          then:
+            - light.turn_on:
+                id: display_backlight
+                brightness: !lambda |-
+                  const int target = orbit::display.backlight();
+                  if (id(display_charge_dimmed))
+                    return std::min(target, id(display_dim_brightness_percent)) / 100.0f;
+                  return target / 100.0f;
+                transition_length: !lambda 'return standby ? 600U : 150U;'
+
+  - id: orbit_show_page
+    mode: restart
+    parameters:
+      page: int
+      direction: int
+    then:
+      - lambda: |-
+          using orbit::Page;
+          using ui_next::View;
+          const auto destination = static_cast<Page>(page);
+          orbit::rotary.reset();
+          if (!orbit::display.built()) return;
+          if (destination <= Page::More) {
+            orbit::display.show(destination, direction);
+            ui_next::framework.show(static_cast<View>(destination));
+            id(current_page) = 20 + page;
+            if (destination == Page::Media) id(control_mode) = 1;
+            return;
+          }
+          if (destination == Page::Radar) {
+            const auto back = static_cast<View>(orbit::display.last_primary());
+            ui_next::framework.show_legacy(back);
+            id(show_rain_radar_page).execute();
+            return;
+          }
+          if (destination == Page::Standby) {
+            ui_next::framework.close_modal();
+            orbit::display.show(destination, direction);
+            id(current_page) = 7;
+            id(orbit_apply_backlight).execute(true);
+            return;
+          }
+          ui_next::framework.close_modal();
+          orbit::display.show(destination, direction);
+          id(current_page) = destination == Page::Menu ? 25 : 26;
+
+  - id: orbit_update_targets
+    mode: restart
+    then:
+      - lambda: |-
+          const int slot = std::clamp(id(light_source_index), 0, 3);
+          const std::string *entities[] = {&id(light_slot_1_entity_text).state,
+            &id(light_slot_2_entity_text).state, &id(light_slot_3_entity_text).state,
+            &id(light_slot_4_entity_text).state};
+          const std::string &entity = *entities[slot];
+          const bool target_changed = slot != id(orbit_light_slot) || entity != id(orbit_light_entity);
+          if (target_changed) {
+            id(orbit_kelvin_pending) = false;
+            id(light_pending_brightness_sync) = false;
+            id(orbit_opt_light_active) = false;
+            id(light_local_change_deadline_ms) = 0;
+            id(orbit_light_slot) = slot;
+            id(orbit_light_entity) = entity;
+            orbit::display.select_kelvin(false);
+            orbit::rotary.reset();
+          }
+          if (id(orbit_opt_light_active) &&
+              orbit::due(millis(), id(light_local_change_deadline_ms))) {
+            id(orbit_opt_light_active) = false;
+            if (!id(demo_mode_active)) {
+              const bool on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};
+              const int brightness[] = {id(light_1_brightness_pct), id(light_2_brightness_pct),
+                id(light_3_brightness_pct), id(light_4_brightness_pct)};
+              id(light_brightness_pct) = on[slot] ? brightness[slot] : 0;
+            }
+          }
+          if (id(orbit_profile_brightness_pending) && !id(display_sleeping)) {
+            id(orbit_profile_brightness_pending) = false;
+            id(orbit_apply_backlight).execute(id(current_page) == 7);
+          }
+          const bool bridge = id(dual_mcu_ha_bridge_ready);
+          const bool demo = id(demo_mode_active);
+          const bool configured = entity.rfind("light.", 0) == 0 &&
+            entity.rfind("light.passion_wave_light_", 0) != 0;
+          const auto &caps = id(orbit_ha_targets);
+          const size_t base = 1 + 7 * slot;
+          const auto read = [&caps](size_t i) -> uint16_t {
+            return static_cast<uint16_t>(caps[i]) | (static_cast<uint16_t>(caps[i + 1]) << 8);
+          };
+          const bool extended = bridge && id(orbit_ha_targets_ready);
+          orbit::Temperature temperature{};
+          if (demo && slot == 0) {
+            temperature = {2200, 6500, static_cast<uint16_t>(
+              id(orbit_kelvin_value) > 0 ? id(orbit_kelvin_value) : 3000)};
+          } else if (extended && configured) {
+            temperature = {read(base + 1), read(base + 3), read(base + 5)};
+          }
+          if (temperature.supported()) {
+            if (id(orbit_kelvin_pending) || (id(orbit_opt_light_active) &&
+                !orbit::due(millis(), id(light_local_change_deadline_ms)))) {
+              if (id(orbit_kelvin_value) > 0)
+                temperature.current = temperature.clamp(id(orbit_kelvin_value));
+            } else {
+              id(orbit_kelvin_value) = temperature.current;
+            }
+          } else {
+            id(orbit_kelvin_value) = 0;
+          }
+          const bool light_ready = demo || (bridge && configured &&
+            (extended ? caps[base] != 0 : id(dual_mcu_runtime_authoritative)));
+          orbit::display.light_target(light_ready, temperature);
+          const bool media_configured = id(media_effective_entity_id).rfind("media_player.", 0) == 0 &&
+            id(media_effective_entity_id) != "media_player.passion_wave_media";
+          orbit::display.media_ready(demo || (bridge && media_configured &&
+            (extended ? caps[0] != 0 : id(dual_mcu_runtime_authoritative))));
+          const bool lamp_on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};
+          const int lamp_brightness[] = {id(light_1_brightness_pct), id(light_2_brightness_pct),
+            id(light_3_brightness_pct), id(light_4_brightness_pct)};
+          const bool light_confirmed = orbit::display.kelvin_selected()
+            ? extended && read(base + 5) == id(orbit_kelvin_value)
+            : lamp_on[slot] == id(orbit_opt_light_on) &&
+              (!lamp_on[slot] || lamp_brightness[slot] == id(light_brightness_pct));
+          orbit::display.pending(
+            !demo && id(orbit_opt_light_active) && !light_confirmed &&
+                !id(light_pending_brightness_sync) && !id(orbit_kelvin_pending),
+            id(media_volume_confirmation_pending) && !id(media_pending_volume_sync));
+
+  - id: orbit_touch
+    mode: restart
+    parameters:
+      input: int
+    then:
+      - lambda: |-
+          using orbit::Input;
+          using orbit::Page;
+          using ui_next::Action;
+          const auto action = static_cast<Input>(input);
+          const auto current = orbit::display.page();
+          const auto &profile = orbit::display.profile();
+          if (action == Input::None) return;
+          id(ui_last_activity_ms) = millis();
+          id(play_haptic_feedback).execute();
+          const auto show = [&](Page page) { id(orbit_show_page).execute(static_cast<int>(page), 1); };
+          const bool media_safe = orbit::display.media_ready() &&
+            (!profile.buddy() || (id(orbit_confirmed_volume) >= 0 &&
+              id(orbit_confirmed_volume) <= profile.volume_limit()));
+          switch (action) {
+            case Input::Back:
+              if (current == Page::Standby) {
+                show(orbit::display.last_primary());
+                id(orbit_apply_backlight).execute(false);
+              } else if (current == Page::Menu) {
+                id(show_weather_screensaver).execute();
+              } else if (current == Page::Profiles) {
+                show(Page::More);
+              } else {
+                show(Page::Menu);
+              }
+              break;
+            case Input::Open:
+              if (current == Page::Profiles && !profile.buddy()) {
+                auto call = id(orbit_profile_control).make_call();
+                call.set_option(std::string(orbit::profiles[orbit::display.profile_target()]));
+                call.perform();
+                show(Page::More);
+              } else if (current == Page::Menu) {
+                const auto destination = orbit::display.menu_target();
+                if (destination == Page::Standby) id(show_weather_screensaver).execute();
+                else show(destination);
+              }
+              break;
+            case Input::FocusPrevious: orbit::display.focus(-1); break;
+            case Input::FocusNext: orbit::display.focus(1); break;
+            case Input::LightTarget:
+              id(cycle_light_source).execute();
+              id(orbit_update_targets).execute();
+              break;
+            case Input::Brightness:
+              id(orbit_kelvin_pending) = false;
+              orbit::display.select_kelvin(false);
+              orbit::rotary.reset();
+              break;
+            case Input::Kelvin:
+              id(light_pending_brightness_sync) = false;
+              orbit::display.select_kelvin(true);
+              orbit::rotary.reset();
+              break;
+            case Input::Toggle:
+              if (current == Page::Light && orbit::display.light_ready()) {
+                const bool on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};
+                const int slot = std::clamp(id(light_source_index), 0, 3);
+                const bool was_on = id(orbit_opt_light_active) ? id(orbit_opt_light_on) : on[slot];
+                id(orbit_kelvin_pending) = false;
+                id(light_pending_brightness_sync) = false;
+                const int target = was_on ? 0 : profile.brightness(40);
+                id(orbit_set_brightness).execute(target, true);
+              } else if (current == Page::Media && (media_safe ||
+                         (orbit::display.media_ready() && orbit::display.playing()))) {
+                id(media_pending_volume_sync) = false;
+                id(media_toggle_play).execute();
+              }
+              break;
+            case Input::Previous:
+              if (media_safe) id(ui_next_media_previous).execute();
+              break;
+            case Input::Next:
+              if (media_safe) id(ui_next_media_next).execute();
+              break;
+            case Input::Library:
+              if (!profile.buddy() && orbit::display.media_ready()) id(ui_next_open_media_picker).execute();
+              break;
+            case Input::Extra:
+              if (current == Page::Light && !profile.buddy())
+                ui_next::framework.orbit_action(Action::LIGHT_PRESETS);
+              else if (current == Page::Media)
+                ui_next::framework.orbit_action(Action::MEDIA_DETAILS);
+              else if (current == Page::Weather)
+                ui_next::framework.orbit_action(Action::WEATHER_DETAILS);
+              break;
+            case Input::Timer:
+              if (current == Page::More) show(Page::Time);
+              else id(timer_start_pause).execute();
+              break;
+            case Input::TimerReset: id(timer_reset).execute(); break;
+            case Input::Alarm:
+              ui_next::framework.show_legacy(ui_next::View::TIME);
+              id(show_alarm_page).execute();
+              break;
+            case Input::Radar: show(Page::Radar); break;
+            case Input::Photos:
+              ui_next::framework.show_legacy(ui_next::View::MORE);
+              id(show_photo_page).execute();
+              break;
+            case Input::House:
+              ui_next::framework.show_legacy(ui_next::View::MORE);
+              id(show_house_page).execute();
+              break;
+            case Input::Settings:
+              ui_next::framework.show_legacy(ui_next::View::MORE);
+              id(show_settings_page).execute();
+              break;
+            case Input::Profiles:
+              if (!profile.buddy()) show(Page::Profiles);
+              break;
+            case Input::None: break;
+          }
+
+  - id: orbit_set_brightness
+    mode: restart
+    parameters:
+      target: int
+      immediate: bool
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          id(light_brightness_pct) = target;
+          id(orbit_opt_light_active) = true;
+          id(orbit_opt_light_on) = target > 0;
+          id(light_local_change_deadline_ms) = now + orbit::echo_hold_ms;
+          id(light_sync_deadline_ms) = now + (immediate ? 0 : orbit::send_delay_ms);
+          id(light_pending_brightness_sync) = true;
+          id(light_ui_dirty) = true;
+          const char *names[] = {id(light_slot_1_label_text).state.c_str(),
+            id(light_slot_2_label_text).state.c_str(), id(light_slot_3_label_text).state.c_str(),
+            id(light_slot_4_label_text).state.c_str()};
+          orbit::display.light(names[std::clamp(id(light_source_index), 0, 3)], target, target > 0);
+          if (immediate) id(orbit_dispatch_continuous).execute();
+
+  - id: orbit_rotate
+    mode: restart
+    parameters:
+      steps: int
+    then:
+      - lambda: |-
+          using orbit::Input;
+          using orbit::Page;
+          const auto current = orbit::display.page();
+          const auto &profile = orbit::display.profile();
+          if (current == Page::Standby) {
+            id(orbit_touch).execute(static_cast<int>(Input::Back));
+            return;
+          }
+          if (current == Page::Menu || current == Page::Profiles || current == Page::Weather) {
+            orbit::display.focus(steps);
+            return;
+          }
+          const uint32_t now = millis();
+          const int scaled = orbit::rotary.scale(steps, now, profile);
+          if (current == Page::Light && orbit::display.light_ready()) {
+            if (orbit::display.kelvin_selected()) {
+              const bool lamp_on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};
+              const int slot = std::clamp(id(light_source_index), 0, 3);
+              if (!(id(orbit_opt_light_active) ? id(orbit_opt_light_on) : lamp_on[slot])) return;
+              const auto &wire = id(orbit_ha_targets);
+              const size_t base = 1 + 7 * slot;
+              const auto read = [&wire](size_t i) -> int {
+                return static_cast<int>(wire[i]) | (static_cast<int>(wire[i + 1]) << 8);
+              };
+              const bool demo = id(demo_mode_active);
+              const int minimum = demo ? 2200 : read(base + 1);
+              const int maximum = demo ? 6500 : read(base + 3);
+              if (minimum <= 0 || maximum <= minimum) return;
+              const int prior = id(orbit_kelvin_value) > 0
+                ? id(orbit_kelvin_value) : (minimum + maximum) / 2;
+              const int target = std::clamp(prior + 100 * scaled, minimum, maximum);
+              if (target == prior) {
+                if (id(orbit_kelvin_pending)) id(orbit_kelvin_deadline) = now + orbit::send_delay_ms;
+                if (id(orbit_opt_light_active)) id(light_local_change_deadline_ms) = now + orbit::echo_hold_ms;
+                return;
+              }
+              id(orbit_kelvin_value) = target;
+              id(orbit_kelvin_pending) = true;
+              id(orbit_kelvin_deadline) = now + orbit::send_delay_ms;
+              id(orbit_opt_light_active) = true;
+              id(orbit_opt_light_on) = true;
+              id(light_local_change_deadline_ms) = now + orbit::echo_hold_ms;
+              orbit::display.light_target(true, {static_cast<uint16_t>(minimum),
+                static_cast<uint16_t>(maximum), static_cast<uint16_t>(target)});
+            } else {
+              const int prior = id(light_brightness_pct);
+              if (prior == 0 && scaled < 0) return;
+              const int target = profile.brightness(prior + scaled * profile.brightness_step());
+              if (target == prior) {
+                if (id(light_pending_brightness_sync)) id(light_sync_deadline_ms) = now + orbit::send_delay_ms;
+                if (id(orbit_opt_light_active)) id(light_local_change_deadline_ms) = now + orbit::echo_hold_ms;
+                return;
+              }
+              id(orbit_set_brightness).execute(target, false);
+            }
+          } else if (current == Page::Media && orbit::display.media_ready()) {
+            const int prior = static_cast<int>(lroundf(id(display_volume_level) * 100.0f));
+            const int target = profile.volume(prior + scaled * profile.volume_step());
+            if (target == prior) {
+              if (id(media_pending_volume_sync)) {
+                id(media_volume_sync_deadline_ms) = now + orbit::send_delay_ms;
+                id(media_volume_confirmation_deadline_ms) = now + orbit::echo_hold_ms;
+                id(volume_override_until_ms) = now + orbit::echo_hold_ms;
+              }
+              return;
+            }
+            id(display_volume_level) = target / 100.0f;
+            id(media_pending_volume_sync) = true;
+            id(media_volume_confirmation_pending) = false;
+            id(media_volume_confirmation_target_pct) = target;
+            id(media_volume_confirmation_deadline_ms) = now + orbit::echo_hold_ms;
+            id(volume_override_active) = true;
+            id(volume_override_until_ms) = now + orbit::echo_hold_ms;
+            id(media_volume_sync_deadline_ms) = now + orbit::send_delay_ms;
+            orbit::display.media_volume(target);
+          } else {
+            return;
+          }
+          orbit::display.rotated();
+          id(play_haptic_feedback).execute();
+
+  - id: orbit_dispatch_continuous
+    mode: single
+    then:
+      - lambda: |-
+          const bool bridge = id(dual_mcu_ha_bridge_ready);
+          const bool demo = id(demo_mode_active);
+          const uint32_t now = millis();
+          if ((!bridge && !demo) || id(display_sleeping)) {
+            id(light_pending_brightness_sync) = false;
+            id(orbit_kelvin_pending) = false;
+            id(media_pending_volume_sync) = false;
+            return;
+          }
+          if (id(orbit_opt_light_active) && id(light_pending_brightness_sync) &&
+              orbit::due(now, id(light_sync_deadline_ms))) {
+            const int target = id(light_brightness_pct);
+            bool sent = demo;
+            if (!demo && orbit::display.light_ready()) {
+              sent = dual_mcu::link.send_ha_action(target <= 0 ? dual_mcu::HAAction::LIGHT_OFF :
+                dual_mcu::HAAction::LIGHT_BRIGHTNESS, target, id(orbit_light_entity).c_str());
+            }
+            if (sent || orbit::due(now, id(light_local_change_deadline_ms)))
+              id(light_pending_brightness_sync) = false;
+            if (demo) {
+              bool *on[] = {&id(light_1_on), &id(light_2_on), &id(light_3_on), &id(light_4_on)};
+              *on[std::clamp(id(light_source_index), 0, 3)] = target > 0;
+            }
+          }
+          if (id(orbit_kelvin_pending) && orbit::due(now, id(orbit_kelvin_deadline))) {
+            if (demo || (orbit::display.light_ready() &&
+                dual_mcu::link.send_light_kelvin(id(orbit_kelvin_value), id(orbit_light_entity).c_str())) ||
+                orbit::due(now, id(light_local_change_deadline_ms)))
+              id(orbit_kelvin_pending) = false;
+          }
+          if (id(media_pending_volume_sync) && orbit::due(now, id(media_volume_sync_deadline_ms)) &&
+              (orbit::display.media_ready() || demo))
+            id(media_sync_remote).execute();

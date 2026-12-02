@@ -1,32 +1,17 @@
-# Firmware and integration 3.0.1-beta.15
+# Firmware and integration 4.0.0-alpha.1
 
-Release summary: Fix fullscreen cover fallback, prevent cross-product pairing and add role-specific product naming
+Orbit adds five day and night display profiles to the 360 × 360 RotaryKnob.
+This candidate includes the S3 renderer and rotary changes, the Bridge
+capability extension, and the Home Assistant integration with retained V3
+transport compatibility.
 
-## Repository scope
+## Release evidence
 
-- Role: S3, Bridge and Home Assistant implementation.
-- Runtime/channel metadata: `VERSION` and the Control release contract.
-- OIDs, toolchain digests, gate durations and payload hashes: generated release receipt.
-
-## Automated evidence
-
-- The first compressed cover transfer now prepares both the media-page and
-  368×368 fullscreen buffers; fullscreen entry waits for the overscan buffer
-  and keeps the page root black.
-- Config Flow excludes processors owned by another PassionWave entry, rejects
-  stale/live cross-ownership again on submit and confirmation, and shows role,
-  MAC/ID and host before saving.
-- One product/location name creates the logical, Display and Bridge Home
-  Assistant titles, for example `Wohnzimmer_rotaryknob_Display` and
-  `Wohnzimmer_rotaryknob_Bridge`.
-- Focused onboarding/runtime regression suite: 49 passed. Integration and S3
-  fast checks passed before version preparation. The Hosted-CI Beta receipt
-  remains the build and publication authority.
-
-## Manual acceptance
-
-Beta.14 Timo evidence established no stale title, artist or cover, no
-`Keine Wiedergabe`, and a seam-free real cover. Beta.15 still requires direct
-Timo verification of the note-fallback/fullscreen transition and the revised
-name/pair confirmation flow. Marco is physically inaccessible and remains an
-open independent device gate. Remote entity state is not visual evidence.
+- The Orbit HTML comparison renders 80 fixed RGB565 reference frames.
+- Native Factory and OTA binary checks and the exact candidate fingerprints are
+  reported by the Control release pipeline.
+- The USB test device requires separate identification of the Bridge and
+  Display ports before its Spotify firmware can be replaced.
+- V4 display, touch, haptics, and the test hardware's live HA interaction
+  require physical verification. The existing Timo and Marco V3 processors
+  are outside the firmware rollout.

@@ -1,5 +1,5 @@
 substitutions:
-  project_version: "3.0.1-beta.15"
+  project_version: "4.0.0-alpha.1"
   name: "passion-wave-rotary-test-esp32"
   friendly_name: "Passion Wave RotaryKnob Test ESP32"
   passion_wave_config_entry_id: ""
@@ -214,6 +214,36 @@ api:
             dual_mcu::link.send(
               dual_mcu::MessageType::LIGHT_STATE,
               state, sizeof(state));
+    - action: passion_wave_receive_orbit_targets
+      variables:
+        session: int
+        sequence: int
+        payload: string
+      then:
+        - lambda: |-
+            if (static_cast<uint32_t>(session) != id(bridge_runtime_session) ||
+                static_cast<uint32_t>(sequence) != id(bridge_runtime_sequence) ||
+                payload.size() > 256) return;
+            StaticJsonDocument<512> doc;
+            if (deserializeJson(doc, payload)) return;
+            const auto lights = doc[1].as<JsonArrayConst>();
+            if (lights.size() != 4) return;
+            auto &state = id(bridge_orbit_targets);
+            state[0] = doc[0].as<bool>();
+            for (size_t slot = 0; slot < 4; ++slot) {
+              const auto light = lights[slot].as<JsonArrayConst>();
+              if (light.size() != 4) return;
+              const size_t p = 1 + slot * 7;
+              state[p] = light[0].as<bool>();
+              for (size_t index = 0; index < 3; ++index) {
+                const uint16_t value = light[index + 1].as<uint16_t>();
+                state[p + 1 + 2 * index] = value & 0xFF;
+                state[p + 2 + 2 * index] = value >> 8;
+              }
+            }
+            id(bridge_orbit_targets_ready) = true;
+            if (id(bridge_orbit_peer))
+              dual_mcu::link.send(dual_mcu::MessageType::ORBIT_TARGETS, state.data(), state.size());
     - action: passion_wave_receive_runtime_state
       variables:
         session: int
@@ -402,6 +432,18 @@ time:
     timezone: Europe/Berlin
 
 globals:
+  - id: bridge_orbit_peer
+    type: bool
+    initial_value: 'false'
+  - id: bridge_orbit_targets_ready
+    type: bool
+    initial_value: 'false'
+  - id: bridge_orbit_targets
+    type: std::array<uint8_t, 29>
+    initial_value: 'std::array<uint8_t, 29>{}'
+  - id: bridge_orbit_forecast
+    type: std::array<uint8_t, 3>
+    initial_value: 'std::array<uint8_t, 3>{255, 255, 255}'
   - id: bridge_integration_version
     type: std::string
     restore_value: false
@@ -2178,6 +2220,8 @@ script:
           };
           auto &state = dual_mcu::bridge_forecast_cache;
           state.daily_valid_mask = 0;
+          auto &orbit_forecast = id(bridge_orbit_forecast);
+          orbit_forecast.fill(255);
           std::string diagnostics;
           const size_t count = std::min<size_t>(5, forecasts.size());
           for (size_t index = 0; index < count; index++) {
@@ -2196,6 +2240,12 @@ script:
             state.daily_valid_mask |= static_cast<uint8_t>(1U << index);
             if (!diagnostics.empty()) diagnostics += " | ";
             diagnostics += std::to_string(index) + ":" + condition;
+            if (index < orbit_forecast.size()) {
+              const float probability = read_float(forecast["precipitation_probability"], -1.0f);
+              if (std::isfinite(probability) && probability >= 0.0f)
+                orbit_forecast[index] = static_cast<uint8_t>(std::clamp(
+                  static_cast<int>(lroundf(probability)), 0, 100));
+            }
             if (index == 0) {
               float probability =
                 read_float(forecast["precipitation_probability"], -1.0f);
@@ -2209,6 +2259,9 @@ script:
           }
           id(bridge_daily_forecast_text).publish_state(diagnostics);
           dual_mcu::link.send_weather_forecast(state);
+          if (id(bridge_orbit_peer))
+            dual_mcu::link.send(dual_mcu::MessageType::ORBIT_FORECAST,
+              orbit_forecast.data(), orbit_forecast.size());
 
   - id: cache_bridge_hourly_forecast
     mode: restart
@@ -2421,6 +2474,10 @@ script:
               std::clamp(brightness[slot], 0, 100));
           }
           dual_mcu::link.send_runtime_state(state);
+          if (id(bridge_orbit_peer) && id(bridge_orbit_targets_ready)) {
+            const auto &targets = id(bridge_orbit_targets);
+            dual_mcu::link.send(dual_mcu::MessageType::ORBIT_TARGETS, targets.data(), targets.size());
+          }
 
   - id: execute_bridge_volume
     # Latest value wins: rapid encoder detents never queue obsolete volume.
@@ -2522,6 +2579,11 @@ script:
           if (dual_mcu::bridge_forecast_cache.daily_valid_mask != 0 ||
               dual_mcu::bridge_forecast_cache.hourly_valid_mask != 0) {
             dual_mcu::link.send_weather_forecast(dual_mcu::bridge_forecast_cache);
+            if (id(bridge_orbit_peer)) {
+              const auto &orbit_forecast = id(bridge_orbit_forecast);
+              dual_mcu::link.send(dual_mcu::MessageType::ORBIT_FORECAST,
+                orbit_forecast.data(), orbit_forecast.size());
+            }
           }
       - delay: 8ms
       - lambda: |-
@@ -2701,6 +2763,8 @@ interval:
             }
             switch (frame.type) {
               case dual_mcu::MessageType::HELLO:
+                id(bridge_orbit_peer) = frame.length == 3 && frame.payload[0] == 'S' &&
+                  frame.payload[1] == '3' && frame.payload[2] == '4';
                 id(last_s3_heartbeat_ms) = millis();
                 // A rebooted peer cannot acknowledge a transfer ID from its
                 // previous session. Keep the caches, but abandon the frozen
@@ -2846,6 +2910,18 @@ interval:
                   id(bridge_light_detail_resolved_mask) &=
                     static_cast<uint8_t>(~(1U << slot));
                   id(publish_bridge_light_catalog_request).execute(slot, entity);
+                }
+                break;
+              case dual_mcu::MessageType::ORBIT_KELVIN_SET:
+                if (id(bridge_orbit_peer) && id(bridge_api_connected) && frame.length > 2) {
+                  const uint16_t value = static_cast<uint16_t>(frame.payload[0]) |
+                    (static_cast<uint16_t>(frame.payload[1]) << 8);
+                  const auto entity = dual_mcu::Link::read_string(&frame.payload[2], frame.length - 2);
+                  if (value > 0 && !entity.empty()) {
+                    id(bridge_action_count)++;
+                    id(execute_bridge_action).execute(
+                      static_cast<int>(dual_mcu::HAAction::LIGHT_KELVIN), value, entity);
+                  }
                 }
                 break;
               case dual_mcu::MessageType::HA_ACTION:

@@ -9,6 +9,7 @@
 
 #include "esphome/components/font/font.h"
 #include "lvgl.h"
+#include "orbit_ui.h"
 
 namespace ui_next {
 
@@ -140,6 +141,26 @@ class Framework {
     return true;
   }
 
+  lv_obj_t *root() const { return root_; }
+
+  void prepare_orbit() {
+    for (auto *modal : {weather_context_, light_popup_, media_context_})
+      if (modal != nullptr) lv_obj_set_parent(modal, root_);
+    set_navigation_visible(false);
+  }
+
+  bool modal_open() const {
+    return weather_context_visible_ || light_popup_visible_ || media_context_visible_;
+  }
+
+  void close_modal() {
+    set_weather_context_visible_(false);
+    set_light_popup_visible_(false, false);
+    set_media_context_visible_(false);
+  }
+
+  void orbit_action(Action action) { activate_(action); }
+
   bool built() const { return built_; }
   bool legacy_visible() const { return legacy_visible_; }
   View view() const { return current_view_; }
@@ -189,6 +210,7 @@ class Framework {
 
   void show(View view) {
     if (!built_) return;
+    if (orbit::display.built()) orbit::display.show(static_cast<orbit::Page>(view));
     if (view_initialized_ && !legacy_visible_ && current_view_ == view) return;
     const View previous = current_view_;
     if (previous == View::MEDIA && view != View::MEDIA) set_media_context_visible_(false);
@@ -197,7 +219,7 @@ class Framework {
     const bool full_style = !view_initialized_ || legacy_visible_;
     current_view_ = view;
     legacy_visible_ = false;
-    set_navigation_visible(true);
+    set_navigation_visible(!orbit::display.built());
     if (!view_initialized_) {
       for (size_t i = 0; i < 5; i++) {
         if (views_[i] == nullptr) continue;
@@ -222,6 +244,8 @@ class Framework {
     if (!built_) return;
     current_view_ = selected;
     legacy_visible_ = true;
+    orbit::display.visible(false);
+    close_modal();
     for (auto *view : views_) if (view != nullptr) lv_obj_add_flag(view, LV_OBJ_FLAG_HIDDEN);
     // Auxiliary full-screen pages provide their own back/reload controls. The
     // main rail must neither remain visible nor intercept touches above them.
@@ -233,6 +257,7 @@ class Framework {
   // canvas. Hide the rail as one unit so its wide, edge-clipped buttons cannot
   // cover popup tabs or intercept their touch events.
   void set_navigation_visible(bool visible) {
+    if (orbit::display.built()) visible = false;
     if (!built_ || navigation_visible_ == visible) return;
     navigation_visible_ = visible;
     for (int i = 0; i < 5; i++) {
@@ -267,7 +292,7 @@ class Framework {
   // screen/page reorder cancels LVGL's CLICKED event between press and release.
   bool handle_touch(int x, int y) {
     if (!built_ || suspended_ || legacy_visible_) return false;
-    if (!navigation_visible_) return true;
+    if (!navigation_visible_ && !modal_open()) return true;
 
     Action action = Action::NONE;
     if (weather_context_visible_) {
@@ -414,6 +439,7 @@ class Framework {
 
   void update_light(const char *name, int brightness, bool on) {
     if (!built_) return;
+    orbit::display.light(empty_fallback_(name, "Licht"), brightness, on);
     set_text_(light_name_, empty_fallback_(name, "Licht"));
     set_text_fmt_(light_value_, "%d %%", std::clamp(brightness, 0, 100));
     set_text_(light_state_, on ? "Eingeschaltet" : "Ausgeschaltet");
@@ -481,6 +507,7 @@ class Framework {
                     int position_seconds, int duration_seconds, bool shuffle,
                     bool repeat_one) {
     if (!built_) return;
+    orbit::display.media(empty_fallback_(title, ""), empty_fallback_(artist, ""), volume, playing);
     set_text_(media_title_, empty_fallback_(title, "Keine Wiedergabe"));
     set_text_(media_artist_, empty_fallback_(artist, "Home Assistant"));
     set_text_fmt_(media_volume_, "%d %%", std::clamp(volume, 0, 100));
@@ -535,6 +562,7 @@ class Framework {
   // for every detent.
   void update_media_volume(int volume) {
     if (!built_) return;
+    orbit::display.media_volume(volume);
     const int safe_volume = std::clamp(volume, 0, 100);
     set_text_fmt_(media_volume_, "%d %%", safe_volume);
     update_arc_(media_arc_, safe_volume, &media_arc_value_);
@@ -543,6 +571,8 @@ class Framework {
   void update_time(int remaining_seconds, bool timer_running, bool timer_finished,
                    int alarm_hour, int alarm_minute, bool alarm_enabled) {
     if (!built_) return;
+    orbit::display.timer(remaining_seconds, timer_running, timer_finished,
+                         alarm_hour, alarm_minute, alarm_enabled);
     const int remaining = std::clamp(remaining_seconds, 0, 5999);
     set_text_fmt_(timer_value_, "%02d:%02d", remaining / 60, remaining % 60);
     set_text_(timer_state_, timer_finished ? "Fertig" : (timer_running ? "Läuft" : "Bereit"));

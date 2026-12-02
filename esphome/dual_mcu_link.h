@@ -86,6 +86,9 @@ enum class MessageType : uint8_t {
   VERSION_STATE = 57,
   MEDIA_PRESENTATION_BEGIN = 58,
   MEDIA_PRESENTATION_COMMIT = 59,
+  ORBIT_TARGETS = 60,
+  ORBIT_KELVIN_SET = 61,
+  ORBIT_FORECAST = 62,
 };
 
 enum class HAAction : uint8_t {
@@ -102,6 +105,7 @@ enum class HAAction : uint8_t {
   SCENE_ACTIVATE = 14,
   SELECT_OPTION = 15,
   LIGHT_DETAIL_ACTIVATE = 16,
+  LIGHT_KELVIN = 17,
 };
 
 enum class MediaTextField : uint8_t {
@@ -457,6 +461,17 @@ class Link {
     std::memcpy(&payload[3 + entity_length], value, value_length);
     return this->send(MessageType::HA_ACTION, payload,
                       static_cast<uint8_t>(entity_length + value_length + 3));
+  }
+
+  bool send_light_kelvin(uint16_t target, const char *entity_id) {
+    if (entity_id == nullptr) return false;
+    const size_t length = std::strlen(entity_id);
+    if (length == 0 || length > MAX_PAYLOAD - 2) return false;
+    uint8_t payload[MAX_PAYLOAD]{};
+    payload[0] = target & 0xFF;
+    payload[1] = target >> 8;
+    std::memcpy(payload + 2, entity_id, length);
+    return this->send(MessageType::ORBIT_KELVIN_SET, payload, length + 2);
   }
 
   // Dedicated low-latency volume path. The configured bridge target remains

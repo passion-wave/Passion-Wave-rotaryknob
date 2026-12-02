@@ -1,9 +1,12 @@
+packages:
+  orbit_controls: !include orbit/controls.yaml
+
 substitutions:
   name: "passion-wave-rotaryknob"
   friendly_name: "Passion Wave RotaryKnob"
   device_description: "ESP32S3-1.8-inch JC3636K518C"
   project_name: "passion-wave.rotaryknob"
-  project_version: "3.0.1-beta.15"
+  project_version: "4.0.0-alpha.1"
   ui_next_enabled: "false"
   dual_mcu_ha_bridge_enabled: "true"
   # V3 has no direct S3 application-network fallback. The classic ESP32 owns
@@ -74,6 +77,9 @@ esphome:
     - responsive_power_policy.h
     - scrollwheel_dynamic_targets.h
     - squareline_font_bridge.h
+    - orbit_model.h
+    - orbit/orbit_assets.h
+    - orbit_ui.h
     - ui_next_framework.h
     - round_Temp/fonts/ui_font_Number.c
   platformio_options:
@@ -338,6 +344,48 @@ deep_sleep:
         allow_other_uses: true
 
 globals:
+  - id: orbit_ha_targets
+    type: std::array<uint8_t, 29>
+    initial_value: 'std::array<uint8_t, 29>{}'
+  - id: orbit_ha_targets_ready
+    type: bool
+    initial_value: 'false'
+  - id: orbit_ha_forecast
+    type: std::array<uint8_t, 3>
+    initial_value: 'std::array<uint8_t, 3>{255, 255, 255}'
+  - id: orbit_weather_valid
+    type: bool
+    initial_value: 'false'
+  - id: orbit_forecast_valid
+    type: int
+    initial_value: '0'
+  - id: orbit_light_slot
+    type: int
+    initial_value: '-1'
+  - id: orbit_light_entity
+    type: std::string
+    initial_value: '""'
+  - id: orbit_kelvin_value
+    type: int
+    initial_value: '0'
+  - id: orbit_kelvin_pending
+    type: bool
+    initial_value: 'false'
+  - id: orbit_kelvin_deadline
+    type: uint32_t
+    initial_value: '0'
+  - id: orbit_confirmed_volume
+    type: int
+    initial_value: '-1'
+  - id: orbit_opt_light_on
+    type: bool
+    initial_value: 'false'
+  - id: orbit_opt_light_active
+    type: bool
+    initial_value: 'false'
+  - id: orbit_profile_brightness_pending
+    type: bool
+    initial_value: 'true'
   # Milestone-2 single-flight asset queue. It is dormant in the production
   # profile and lets the dual-MCU overlay avoid direct S3 HTTP.
   - id: dual_mcu_asset_pending_kind
@@ -1640,7 +1688,7 @@ touchscreen:
         id(touch_swipe_started_sleeping) = id(display_sleeping);
         if (id(ui_next_enabled) && !id(display_sleeping) &&
             id(current_page) >= 20 && id(current_page) <= 24 &&
-            !id(media_picker_visible)) {
+            !id(media_picker_visible) && !orbit::display.visible()) {
           ui_next::framework.handle_navigation_touch(touch.x, touch.y);
         }
         if (id(display_charge_dimmed)) {
@@ -1703,6 +1751,17 @@ touchscreen:
           id(touch_swipe_direction) = dy > 0 ? 3 : 4;
           id(handle_fast_touch_swipe).execute();
         }
+        if (!recognized_swipe && orbit::display.visible() && !id(media_picker_visible) &&
+            !ui_next::framework.modal_open()) {
+          const bool held = dt >= 600 && abs_dx <= 16 && abs_dy <= 16;
+          if (held || (abs_dx < 40 && abs_dy < 40)) {
+            const auto action = held ? orbit::Input::Back :
+              orbit::display.tap(id(touch_swipe_last_x), id(touch_swipe_last_y));
+            id(orbit_touch).execute(static_cast<int>(action));
+          }
+          id(touch_swipe_start_ms) = 0;
+          return;
+        }
         if (!recognized_swipe && id(ui_next_enabled) &&
             id(current_page) >= 20 && id(current_page) <= 24 &&
             !id(media_picker_visible) &&
@@ -1723,6 +1782,131 @@ light:
     restore_mode: ALWAYS_ON
 
 font:
+  - file: "orbit/fonts/glass-300.ttf"
+    id: orbit_glass_hero
+    size: 88
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/glass-400.ttf"
+    id: orbit_glass_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/glass-500.ttf"
+    id: orbit_glass_title
+    size: 28
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/glass-500.ttf"
+    id: orbit_glass_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/glass-400.ttf"
+    id: orbit_glass_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/drive-600.ttf"
+    id: orbit_drive_hero
+    size: 104
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/drive-500.ttf"
+    id: orbit_drive_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/drive-600.ttf"
+    id: orbit_drive_title
+    size: 30
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/drive-600.ttf"
+    id: orbit_drive_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/drive-500.ttf"
+    id: orbit_drive_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/precision-500.ttf"
+    id: orbit_precision_hero
+    size: 92
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/precision-400.ttf"
+    id: orbit_precision_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/precision-500.ttf"
+    id: orbit_precision_title
+    size: 26
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/precision-500.ttf"
+    id: orbit_precision_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/precision-400.ttf"
+    id: orbit_precision_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/hearth-600.ttf"
+    id: orbit_hearth_hero
+    size: 92
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/hearth-500.ttf"
+    id: orbit_hearth_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/hearth-600.ttf"
+    id: orbit_hearth_title
+    size: 28
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/hearth-600.ttf"
+    id: orbit_hearth_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/hearth-500.ttf"
+    id: orbit_hearth_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/kids-600.ttf"
+    id: orbit_kids_hero
+    size: 104
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/kids-500.ttf"
+    id: orbit_kids_unit
+    size: 32
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/kids-600.ttf"
+    id: orbit_kids_title
+    size: 30
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/kids-600.ttf"
+    id: orbit_kids_label
+    size: 24
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/kids-500.ttf"
+    id: orbit_kids_caption
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
   - file: "gfonts://Poiret One"
     id: clock_font_20
     size: 28
@@ -1977,6 +2161,21 @@ font:
       - "\U0000E042"  # replay
 
 image:
+  - platform: file
+    file: "orbit/glass-sheen.png"
+    id: orbit_glass_sheen
+    type: GRAYSCALE
+    transparency: alpha_channel
+  - platform: file
+    file: "orbit/glass-night.png"
+    id: orbit_glass_wall_night
+    type: RGB565
+    dither: FLOYDSTEINBERG
+  - platform: file
+    file: "orbit/glass-day.png"
+    id: orbit_glass_wall_day
+    type: RGB565
+    dither: FLOYDSTEINBERG
   # The weather screensaver images are compiled into the S3 firmware. This
   # keeps state changes instantaneous and avoids a runtime network download.
   - platform: file
@@ -2775,6 +2974,13 @@ script:
             configured = static_player;
           }
 
+          if (id(media_effective_entity_id) != configured) {
+            id(media_pending_volume_sync) = false;
+            id(media_volume_confirmation_pending) = false;
+            id(volume_override_active) = false;
+            id(orbit_confirmed_volume) = -1;
+            id(orbit_ha_targets_ready) = false;
+          }
           id(media_effective_entity_id) = configured;
           id(media_static_fallback_active) = configured == static_player;
 
@@ -4672,7 +4878,8 @@ script:
                 id(ui_last_activity_ms) = millis();
             - light.turn_on:
                 id: display_backlight
-                brightness: 70%
+                brightness: !lambda |-
+                    return orbit::display.built() ? orbit::display.backlight() / 100.0f : 0.70f;
   - id: wake_display
     mode: restart
     then:
@@ -4691,7 +4898,11 @@ script:
             - lvgl.widget.redraw:
       - light.turn_on:
           id: display_backlight
-          brightness: 70%
+          brightness: !lambda |-
+            return orbit::display.built() ? orbit::display.backlight() / 100.0f : 0.70f;
+      - lambda: |-
+          if (orbit::display.visible() && orbit::display.page() == orbit::Page::Standby)
+            id(orbit_show_page).execute(static_cast<int>(orbit::display.last_primary()), 1);
       - script.execute: refresh_control_time
       - script.execute: refresh_light_ui_if_needed
       - script.execute: refresh_media_ui_if_needed
@@ -5196,6 +5407,13 @@ script:
   - id: show_weather_screensaver
     mode: restart
     then:
+      - if:
+          condition:
+            lambda: 'return orbit::display.built() && !id(orbit_photo_standby).state;'
+          then:
+            - lambda: |-
+                id(orbit_show_page).execute(static_cast<int>(orbit::Page::Standby), 1);
+            - script.stop: show_weather_screensaver
       - script.stop: boost_screensaver_brightness
       - lambda: |-
           const int source_page = id(current_page);
@@ -5264,6 +5482,14 @@ script:
   - id: return_from_screensaver
     mode: restart
     then:
+      - if:
+          condition:
+            lambda: |-
+              return orbit::display.visible() && orbit::display.page() == orbit::Page::Standby;
+          then:
+            - lambda: |-
+                id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
+            - script.stop: return_from_screensaver
       - script.stop: boost_screensaver_brightness
       - lambda: 'id(ui_last_activity_ms) = millis();'
       - lambda: 'id(screensaver_brightness_boost_until_ms) = 0;'
@@ -5398,6 +5624,20 @@ script:
             id(play_haptic_feedback).execute();
           };
 
+          if (orbit::display.visible() && !ui_next::framework.modal_open()) {
+            mark_handled();
+            const auto active = orbit::display.page();
+            if (active == orbit::Page::Standby || direction == 3) {
+              id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
+            } else if (direction == 1 || direction == 2) {
+              const int step = direction == 1 ? 1 : -1;
+              if (active == orbit::Page::Menu || active == orbit::Page::Profiles)
+                orbit::display.focus(step);
+              else
+                id(orbit_show_page).execute(static_cast<int>(orbit::display.swipe_target(step)), step);
+            }
+            return;
+          }
           if (page == 7) {
             mark_handled();
             id(return_from_screensaver).execute();
@@ -8369,9 +8609,11 @@ script:
                   0, 100));
                 id(media_volume_confirmation_pending) = true;
                 id(media_volume_confirmation_target_pct) = volume;
-                id(media_volume_confirmation_deadline_ms) = millis() + 3000;
+                id(media_volume_confirmation_deadline_ms) = orbit::display.built()
+                  ? id(media_volume_sync_deadline_ms) - orbit::send_delay_ms + orbit::echo_hold_ms
+                  : millis() + 3000;
                 id(volume_override_active) = true;
-                id(volume_override_until_ms) = millis() + 3000;
+                id(volume_override_until_ms) = id(media_volume_confirmation_deadline_ms);
                 id(media_volume_command_sequence)++;
                 if (dual_mcu::link.send_volume_set(
                       id(media_volume_command_sequence), volume)) {
@@ -8616,6 +8858,11 @@ script:
     mode: restart
     then:
       - lambda: |-
+          id(orbit_kelvin_pending) = false;
+          id(orbit_opt_light_active) = false;
+          id(light_local_change_deadline_ms) = 0;
+          orbit::display.select_kelvin(false);
+          orbit::rotary.reset();
           id(ui_last_activity_ms) = millis();
           const char *entities[4] = {
             id(light_slot_1_entity_text).state.c_str(),
@@ -8690,6 +8937,11 @@ script:
       source: int
     then:
       - lambda: |-
+          id(orbit_kelvin_pending) = false;
+          id(orbit_opt_light_active) = false;
+          id(light_local_change_deadline_ms) = 0;
+          orbit::display.select_kelvin(false);
+          orbit::rotary.reset();
           id(ui_last_activity_ms) = millis();
           id(light_source_index) = std::clamp(source, 0, 3);
           id(light_color_selected) = false;
@@ -9274,8 +9526,9 @@ interval:
               return id(current_page) != 7 &&
                      !id(display_sleeping) &&
                      !id(display_keep_awake) &&
-                     id(battery_percentage_cache) >= 100 &&
-                     !id(media_picker_visible) &&
+                     (id(battery_percentage_cache) >= 100 ||
+                      (orbit::display.built() && !id(orbit_photo_standby).state)) &&
+                     !id(media_picker_visible) && !ui_next::framework.modal_open() &&
                      !id(timer_running) &&
                      !id(alarm_alert_active) &&
                      id(music_state_cache) != "playing" &&
@@ -9444,6 +9697,25 @@ interval:
                     id(roboto_32), id(roboto_56), id(roboto_88),
                     id(clock_font_20), id(media_icon_20),
                     id(media_icon_28), id(media_icon_42))) {
+                orbit::display.build(ui_next::framework.root(), {{
+                  {id(orbit_glass_hero)->get_lv_font(), id(orbit_glass_unit)->get_lv_font(),
+                   id(orbit_glass_title)->get_lv_font(), id(orbit_glass_label)->get_lv_font(),
+                   id(orbit_glass_caption)->get_lv_font(), 88, 30, 73},
+                  {id(orbit_drive_hero)->get_lv_font(), id(orbit_drive_unit)->get_lv_font(),
+                   id(orbit_drive_title)->get_lv_font(), id(orbit_drive_label)->get_lv_font(),
+                   id(orbit_drive_caption)->get_lv_font(), 104, 30, 70},
+                  {id(orbit_precision_hero)->get_lv_font(), id(orbit_precision_unit)->get_lv_font(),
+                   id(orbit_precision_title)->get_lv_font(), id(orbit_precision_label)->get_lv_font(),
+                   id(orbit_precision_caption)->get_lv_font(), 92, 30, 70},
+                  {id(orbit_hearth_hero)->get_lv_font(), id(orbit_hearth_unit)->get_lv_font(),
+                   id(orbit_hearth_title)->get_lv_font(), id(orbit_hearth_label)->get_lv_font(),
+                   id(orbit_hearth_caption)->get_lv_font(), 92, 30, 72},
+                  {id(orbit_kids_hero)->get_lv_font(), id(orbit_kids_unit)->get_lv_font(),
+                   id(orbit_kids_title)->get_lv_font(), id(orbit_kids_label)->get_lv_font(),
+                   id(orbit_kids_caption)->get_lv_font(), 104, 32, 70},
+                }}, id(orbit_glass_wall_night), id(orbit_glass_wall_day), id(orbit_glass_sheen));
+                ui_next::framework.prepare_orbit();
+                orbit::display.show(orbit::Page::Weather);
                 id(current_page) = 20;
                 id(ui_next_last_refresh_ms) = 0;
                 // The media picker is the only retained child of the legacy
@@ -9574,11 +9846,25 @@ interval:
             }
 
             if (ui_next::framework.built()) {
+              orbit::display.tick();
+              id(orbit_dispatch_continuous).execute();
+              const uint32_t press = id(touch_swipe_start_ms);
+              if (press != 0 && !id(touch_swipe_handled) &&
+                  !id(touch_swipe_started_sleeping) && !id(display_sleeping) &&
+                  orbit::display.visible() && !id(media_picker_visible) &&
+                  !ui_next::framework.modal_open() &&
+                  millis() - press >= 600 &&
+                  abs(id(touch_swipe_last_x) - id(touch_swipe_start_x)) <= 8 &&
+                  abs(id(touch_swipe_last_y) - id(touch_swipe_start_y)) <= 8) {
+                id(touch_swipe_handled) = true;
+                id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
+              }
               const ui_next::Action action = ui_next::framework.take_action();
               if (action != ui_next::Action::NONE) {
                 id(ui_last_activity_ms) = millis();
                 id(play_haptic_feedback).execute();
               }
+              const bool buddy = orbit::display.profile().buddy();
               switch (action) {
                 case ui_next::Action::NAV_WEATHER:
                   id(current_page) = 20;
@@ -9620,6 +9906,7 @@ interval:
                 case ui_next::Action::LIGHT_POPUP_CLOSE:
                   break;
                 case ui_next::Action::LIGHT_PRESETS: {
+                  if (buddy) break;
                   const int source = std::clamp(id(light_source_index), 0, 3);
                   const std::string entity =
                     source == 0 ? id(light_slot_1_entity_text).state :
@@ -9672,9 +9959,14 @@ interval:
                   const int option =
                     ui_next::framework.light_option_index(action);
                   if (ui_next::framework.light_popup_is_preset()) {
+                    if (buddy) break;
                     const int source = std::clamp(id(light_source_index), 0, 3);
                     if (option >= 0 &&
                         option < static_cast<int>(id(light_detail_labels)[source].size())) {
+                      id(light_pending_brightness_sync) = false;
+                      id(orbit_kelvin_pending) = false;
+                      id(orbit_opt_light_active) = false;
+                      id(light_local_change_deadline_ms) = 0;
                       id(activate_light_detail).execute(source, option);
                     }
                   } else if (option >= 0 && option < 4) {
@@ -9692,7 +9984,7 @@ interval:
                   id(ui_next_media_next).execute();
                   break;
                 case ui_next::Action::MEDIA_PICKER:
-                  id(ui_next_open_media_picker).execute();
+                  if (!buddy) id(ui_next_open_media_picker).execute();
                   break;
                 case ui_next::Action::MEDIA_DETAILS:
                   break;
@@ -9761,6 +10053,41 @@ interval:
                   snprintf(time_text, sizeof(time_text), "--:--");
                 }
                 ui_next::framework.update_status(time_text, battery_pct);
+                char date_text[32]{};
+                if (now.is_valid()) {
+                  const char *weekdays[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
+                  const char *months[] = {"Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
+                    "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"};
+                  snprintf(date_text, sizeof(date_text), "%s, %d. %s",
+                    weekdays[std::clamp(now.day_of_week - 1, 0, 6)], now.day_of_month,
+                    months[std::clamp(now.month - 1, 0, 11)]);
+                }
+                orbit::display.time(time_text, date_text, now.is_valid() ? now.minute : -1);
+                const auto temperature = [](float value) {
+                  return std::isfinite(value) && value >= -99 && value <= 99
+                    ? static_cast<int>(lroundf(value)) : -100;
+                };
+                const auto rain = [](uint8_t raw) { return raw <= 100 ? static_cast<int>(raw) : -1; };
+                const bool demo = id(demo_mode_active);
+                const bool weather_ready = demo || (id(dual_mcu_ha_bridge_ready) &&
+                  id(dual_mcu_ha_bridge_weather) && id(orbit_weather_valid));
+                const auto cap = id(orbit_forecast_valid);
+                const auto &precipitation = id(orbit_ha_forecast);
+                const auto forecast = [&](int index, float low, float high, const std::string &condition) {
+                  if (!weather_ready || (!demo && (cap & (1 << index)) == 0)) return orbit::Forecast{};
+                  return orbit::Forecast{temperature(high), temperature(low), temperature(high),
+                    rain(precipitation[index]), orbit::weather_icon(condition)};
+                };
+                orbit::display.forecast({{
+                  {weather_ready ? temperature(id(weather_temperature)) : -100,
+                   weather_ready && (demo || (cap & 1)) ? temperature(id(weather_minimum)) : -100,
+                   weather_ready && (demo || (cap & 1)) ? temperature(id(weather_maximum)) : -100,
+                   demo ? id(weather_precipitation_probability) : rain(precipitation[0]),
+                   weather_ready ? orbit::weather_icon(id(weather_condition_raw)) : orbit::Icon::ALERT},
+                  forecast(1, id(weather_forecast_min_1), id(weather_forecast_max_1), id(weather_forecast_condition_1)),
+                  forecast(2, id(weather_forecast_min_2), id(weather_forecast_max_2), id(weather_forecast_condition_2)),
+                }});
+                id(orbit_update_targets).execute();
                 ui_next::framework.update_weather(
                   id(weather_temperature), id(weather_minimum), id(weather_maximum),
                   id(weather_humidity), id(weather_wind_speed),
@@ -9782,7 +10109,8 @@ interval:
                 const bool light_on = source == 0 ? id(light_1_on) :
                                       source == 1 ? id(light_2_on) :
                                       source == 2 ? id(light_3_on) : id(light_4_on);
-                ui_next::framework.update_light(light_name, id(light_brightness_pct), light_on);
+                ui_next::framework.update_light(light_name, id(light_brightness_pct),
+                  id(orbit_opt_light_active) ? id(orbit_opt_light_on) : light_on);
                 const char *light_names[4] = {
                   id(light_slot_1_label_text).state.c_str(),
                   id(light_slot_2_label_text).state.c_str(),
@@ -9842,6 +10170,12 @@ interval:
           }
           if (id(display_sleeping)) {
             id(wake_display).execute();
+            return;
+          }
+          if (orbit::display.visible() && !id(media_picker_visible) &&
+              !ui_next::framework.modal_open() && id(current_page) != 23 &&
+              (id(current_page) >= 20 || id(current_page) == 7)) {
+            id(orbit_rotate).execute(steps);
             return;
           }
           if (id(current_page) == 7) {
@@ -10101,6 +10435,8 @@ interval:
               float target = base + (static_cast<float>(steps) * 0.02f);
               if (target < 0.0f) target = 0.0f;
               if (target > 1.0f) target = 1.0f;
+              if (orbit::display.built() && orbit::display.profile().buddy())
+                target = orbit::display.profile().volume(static_cast<int>(lroundf(target * 100.0f))) / 100.0f;
               if (roundf(target * 100.0f) != roundf(base * 100.0f)) {
                 id(display_volume_level) = target;
                 id(volume_override_active) = true;
@@ -10118,7 +10454,8 @@ interval:
                   id(media_cover_volume_overlay_until_ms) = millis() + 1400;
                 }
                 id(media_pending_volume_sync) = true;
-                id(media_volume_sync_deadline_ms) = millis();
+                id(media_volume_sync_deadline_ms) = millis() +
+                  (orbit::display.built() ? orbit::send_delay_ms : 0U);
                 id(media_ui_dirty) = true;
                 refresh_media = true;
                 fast_media_volume = true;
@@ -10180,7 +10517,7 @@ interval:
                 lv_arc_set_value(id(media_cover_volume_arc), volume_pct);
               // Dispatch only after the changed pixels have been submitted
               // to LVGL. The network path never gates local feedback.
-              id(media_sync_remote).execute();
+              if (!orbit::display.built()) id(media_sync_remote).execute();
             } else {
               id(refresh_media_ui_if_needed).execute();
             }
@@ -10227,12 +10564,15 @@ interval:
             - lambda: |-
                 id(media_volume_confirmation_pending) = false;
                 id(volume_override_active) = false;
+                if (orbit::display.built() && id(orbit_confirmed_volume) >= 0)
+                  id(display_volume_level) = id(orbit_confirmed_volume) / 100.0f;
                 id(media_ui_dirty) = true;
             - script.execute: refresh_media_ui_if_needed
       - if:
           condition:
             lambda: |-
-              return (id(light_pending_brightness_sync) || id(light_pending_color_sync)) &&
+              return !id(orbit_opt_light_active) &&
+                     (id(light_pending_brightness_sync) || id(light_pending_color_sync)) &&
                      !id(display_sleeping) &&
                      millis() >= id(light_sync_deadline_ms);
           then:
@@ -10240,7 +10580,7 @@ interval:
       - if:
           condition:
             lambda: |-
-              return id(media_pending_volume_sync) &&
+              return !orbit::display.built() && id(media_pending_volume_sync) &&
                      !id(display_sleeping) &&
                      millis() >= id(media_volume_sync_deadline_ms);
           then:
@@ -10387,7 +10727,53 @@ interval:
             - script.execute: fetch_weather
             - script.execute: fetch_rain_eta
 
+select:
+  - platform: template
+    name: "RotaryKnob Orbit Profile"
+    id: orbit_profile_control
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: "Precision · Nacht"
+    options:
+      - "Glass · Nacht"
+      - "Glass · Tag"
+      - "Drive · Nacht"
+      - "Drive · Tag"
+      - "Precision · Nacht"
+      - "Precision · Tag"
+      - "Hearth · Nacht"
+      - "Hearth · Tag"
+      - "Buddy · Nacht"
+      - "Buddy · Tag"
+    on_value:
+      - lambda: |-
+          const int current = orbit::display.profile().index;
+          auto found = std::find(orbit::profiles.begin(), orbit::profiles.end(),
+            std::string_view(x.c_str(), x.size()));
+          if (found == orbit::profiles.end()) return;
+          orbit::display.set_profile(static_cast<int>(found - orbit::profiles.begin()));
+          if (current != orbit::display.profile().index) {
+            orbit::rotary.reset();
+            id(media_pending_volume_sync) = false;
+            id(light_pending_brightness_sync) = false;
+            id(orbit_kelvin_pending) = false;
+            id(orbit_opt_light_active) = false;
+            id(volume_override_active) = false;
+            id(light_local_change_deadline_ms) = 0;
+            id(orbit_profile_brightness_pending) = true;
+            if (ui_next::framework.built()) ui_next::framework.close_modal();
+            if (orbit::display.profile().buddy() && id(media_picker_visible))
+              id(hide_media_picker_popup).execute();
+          }
+
 switch:
+  - platform: template
+    name: "RotaryKnob Fotografischer Wetterbildschirm"
+    id: orbit_photo_standby
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
   - platform: template
     name: "scrollwheel Media Debug"
     id: media_latency_debug_enabled
@@ -12073,7 +12459,15 @@ text_sensor:
         - script.execute: refresh_light_ui_if_needed
 
 lvgl:
+  buffer_size: 25%
   update_interval: 33ms
+  top_layer:
+    widgets:
+      # Referencing the sheen keeps the A8 transform backend enabled for
+      # the native control glyphs and precomputed Glass lens.
+      - image:
+          src: orbit_glass_sheen
+          hidden: true
   log_level: ERROR
   pages:
     # Minimalistische Lichtseite mit Außenring

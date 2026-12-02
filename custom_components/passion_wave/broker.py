@@ -72,6 +72,7 @@ _ACTION_KIND_TO_SERVICE: dict[int, tuple[str, str]] = {
     12: ("light", "turn_on"),
     13: ("select", "select_option"),
     14: ("scene", "turn_on"),
+    17: ("light", "turn_on"),
 }
 
 
@@ -176,6 +177,24 @@ def _percentage(value: Any, *, scale: float = 1.0, fallback: int = 0) -> int:
         return fallback
 
 
+def _light_temperature(state: Any) -> tuple[int, int, int]:
+    """Return Kelvin capability and current value, or zeroes when unavailable."""
+    if state is None or state.state in ("unavailable", "unknown"):
+        return (0, 0, 0)
+    attributes = state.attributes
+    if "color_temp" not in (attributes.get("supported_color_modes") or ()):
+        return (0, 0, 0)
+    try:
+        minimum = int(attributes["min_color_temp_kelvin"])
+        maximum = int(attributes["max_color_temp_kelvin"])
+        current = int(attributes.get("color_temp_kelvin") or 0)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return (0, 0, 0)
+    if not 0 < minimum < maximum <= 65535:
+        return (0, 0, 0)
+    return (minimum, maximum, current if minimum <= current <= maximum else 0)
+
+
 async def async_sync_runtime_state(
     hass: HomeAssistant,
     entry: PassionWaveConfigEntry,
@@ -192,6 +211,7 @@ async def async_sync_runtime_state(
         "off": 4,
     }.get(media.state if media else "", 1)
     lights: list[dict[str, Any]] = []
+    orbit_lights: list[list[int]] = []
     for key in LIGHT_SLOT_KEYS:
         entity_id = entry_value(entry, key)
         light = (
@@ -200,6 +220,15 @@ async def async_sync_runtime_state(
             else None
         )
         fallback = 100 if light and light.state == "on" else 0
+        minimum, maximum, current = _light_temperature(light)
+        orbit_lights.append(
+            [
+                int(light is not None and light.state in ("on", "off")),
+                minimum,
+                maximum,
+                current,
+            ]
+        )
         lights.append(
             {
                 "on": bool(light and light.state == "on"),
@@ -247,6 +276,24 @@ async def async_sync_runtime_state(
             ),
         },
     )
+
+    orbit_service = _bridge_action_name(hass, entry, "passion_wave_receive_orbit_targets")
+    if hass.services.has_service("esphome", orbit_service):
+        media_available = (
+            media is not None
+            and media.state not in ("unknown", "unavailable")
+            and isinstance(attributes.get("volume_level"), (int, float))
+        )
+        await hass.services.async_call(
+            "esphome",
+            orbit_service,
+            {
+                "session": session,
+                "sequence": sequence,
+                "payload": json.dumps([media_available, orbit_lights], separators=(",", ":")),
+            },
+            blocking=True,
+        )
 
 
 def decode_command(state: str) -> dict[str, Any]:
@@ -313,6 +360,12 @@ async def _async_execute_ha_action(
         if kind in (11, 12):
             data["brightness_pct"] = min(max(value, 1), 100)
             data["transition"] = 0.15
+        elif kind == 17:
+            light = hass.states.get(requested_entity)
+            minimum, maximum, _ = _light_temperature(light)
+            if light is None or light.state != "on" or not minimum <= value <= maximum or maximum == 0:
+                raise HomeAssistantError("The assigned light cannot take this color temperature")
+            data["color_temp_kelvin"] = value
     elif domain == "scene":
         allowed_scenes = {
             str(item["command"])

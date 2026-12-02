@@ -388,3 +388,28 @@ This makes UI Next testable without changing the online production device.
 - light toggle, timer, alarm, radar, photos, house and settings work;
 - screensaver, dimming, sleep and wake behavior remain intact;
 - EC1 read errors and both UART protocol-error counters remain zero.
+
+## Orbit presentation
+
+Orbit uses the existing UI Next routes and state callbacks on the display
+processor. The five 360 × 360 presentations share native LVGL controls and
+the slots, catalogs and media player resolved by the PassionWave integration.
+Each theme has a persistent day and night profile. The default is Precision
+Night. When Buddy is active, only the Home Assistant Options Flow can change
+the profile. Display settings retain a choice of Orbit standby or the existing
+photographic weather screen.
+
+The supplied simulator is stored in
+[assets/orbit/reference.html](../assets/orbit/reference.html). Run
+`node tools/render-orbit-reference.mjs` to capture its 80 RGB565 reference
+frames. The original palette and icon files are next to it. Run
+`python tools/generate-orbit-assets.py` with Pillow and CairoSVG to regenerate
+native palettes, icon masks and Glass backgrounds. The fonts directory carries
+the corresponding SIL Open Font Licenses. Orbit Precision Sans is the
+firmware subset of IBM Plex Sans.
+
+The EC1 dispatcher submits only the latest continuous value after a 250 ms
+quiet interval. Optimistic state is held for up to 1.5 seconds after the final
+detent. The HA integration advertises target availability and Kelvin bounds
+only to Bridges exposing the Orbit action. The existing V3 runtime envelope
+and UART frame layouts are shared with V4 and retain their original format.

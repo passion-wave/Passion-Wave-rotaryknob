@@ -7,7 +7,7 @@ substitutions:
   name: "passion-wave-rotary-test-s3"
   friendly_name: "Passion Wave RotaryKnob Test S3"
   project_name: "passion-wave.rotaryknob-test-s3"
-  project_version: "3.0.1-beta.15"
+  project_version: "4.0.0-alpha.1"
   firmware_update_manifest_url: "https://www.passion-wave.com/firmware/rotaryknob/s3/manifest.json"
   ui_next_enabled: "true"
   dual_mcu_ha_bridge_enabled: "true"
@@ -1132,7 +1132,7 @@ interval:
               id(media_target_entity_text).publish_state("${ha_player}");
             }
             dual_mcu::link.setup(id(inter_mcu_uart));
-            const uint8_t role[] = {'S', '3'};
+            const uint8_t role[] = {'S', '3', '4'};
             dual_mcu::link.send(dual_mcu::MessageType::HELLO, role, sizeof(role));
             id(dual_mcu_link_initialized) = true;
             id(dual_mcu_s3_library_fallback_active) = false;
@@ -1162,7 +1162,7 @@ interval:
                 if (id(dual_mcu_s3_status).state != "ESP32 verbunden; EC1 bleibt aktiv")
                   id(dual_mcu_s3_status).publish_state("ESP32 verbunden; EC1 bleibt aktiv");
                 {
-                  const uint8_t role[] = {'S', '3'};
+                  const uint8_t role[] = {'S', '3', '4'};
                   dual_mcu::link.send(dual_mcu::MessageType::HELLO, role, sizeof(role));
                 }
                 dual_mcu::link.send(dual_mcu::MessageType::SNAPSHOT_REQUEST);
@@ -1172,6 +1172,19 @@ interval:
                 id(dual_mcu_last_esp32_heartbeat_ms) = millis();
                 if (!id(dual_mcu_esp32_link_connected).state)
                   id(dual_mcu_esp32_link_connected).publish_state(true);
+                break;
+              case dual_mcu::MessageType::ORBIT_TARGETS:
+                if (frame.length == 29) {
+                  auto &targets = id(orbit_ha_targets);
+                  std::copy_n(frame.payload.begin(), targets.size(), targets.begin());
+                  id(orbit_ha_targets_ready) = true;
+                }
+                break;
+              case dual_mcu::MessageType::ORBIT_FORECAST:
+                if (frame.length == 3) {
+                  auto &forecast = id(orbit_ha_forecast);
+                  std::copy_n(frame.payload.begin(), forecast.size(), forecast.begin());
+                }
                 break;
               case dual_mcu::MessageType::VERSION_STATE:
                 if (frame.length >= 2) {
@@ -1433,6 +1446,7 @@ interval:
                   id(dual_mcu_runtime_session) = runtime.session;
                   id(dual_mcu_runtime_sequence) = runtime.sequence;
                   const int confirmed_pct = runtime.media.volume_pct;
+                  id(orbit_confirmed_volume) = confirmed_pct;
                   // Protect the locally rendered target from a runtime
                   // snapshot that was already in flight when the encoder
                   // detent arrived. media_sync_remote runs asynchronously,
@@ -2034,6 +2048,7 @@ interval:
                 if (id(dual_mcu_ha_bridge_ready) && id(dual_mcu_ha_bridge_weather)) {
                   dual_mcu::WeatherState weather;
                   if (!dual_mcu::Link::decode_weather_state(frame, &weather)) break;
+                  id(orbit_weather_valid) = weather.temperature_valid;
                   if (weather.temperature_valid) {
                     id(weather_temperature) = weather.temperature_tenths / 10.0f;
                   }
@@ -2090,6 +2105,7 @@ interval:
                 if (id(dual_mcu_ha_bridge_ready) && (frame.length == 42)) {
                   dual_mcu::ForecastState forecast;
                   if (!dual_mcu::Link::decode_weather_forecast(frame, &forecast)) break;
+                  id(orbit_forecast_valid) = forecast.daily_valid_mask;
                   auto set_daily = [&](size_t index, float minimum, float maximum,
                                        const char *condition) {
                     switch (index) {
@@ -2844,6 +2860,10 @@ interval:
           if (!link_up || (id(dual_mcu_ha_bridge_ready) &&
               millis() - id(dual_mcu_ha_bridge_last_state_ms) > 1600)) {
             id(dual_mcu_ha_bridge_ready) = false;
+            id(orbit_ha_targets_ready) = false;
+            id(orbit_forecast_valid) = 0;
+            id(orbit_weather_valid) = false;
+            id(orbit_ha_forecast).fill(255);
             id(dual_mcu_ha_bridge_extended_media) = false;
             id(dual_mcu_ha_bridge_media_selection) = false;
             id(dual_mcu_ha_bridge_weather) = false;
