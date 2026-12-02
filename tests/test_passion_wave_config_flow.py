@@ -18,6 +18,7 @@ from custom_components.passion_wave.config_flow import (
 from custom_components.passion_wave.const import (
     BRIDGE_PROJECT_NAME,
     BRIDGE_REGISTRATION_ORIGINAL_NAME,
+    CONF_BRIDGE_HOST,
     CONF_BRIDGE_REGISTRATION_ENTITY,
     CONF_LIGHT_SLOT_1,
     CONF_LIGHT_SLOT_2,
@@ -27,8 +28,10 @@ from custom_components.passion_wave.const import (
     CONF_MEDIA_PLAYER,
     CONF_PRODUCT_NAME,
     CONF_S3_CONFIG_ENTRY_ID,
+    CONF_S3_HOST,
     LIGHT_ENTITY_ORIGINAL_NAMES,
     MEDIA_ENTITY_ORIGINAL_NAME,
+    S3_PROJECT_NAME,
 )
 from custom_components.passion_wave.entity import target_options
 from custom_components.passion_wave.pairing import (
@@ -552,6 +555,77 @@ def test_connection_form_routes_submit_to_connection_step():
         result = asyncio.run(flow.async_step_connection())
 
     assert result["step_id"] == "connection"
+
+
+def test_pairing_waits_for_selected_devices_when_another_knob_is_connected():
+    """Existing ESPHome entities cannot trigger the new knob's connection form."""
+    s3 = SimpleNamespace(domain="esphome", entry_id="s3-new")
+    bridge = SimpleNamespace(domain="esphome", entry_id="bridge-new")
+    old_registration = _entity(
+        "text.old_bridge_registration",
+        platform="esphome",
+        original_name=BRIDGE_REGISTRATION_ORIGINAL_NAME,
+        config_entry_id="bridge-old",
+    )
+    entities = {old_registration.entity_id: old_registration}
+    pending = iter(
+        (
+            _entity(
+                "text.new_s3_media",
+                platform="esphome",
+                original_name=MEDIA_ENTITY_ORIGINAL_NAME,
+                config_entry_id=s3.entry_id,
+            ),
+            _entity(
+                "text.new_bridge_registration",
+                platform="esphome",
+                original_name=BRIDGE_REGISTRATION_ORIGINAL_NAME,
+                config_entry_id=bridge.entry_id,
+            ),
+        )
+    )
+
+    async def register_next_entity(_delay):
+        entity = next(pending)
+        entities[entity.entity_id] = entity
+
+    flow = PassionWaveConfigFlow()
+    flow.hass = SimpleNamespace(config_entries=FakeConfigEntries([s3, bridge]))
+    s3_endpoint, bridge_endpoint = object(), object()
+    flow._discovered_endpoints = {
+        "s3.local": s3_endpoint,
+        "bridge.local": bridge_endpoint,
+    }
+
+    with (
+        patch(
+            "custom_components.passion_wave.config_flow.er.async_get",
+            return_value=SimpleNamespace(entities=entities),
+        ),
+        patch(
+            "custom_components.passion_wave.config_flow.async_secure_pair_endpoint",
+            new=AsyncMock(side_effect=[s3, bridge]),
+        ) as pair,
+        patch(
+            "custom_components.passion_wave.config_flow.asyncio.sleep",
+            side_effect=register_next_entity,
+        ) as sleep,
+        patch.object(
+            flow, "async_step_connection", return_value={"step_id": "connection"}
+        ),
+    ):
+        result = asyncio.run(
+            flow.async_step_pair(
+                {CONF_S3_HOST: "s3.local", CONF_BRIDGE_HOST: "bridge.local"}
+            )
+        )
+
+    assert result["step_id"] == "connection"
+    assert [call.args for call in pair.await_args_list] == [
+        (flow.hass, s3_endpoint, S3_PROJECT_NAME),
+        (flow.hass, bridge_endpoint, BRIDGE_PROJECT_NAME),
+    ]
+    assert sleep.await_count == 2
 
 
 def test_light_schema_supports_order_and_empty_positions():

@@ -579,8 +579,10 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "endpoint_unavailable"
             else:
                 try:
-                    await async_secure_pair_endpoint(self.hass, s3, S3_PROJECT_NAME)
-                    await async_secure_pair_endpoint(
+                    s3_entry = await async_secure_pair_endpoint(
+                        self.hass, s3, S3_PROJECT_NAME
+                    )
+                    bridge_entry = await async_secure_pair_endpoint(
                         self.hass, bridge, BRIDGE_PROJECT_NAME
                     )
                 except ProvisioningWindowClosed:
@@ -588,15 +590,18 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except PairingError:
                     errors["base"] = "pairing_failed"
                 else:
-                    # ESPHome entity setup follows config-entry creation. Allow
-                    # it a short bounded interval before showing the typed
-                    # PassionWave connection selectors.
+                    # Wait for the selected processors to register their entities.
                     for _ in range(20):
-                        if any(
+                        display_ready = _s3_config_entry_is_valid(
+                            self.hass, s3_entry.entry_id
+                        )
+                        bridge_ready = any(
                             entry.platform == "esphome"
+                            and entry.config_entry_id == bridge_entry.entry_id
                             and entry.original_name == BRIDGE_REGISTRATION_ORIGINAL_NAME
                             for entry in er.async_get(self.hass).entities.values()
-                        ):
+                        )
+                        if display_ready and bridge_ready:
                             return await self.async_step_connection()
                         await asyncio.sleep(0.5)
                     return self.async_abort(reason="pairing_complete")
