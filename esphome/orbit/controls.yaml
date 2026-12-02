@@ -11,7 +11,7 @@ script:
             - light.turn_on:
                 id: display_backlight
                 brightness: !lambda |-
-                  const int target = orbit::display.backlight();
+                  const int target = orbit::display.backlight(standby);
                   if (id(display_charge_dimmed))
                     return std::min(target, id(display_dim_brightness_percent)) / 100.0f;
                   return target / 100.0f;

@@ -1775,6 +1775,8 @@ light:
     id: display_backlight
     name: "Backlight"
     output: backlight_pwm
+    # Orbit backlight percentages are expressed as PWM duty cycle.
+    gamma_correct: 1.0
     default_transition_length:
       milliseconds: 30
     initial_state:

@@ -88,7 +88,9 @@ class Display {
   Page page() const { return this->page_; }
   Page last_primary() const { return this->last_primary_; }
   const Profile &profile() const { return this->profile_; }
-  int backlight() const { return palettes[this->profile_.index].backlight; }
+  int backlight(bool standby = false) const {
+    return panel_backlight_percent(palettes[this->profile_.index].backlight, standby);
+  }
   bool kelvin_selected() const { return this->kelvin_selected_; }
   bool light_ready() const { return this->light_ready_; }
   bool media_ready() const { return this->media_ready_; }

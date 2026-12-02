@@ -19,6 +19,10 @@ inline constexpr bool due(uint32_t now, uint32_t deadline) {
   return static_cast<int32_t>(now - deadline) >= 0;
 }
 
+constexpr int panel_backlight_percent(int preferred, bool standby) {
+  return std::clamp(preferred, standby ? 0 : 40, 100);
+}
+
 struct Temperature {
   uint16_t minimum{0};
   uint16_t maximum{0};

@@ -16,6 +16,17 @@ state is not direct visual evidence.
 
 ## Active technical follow-up
 
+### Orbit display backlight
+
+On 2026-12-02 the user reported that the Precision night profile was nearly
+unreadable on the USB test unit. Home Assistant reported a 15% brightness
+setting. With the default 2.8 gamma curve, this requested about 0.5% PWM duty.
+The S3 now uses linear PWM and a 40% minimum for active Orbit views. Standby
+continues to use the profile's own brightness.
+
+Automated checks verified the linear PWM configuration and the active and
+standby targets. The reading test on the physical panel is still open.
+
 ### PW-MEDIA-012: Fullscreen fallback seams and delayed real cover
 
 Directly observed on Timo on 2026-08-24 with integration, S3 and Bridge on
