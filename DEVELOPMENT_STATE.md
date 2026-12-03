@@ -43,9 +43,24 @@ auf `codex/v4-hil`. Version 4.0.0-beta.1.
   Die Aufnahme wurde auf das Gerät zugeschnitten und aufrecht gedreht.
   Die digitale PNG-Schnittstelle bleibt separat verfügbar.
 
-## Laufende Freigabe
+## Abschluss
 
-Drei vollständige, pixelgenaue Testläufe und der anschließende
-30-Minuten-Lauf schreiben ihre Belege in `.hil/runs/`. Die
-klassische ESP32-Bridge, reale Hausautomation, kalibrierte Panelmessungen,
-Mac-Komplettneustart und Remote-Kopplung bleiben eigenständige Prüfungen.
+- Drei vollständige Läufe in Folge bestanden mit je 7 Prüfungen und je
+  81 pixelgenau verifizierten Gerätescreenshots. Die vorherige
+  Drive-Medienreferenz zeigte noch den Lichtwert während des Übergangs.
+  Eine unabhängige Wiederaufnahme bestätigte den stabilen Medienring bei
+  42 Prozent. Die Pixelvergleiche blieben exakt.
+- Stabilitätslauf: 1.800,03 Sekunden, 181 Messpunkte, keine USB-Fehler
+  und keine unerwarteten Neustarts. Kleinster interner Heap 116.728 B.
+  Encoder bis zum nächsten LVGL-Refresh in den drei Läufen im Median
+  90,4–94,2 ms. Gemessen wurden 8,8 Render-Refreshs/s im
+  Übergangsfenster. Beide Werte gelten für den instrumentierten S3.
+- Das Codex-Goal nutzte vor dem Abschluss 296.762 von 300.000 nativen
+  Tokens. Die Sitzung lieferte keine getrennte Aufschlüsselung nach
+  Input, Output, Cache und Reasoning. Kontoquote und Kontextauslastung
+  wurden nicht als Verbrauch gewertet.
+
+Die klassische ESP32-Bridge, reale Hausautomation, kalibrierte
+Panelmessungen, Mac-Komplettneustart und Remote-Kopplung bleiben
+eigene Prüfungen. Die ESP32-Bridge- und Panel-Abnahme ist das Folge-Goal
+aus GOALS.md.
