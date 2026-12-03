@@ -17,7 +17,17 @@ invent a second release sequence here.
 | Atomicity/failure injection | `docs/build-pipeline.md` | `tools/test-release-atomicity.sh` |
 | Publish/HACS/device OTA | `docs/release-runbook.md` | use the Hosted-CI-authorized immutable receipt |
 | Physical defect or acceptance | `docs/known-issues.md`, test catalog | record observed, remote and automated evidence separately |
+| V4 USB-HIL and Orbit bench | `HIL_ARCHITECTURE.md`, `GOALS.md`, `DEVELOPMENT_STATE.md` | `python -m pytest -q tools/hil/test_host.py`, then the applicable HIL cases |
 | Documentation only | this file plus the target document | Control `tools/release check` with the current contract channel |
+
+## V4 lab cycle
+
+Capture the baseline, reproduce the deviation with a test, and write down a
+hypothesis and its measurable pass condition. Make the smallest change, run
+static checks and unit tests, then take the exclusive lab lock for build,
+flash and hardware/visual checks. Compare test results, pixels and timings.
+Update the machine reports and the open gates before iterating. Record actual
+tokens when available. Budget and recovery stop conditions are in GOALS.md.
 
 ## Invariants and generated files
 
@@ -46,6 +56,9 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | Path | Status | Authority and read trigger |
 | --- | --- | --- |
 | `AGENTS.md` | `evergreen` | Agent routing, invariants and complete document inventory. |
+| `DEVELOPMENT_STATE.md` | `current` | V4 bench baseline, verification and remaining gates. |
+| `GOALS.md` | `evergreen` | V4 bench acceptance and resource limits. |
+| `HIL_ARCHITECTURE.md` | `evergreen` | V4 lab architecture and operator commands. |
 | `README.md` | `evergreen` | Product and repository entry; read when changing supported architecture. |
 | `RELEASE.md` | `current` | Current human release delta and acceptance evidence. |
 | `assets/screensaver/README.md` | `evergreen` | Weather artwork provenance and condition mapping. |

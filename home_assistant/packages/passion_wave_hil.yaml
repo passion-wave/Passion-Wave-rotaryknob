@@ -1,0 +1,97 @@
+# Install on a dedicated test instance or as a separate test namespace.
+# Set both secrets locally. For testing, use a script that accepts title,
+# message and data and writes a persistent notification.
+webhook:
+
+automation:
+  - id: passion_wave_hil_receive
+    alias: "Passion Wave HIL · Heartbeat übernehmen"
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret passion_wave_hil_webhook
+        allowed_methods: [POST]
+        local_only: true
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.json is mapping and trigger.json.heartbeat is number }}"
+    actions:
+      - event: passion_wave_hil_heartbeat
+        event_data:
+          payload: "{{ trigger.json }}"
+      - if:
+          - condition: template
+            value_template: "{{ trigger.json.notification is mapping }}"
+        then:
+          - action: !secret passion_wave_hil_notify_action
+            data:
+              title: "{{ trigger.json.notification.title | truncate(100, true, '') }}"
+              message: "{{ trigger.json.notification.message | truncate(500, true, '') }}"
+              data:
+                tag: "{{ trigger.json.notification.tag | truncate(80, true, '') }}"
+
+  - id: passion_wave_hil_missed_heartbeat
+    alias: "Passion Wave HIL · Watchdog-Warnung"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.passion_wave_hil_heartbeat_fehlt
+        to: "on"
+    actions:
+      - action: !secret passion_wave_hil_notify_action
+        data:
+          title: "Passion Wave HIL · Watchdog"
+          message: "Seit mindestens drei Minuten kein Heartbeat für das aktive Goal."
+          data:
+            tag: "pw-hil-watchdog"
+
+template:
+  - triggers:
+      - trigger: event
+        event_type: passion_wave_hil_heartbeat
+    sensor:
+      - name: "Passion Wave HIL"
+        unique_id: passion_wave_hil_status
+        state: "{{ trigger.event.data.payload.phase }}"
+        attributes:
+          project: "{{ trigger.event.data.payload.project }}"
+          goal: "{{ trigger.event.data.payload.goal }}"
+          active: "{{ trigger.event.data.payload.active }}"
+          iteration: "{{ trigger.event.data.payload.iteration }}"
+          elapsed_seconds: "{{ trigger.event.data.payload.elapsed_seconds }}"
+          tokens: "{{ trigger.event.data.payload.tokens }}"
+          budget: "{{ trigger.event.data.payload.budget }}"
+          remaining_tokens: "{{ trigger.event.data.payload.remaining_tokens }}"
+          passed: "{{ trigger.event.data.payload.passed }}"
+          failed: "{{ trigger.event.data.payload.failed }}"
+          usb: "{{ trigger.event.data.payload.usb }}"
+          firmware: "{{ trigger.event.data.payload.firmware }}"
+          performance: "{{ trigger.event.data.payload.performance }}"
+          trend: "{{ trigger.event.data.payload.trend }}"
+          screenshot: "{{ trigger.event.data.payload.screenshot }}"
+          heartbeat: "{{ trigger.event.data.payload.heartbeat }}"
+          blocker: "{{ trigger.event.data.payload.blocker }}"
+          next: "{{ trigger.event.data.payload.next }}"
+    # The timestamp remains available after HA restarts through the status sensor.
+
+  - binary_sensor:
+      - name: "Passion Wave HIL Heartbeat fehlt"
+        unique_id: passion_wave_hil_heartbeat_missing
+        device_class: problem
+        state: >
+          {{ state_attr('sensor.passion_wave_hil', 'active') == true
+             and as_timestamp(now()) - (state_attr('sensor.passion_wave_hil', 'heartbeat') | int(0)) >= 180 }}
+
+  - sensor:
+      - name: "Passion Wave HIL Interner Heap"
+        unique_id: passion_wave_hil_internal_heap
+        unit_of_measurement: B
+        state_class: measurement
+        state: "{{ (state_attr('sensor.passion_wave_hil', 'performance') or {}).get('heap_bytes') }}"
+      - name: "Passion Wave HIL Renderlatenz"
+        unique_id: passion_wave_hil_render_latency
+        unit_of_measurement: ms
+        state_class: measurement
+        state: >
+          {% set us = (state_attr('sensor.passion_wave_hil', 'performance') or {}).get('render_latency_median_us') %}
+          {{ us / 1000 if us is number else none }}

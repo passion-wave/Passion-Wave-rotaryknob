@@ -1,0 +1,30 @@
+views:
+  - title: V4 Prüfstand
+    path: v4-hil
+    cards:
+      - type: entities
+        title: Prüfstand
+        entities:
+          - sensor.passion_wave_hil
+          - binary_sensor.passion_wave_hil_heartbeat_fehlt
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: goal, name: Goal}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: iteration, name: Iteration}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: elapsed_seconds, name: Laufzeit (s)}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: tokens, name: Tokens}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: remaining_tokens, name: Restbudget}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: passed, name: Tests bestanden}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: failed, name: Tests fehlgeschlagen}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: usb, name: USB}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: firmware, name: Firmware}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: heartbeat, name: Heartbeat (Unix)}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: blocker, name: Blockade}
+          - {type: attribute, entity: sensor.passion_wave_hil, attribute: next, name: Nächster Schritt}
+      - type: history-graph
+        title: Renderlatenz und Speicher
+        entities:
+          - sensor.passion_wave_hil_renderlatenz
+          - sensor.passion_wave_hil_interner_heap
+      - type: picture-entity
+        entity: camera.passion_wave_hil
+        show_state: false
+        name: Display

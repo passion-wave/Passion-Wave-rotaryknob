@@ -10026,7 +10026,11 @@ interval:
               if (millis() - id(ui_next_last_refresh_ms) >= 100) {
                 id(ui_next_last_refresh_ms) = millis();
                 const bool screensaver_active = id(current_page) == 7;
-                ui_next::framework.set_suspended(screensaver_active);
+                // Orbit standby renders inside the framework root. Suspend
+                // that root only when a separate legacy screensaver is shown.
+                const bool orbit_standby = screensaver_active &&
+                  orbit::display.visible() && orbit::display.page() == orbit::Page::Standby;
+                ui_next::framework.set_suspended(screensaver_active && !orbit_standby);
                 if (!screensaver_active && !ui_next::framework.legacy_visible()) {
                   const int expected_page = 20 + static_cast<int>(ui_next::framework.view());
                   if (id(current_page) != expected_page) {
@@ -10153,7 +10157,13 @@ interval:
             }
           }
 
-          const auto encoder_batch = ec1_pcnt::encoder.take();
+          auto encoder_batch = ec1_pcnt::encoder.take();
+          #ifdef PW_USB_HIL
+          if (encoder_batch.pulse_count() == 0) {
+            const int injected = pw_hil::lab.take_encoder();
+            encoder_batch = {std::max(-injected, 0), std::max(injected, 0)};
+          }
+          #endif
           const uint32_t pulse_count = encoder_batch.pulse_count();
           if (pulse_count == 0) {
             return;

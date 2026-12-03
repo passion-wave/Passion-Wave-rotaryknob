@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {
     ".git", ".cache", ".release-pipeline", ".esphome", ".esphome_cache",
     ".pytest_cache", ".next", "dist", "node_modules", "public", ".wrangler",
-    ".wrangler-dry-run", "__pycache__",
+    ".wrangler-dry-run", "__pycache__", ".hil",
 }
 ENTRY = re.compile(r"^\|\s*`([^`]+\.md)`\s*\|\s*`?(evergreen|current|historical|generated)`?\s*\|", re.MULTILINE)
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")

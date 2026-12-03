@@ -1131,9 +1131,11 @@ interval:
                 restored_media_target == "media_player.passion_wave_media") {
               id(media_target_entity_text).publish_state("${ha_player}");
             }
+            #ifndef PW_USB_HIL
             dual_mcu::link.setup(id(inter_mcu_uart));
             const uint8_t role[] = {'S', '3', '4'};
             dual_mcu::link.send(dual_mcu::MessageType::HELLO, role, sizeof(role));
+            #endif
             id(dual_mcu_link_initialized) = true;
             id(dual_mcu_s3_library_fallback_active) = false;
           }
