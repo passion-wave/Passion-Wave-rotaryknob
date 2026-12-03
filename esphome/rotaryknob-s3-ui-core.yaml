@@ -4282,7 +4282,9 @@ script:
                 } else {
                   snprintf(headline, sizeof(headline), "Kein Regen erwartet");
                 }
-                lv_label_set_text(rain_radar_title_label, headline);
+                const bool offline = id(demo_mode_active) ||
+                  (!id(wifi_connected) && !id(dual_mcu_ha_bridge_ready));
+                lv_label_set_text(rain_radar_title_label, offline ? "Regenradar" : headline);
 
                 char direction[64];
                 if (id(rain_radar_direction_valid)) {
@@ -4300,7 +4302,7 @@ script:
                 } else {
                   snprintf(direction, sizeof(direction), "Richtung nicht verfügbar");
                 }
-                lv_label_set_text(rain_radar_status_label, direction);
+                lv_label_set_text(rain_radar_status_label, offline ? "" : direction);
                 static const char *ranges[] = {"264 km", "132 km", "66 km"};
                 lv_label_set_text(
                   rain_radar_zoom_label,
@@ -4317,6 +4319,7 @@ script:
                   lv_obj_add_flag(rain_radar_fallback_label, LV_OBJ_FLAG_HIDDEN);
                 } else {
                   lv_obj_add_flag(rain_radar_image_widget, LV_OBJ_FLAG_HIDDEN);
+                  lv_label_set_text(rain_radar_fallback_label, id(rain_radar_status_text).c_str());
                   lv_obj_clear_flag(rain_radar_fallback_label, LV_OBJ_FLAG_HIDDEN);
                 }
                 if (weather_radar_popup != nullptr && !lv_obj_has_flag(weather_radar_popup, LV_OBJ_FLAG_HIDDEN)) {
@@ -4497,6 +4500,17 @@ script:
                 lv_obj_set_style_text_color(timer_start_icon_label, lv_color_hex(id(timer_running) ? 0xF59E0B : 0x111827), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_bg_color(timer_reset_button, lv_color_hex(id(timer_finished) ? 0xF59E0B : 0x1F2937), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_text_color(timer_reset_icon_label, lv_color_hex(id(timer_finished) ? 0x111827 : 0xCBD5E1), LV_PART_MAIN | LV_STATE_DEFAULT);
+                if (orbit::display.built()) {
+                  const auto &color = orbit::display.palette();
+                  const bool editing = !id(timer_running) && !id(timer_finished);
+                  lv_obj_set_style_text_color(timer_time_label, lv_color_hex(
+                    (editing && id(timer_edit_field) == 0 ? color.accent : color.fg1).rgb), LV_PART_MAIN);
+                  lv_obj_set_style_text_color(timer_seconds_label, lv_color_hex(
+                    (editing && id(timer_edit_field) == 1 ? color.accent : color.fg1).rgb), LV_PART_MAIN);
+                  lv_obj_set_style_text_color(timer_colon_label, lv_color_hex(color.fg2.rgb), LV_PART_MAIN);
+                  orbit::display.style_control(timer_start_button, !id(timer_running));
+                  orbit::display.style_control(timer_reset_button, id(timer_finished));
+                }
                 if (id(timer_ring_arc) != nullptr) {
                   int value = 0;
                   if (id(timer_finished)) {
@@ -4661,6 +4675,11 @@ script:
                 lv_obj_set_style_text_color(alarm_hour_label, lv_color_hex(hour_active ? 0xFFFFFF : 0xCBD5E1), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_bg_color(alarm_minute_button, lv_color_hex(!hour_active ? 0xEC4899 : 0x1F2937), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_text_color(alarm_minute_label, lv_color_hex(!hour_active ? 0xFFFFFF : 0xCBD5E1), LV_PART_MAIN | LV_STATE_DEFAULT);
+                if (orbit::display.built()) {
+                  orbit::display.style_control(alarm_toggle_button, id(alarm_enabled) || id(alarm_alert_active));
+                  orbit::display.style_control(alarm_hour_button, hour_active);
+                  orbit::display.style_control(alarm_minute_button, !hour_active);
+                }
   - id: alarm_toggle
     mode: restart
     then:
@@ -5051,6 +5070,8 @@ script:
     then:
       - lambda: |-
           id(ui_last_activity_ms) = millis();
+          if (orbit::display.built())
+            ui_next::framework.show_legacy(ui_next::View::TIME);
           id(extra_menu_visible) = false;
           id(extra_menu_hide_at_ms) = 0;
       - lvgl.page.show:
@@ -5062,6 +5083,8 @@ script:
     then:
       - lambda: |-
           id(ui_last_activity_ms) = millis();
+          if (orbit::display.built())
+            ui_next::framework.show_legacy(ui_next::View::TIME);
           id(extra_menu_visible) = false;
           id(extra_menu_hide_at_ms) = 0;
       - lvgl.page.show:
@@ -6246,7 +6269,7 @@ script:
           const int month_index = now.month >= 1 && now.month <= 12 ? now.month - 1 : 0;
 
           lv_label_set_text_fmt(weather_time_label, "%02d:%02d", now.hour, now.minute);
-          lv_label_set_text_fmt(weather_date_label, "%s %02d.%s", weekdays[weekday_index], now.day_of_month, months[month_index]);
+          lv_label_set_text_fmt(weather_date_label, "%s %02d. %s", weekdays[weekday_index], now.day_of_month, months[month_index]);
 
           if (id(weather_day_now_arc) != nullptr) {
             constexpr int day_start_minutes = 6 * 60;
@@ -6339,7 +6362,12 @@ script:
           set_battery_label(screensaver_battery_label);
           set_charge_icon(light_charge_icon_label);
           set_charge_icon(media_charge_icon_label);
-          set_charge_icon(settings_charge_icon_label);
+          if (orbit::display.built()) {
+            if (settings_charge_icon_label != nullptr)
+              lv_obj_add_flag(settings_charge_icon_label, LV_OBJ_FLAG_HIDDEN);
+          } else {
+            set_charge_icon(settings_charge_icon_label);
+          }
           set_charge_icon(media_cover_charge_icon_label);
           set_charge_icon(weather_charge_icon_label);
           set_charge_icon(screensaver_charge_icon_label);
@@ -6729,7 +6757,7 @@ script:
             const char *months[] = {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"};
             const int weekday_index = now.day_of_week >= 1 && now.day_of_week <= 7 ? now.day_of_week - 1 : 0;
             const int month_index = now.month >= 1 && now.month <= 12 ? now.month - 1 : 0;
-            lv_label_set_text_fmt(screensaver_date_label, "%s %02d.%s", weekdays[weekday_index], now.day_of_month, months[month_index]);
+            lv_label_set_text_fmt(screensaver_date_label, "%s %02d. %s", weekdays[weekday_index], now.day_of_month, months[month_index]);
           } else {
             lv_label_set_text(screensaver_date_label, "--");
           }
@@ -8157,8 +8185,19 @@ script:
             lv_obj_invalidate(media_picker_popup);
           };
 
-          auto style_tab = [](lv_obj_t *button, lv_obj_t *label, bool active) {
+          const bool orbit_active = orbit::display.built();
+          const auto &orbit_colors = orbit::display.palette();
+          if (popup_was_hidden && orbit_active) {
+            orbit::display.style_auxiliary_page(media_picker_popup, media_picker_popup);
+            lv_obj_set_style_bg_color(media_picker_popup, lv_color_hex(orbit::display.composite_on_background(orbit_colors.surface)), LV_PART_MAIN);
+            lv_obj_set_style_border_color(media_picker_popup, lv_color_hex(orbit::display.composite_on_background(orbit_colors.line)), LV_PART_MAIN);
+          }
+          auto style_tab = [&](lv_obj_t *button, lv_obj_t *label, bool active) {
             if (button == nullptr || label == nullptr) return;
+            if (orbit_active) {
+              orbit::display.style_control(button, active);
+              return;
+            }
             lv_obj_set_style_bg_color(button, lv_color_hex(active ? 0x68B8BA : 0x1A2024), LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_color(label, lv_color_hex(active ? 0x07090B : 0x899297), LV_PART_MAIN | LV_STATE_DEFAULT);
           };
@@ -8182,9 +8221,15 @@ script:
           auto set_row = [&](int row, const std::string &text, bool active, bool enabled) {
             if (row < 0 || row >= 16 || buttons[row] == nullptr || labels[row] == nullptr) return;
             lv_label_set_text(labels[row], text.c_str());
-            lv_obj_set_style_bg_color(buttons[row], lv_color_hex(active ? 0x68B8BA : 0x171C20), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_width(buttons[row], 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_color(labels[row], lv_color_hex(active ? 0x07090B : (enabled ? 0xF2F1EE : 0x596268)), LV_PART_MAIN | LV_STATE_DEFAULT);
+            if (orbit_active) {
+              orbit::display.style_control(buttons[row], active);
+              if (!active && !enabled)
+                lv_obj_set_style_text_color(labels[row], lv_color_hex(orbit_colors.fg2.rgb), LV_PART_MAIN);
+            } else {
+              lv_obj_set_style_bg_color(buttons[row], lv_color_hex(active ? 0x68B8BA : 0x171C20), LV_PART_MAIN);
+              lv_obj_set_style_border_width(buttons[row], 0, LV_PART_MAIN);
+              lv_obj_set_style_text_color(labels[row], lv_color_hex(active ? 0x07090B : (enabled ? 0xF2F1EE : 0x596268)), LV_PART_MAIN);
+            }
             lv_obj_clear_flag(buttons[row], LV_OBJ_FLAG_SCROLLABLE);
             if (enabled) {
               lv_obj_add_flag(buttons[row], LV_OBJ_FLAG_CLICKABLE);
@@ -9101,7 +9146,7 @@ script:
             const int weekday_index = now.day_of_week >= 1 && now.day_of_week <= 7 ? now.day_of_week - 1 : 0;
             const int month_index = now.month >= 1 && now.month <= 12 ? now.month - 1 : 0;
             snprintf(time_buffer, sizeof(time_buffer), "%02d:%02d", now.hour, now.minute);
-            snprintf(date_buffer, sizeof(date_buffer), "%s %02d.%s", weekdays[weekday_index], now.day_of_month, months[month_index]);
+            snprintf(date_buffer, sizeof(date_buffer), "%s %02d. %s", weekdays[weekday_index], now.day_of_month, months[month_index]);
           } else {
             snprintf(time_buffer, sizeof(time_buffer), "--:--");
             snprintf(date_buffer, sizeof(date_buffer), "--");
@@ -9716,7 +9761,7 @@ interval:
                    id(orbit_kids_title)->get_lv_font(), id(orbit_kids_label)->get_lv_font(),
                    id(orbit_kids_caption)->get_lv_font(), 104, 32, 70},
                 }}, id(orbit_glass_wall_night), id(orbit_glass_wall_day), id(orbit_glass_sheen));
-                ui_next::framework.prepare_orbit();
+                ui_next::framework.prepare_orbit(orbit_backing_page);
                 orbit::display.show(orbit::Page::Weather);
                 id(current_page) = 20;
                 id(ui_next_last_refresh_ms) = 0;
@@ -14044,6 +14089,11 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 5;
+            orbit::display.style_auxiliary_page(page_5->obj, orbit_auxiliary_background_5);
+            if (orbit::display.built()) {
+              lv_obj_add_flag(settings_battery_label, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_add_flag(settings_charge_icon_label, LV_OBJ_FLAG_HIDDEN);
+            }
             id(control_mode) = 3;
             lv_obj_set_style_text_align(settings_date_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(settings_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -14051,6 +14101,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_5
             x: 0
             y: 0
             width: 360
@@ -14336,6 +14387,7 @@ lvgl:
             id(current_page) = 6;
             id(control_mode) = 1;
             id(media_cover_fullscreen_active) = true;
+            if (orbit::display.built()) ui_next::framework.set_legacy_status_visible(false);
             // A page root can retain the theme background outside a child
             // object's content box. Make the complete root black so a
             // temporary note fallback can never expose white edge columns.
@@ -14432,8 +14484,9 @@ lvgl:
         - label:
             id: media_cover_title_label
             align: bottom_mid
-            y: -62
-            width: 292
+            y: -70
+            width: 228
+            long_mode: DOT
             height: 34
             text: "Bereit"
             text_font: roboto_24
@@ -14441,8 +14494,9 @@ lvgl:
         - label:
             id: media_cover_artist_label
             align: bottom_mid
-            y: -38
-            width: 270
+            y: -45
+            width: 190
+            long_mode: DOT
             height: 20
             text: "Home Assistant"
             text_font: roboto_14
@@ -14451,7 +14505,7 @@ lvgl:
             id: media_cover_battery_label
             align: bottom_mid
             x: -8
-            y: -6
+            y: -18
             width: 60
             height: 12
             text: "100%"
@@ -15050,7 +15104,7 @@ lvgl:
             id: screensaver_battery_label
             align: bottom_mid
             x: -8
-            y: -6
+            y: -13
             width: 60
             height: 12
             text: "100%"
@@ -15060,7 +15114,7 @@ lvgl:
             id: screensaver_charge_icon_label
             align: bottom_mid
             x: 30
-            y: -7
+            y: -14
             width: 14
             height: 12
             text: "\U0000E3E7"
@@ -16027,6 +16081,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 8;
+            orbit::display.style_auxiliary_page(page_8->obj, orbit_auxiliary_background_8);
             id(rain_radar_last_visible_ms) = millis();
             // Paint the cached frame immediately. Refresh it in the background
             // only when the successful cache is at least one minute old.
@@ -16038,6 +16093,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_8
             x: 0
             y: 0
             width: 360
@@ -16060,9 +16116,9 @@ lvgl:
             text_color: 0xFFFFFF
         - obj:
             x: 35
-            y: 18
+            y: 40
             width: 290
-            height: 64
+            height: 62
             radius: 32
             bg_color: 0x000000
             bg_opa: 48%
@@ -16071,8 +16127,8 @@ lvgl:
         - label:
             id: rain_radar_title_label
             align: top_mid
-            y: 32
-            width: 190
+            y: 50
+            width: 160
             height: 23
             text: "Kein Regen erwartet"
             text_font: roboto_20
@@ -16080,8 +16136,8 @@ lvgl:
         - label:
             id: rain_radar_status_label
             align: top_mid
-            y: 56
-            width: 190
+            y: 74
+            width: 160
             height: 16
             text: "Richtung nicht verfügbar"
             text_font: roboto_12
@@ -16195,19 +16251,13 @@ lvgl:
                   text_color: 0xFFFFFF
         - label:
             align: bottom_mid
-            y: -2
-            width: 190
+            y: -7
+            width: 164
             height: 12
             text: "DWD · © OpenStreetMap"
             text_align: center
             text_font: roboto_12
             text_color: 0x6F8194
-            widgets:
-              - label:
-                  align: center
-                  text: "\U0000E2BD"
-                  text_font: media_icon_28
-                  text_color: 0xFFFFFF
       on_swipe_down:
         - script.execute: nav_to_weather
 
@@ -16216,6 +16266,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 11;
+            orbit::display.style_auxiliary_page(page_11->obj, orbit_auxiliary_background_11);
             if (!id(timer_running) && !id(timer_finished)) {
               id(timer_remaining_seconds) = id(timer_duration_seconds);
             }
@@ -16252,6 +16303,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_11
             x: 0
             y: 0
             width: 360
@@ -16343,29 +16395,29 @@ lvgl:
         - label:
             id: timer_time_label
             x: 38
-            y: 138
+            y: 124
             width: 125
-            height: 82
+            height: 96
             text: "01"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - label:
             id: timer_colon_label
             x: 154
-            y: 138
+            y: 124
             width: 52
-            height: 82
+            height: 96
             text: ":"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - label:
             id: timer_seconds_label
             x: 197
-            y: 138
+            y: 124
             width: 125
-            height: 82
+            height: 96
             text: "00"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - button:
             x: 38
@@ -16461,6 +16513,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 12;
+            orbit::display.style_auxiliary_page(page_12->obj, orbit_auxiliary_background_12);
             lv_obj_set_style_text_align(alarm_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(alarm_time_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_long_mode(alarm_time_label, LV_LABEL_LONG_CLIP);
@@ -16469,6 +16522,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_12
             x: 0
             y: 0
             width: 360
@@ -16513,7 +16567,7 @@ lvgl:
             width: 330
             height: 92
             text: "07:00"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - label:
             id: alarm_state_label
@@ -16657,6 +16711,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 9;
+            orbit::display.style_auxiliary_page(page_9->obj, orbit_auxiliary_background_9);
             id(photo_last_visible_ms) = millis();
             lv_obj_set_style_text_align(photo_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(photo_counter_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -16665,6 +16720,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_9
             x: 0
             y: 0
             width: 360
@@ -16789,6 +16845,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 10;
+            orbit::display.style_auxiliary_page(page_10->obj, orbit_auxiliary_background_10);
             id(house_last_visible_ms) = millis();
             lv_obj_set_style_text_align(house_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(house_fallback_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -16796,6 +16853,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_10
             x: 0
             y: 0
             width: 360
@@ -16854,3 +16912,8 @@ lvgl:
                   text_color: 0xFFFFFF
       on_swipe_down:
         - script.execute: nav_to_weather
+
+    - id: orbit_backing_page
+      skip: true
+      bg_color: 0x000000
+      bg_opa: 100%

@@ -42,6 +42,7 @@ script:
             id(show_rain_radar_page).execute();
             return;
           }
+          ui_next::framework.show_orbit_backing_page();
           if (destination == Page::Standby) {
             ui_next::framework.close_modal();
             orbit::display.show(destination, direction);
@@ -232,7 +233,6 @@ script:
               break;
             case Input::TimerReset: id(timer_reset).execute(); break;
             case Input::Alarm:
-              ui_next::framework.show_legacy(ui_next::View::TIME);
               id(show_alarm_page).execute();
               break;
             case Input::Radar: show(Page::Radar); break;

@@ -14,7 +14,8 @@ WEATHER, LIGHT, MEDIA, TIME, MORE = range(5)
 STANDBY, MENU, PROFILES = 6, 7, 8
 REFERENCES = LOCAL / "references"
 GOLDEN = Path(__file__).with_name("reference-rgb565.json")
-CASES = ("encoder", "touch", "swipe", "long-press", "standby", "animation", "render")
+PAGE_GOLDEN = Path(__file__).with_name("reference-pages-rgb565.json")
+CASES = ("encoder", "touch", "swipe", "long-press", "standby", "animation", "pages", "render")
 
 
 def require(ok, why):
@@ -37,6 +38,12 @@ def wait_state(bench, check, message, seconds=2):
             return actual
         time.sleep(0.025)
     raise LabError(f"{message}. Last state {actual}")
+
+
+def show_first_forecast_slice(bench):
+    for _ in range((-bench.state()["day"]) % 3):
+        bench.touch((180, 186))
+    require(bench.state()["day"] == 0, "Weather reference requires the first forecast slice")
 
 
 def encoder(bench, _folder, _record):
@@ -112,6 +119,138 @@ def animation(bench, folder, _record):
             "render_fps": frames * 1000 / (end["ms"] - start["ms"])}
 
 
+def pages(bench, folder, record, profile=4):
+    """Exercise the visible routes and controls on the real LVGL instance."""
+    output = folder / "pages"
+    screens = {}
+
+    def capture(name):
+        time.sleep(0.65)
+        screens[name] = {**bench.capture(output / f"{name}.png"), "state": bench.state()}
+
+    def open_from(parent, point, page, modal=False):
+        at(bench, parent, profile)
+        time.sleep(0.45)
+        if parent == WEATHER:
+            show_first_forecast_slice(bench)
+        bench.touch(point)
+        return wait_state(bench, lambda state: state["page"] == page and state["modal"] == modal,
+                          f"Route from Orbit {parent} to {page} did not open")
+
+    def back():
+        bench.touch((180, 95), (180, 242))
+        wait_state(bench, lambda state: state["page"] >= 20 and not state["modal"],
+                   "Swipe down did not return to Orbit")
+        # The release can still dispatch a legacy LVGL gesture after the
+        # early swipe handler has switched away from the original page.
+        time.sleep(0.5)
+
+    radar = open_from(MORE, (110, 125), 8)
+    capture("radar")
+    steps = 1 if radar["radar_zoom"] < 2 else -1
+    bench.request("E", steps)
+    wait_state(bench, lambda s: s["radar_zoom"] == radar["radar_zoom"] + steps, "Radar zoom failed")
+    bench.request("E", -steps)
+    wait_state(bench, lambda s: s["radar_zoom"] == radar["radar_zoom"], "Radar zoom did not restore")
+    back()
+
+    photo = open_from(MORE, (250, 125), 9)
+    capture("photos")
+    bench.touch((310, 180))
+    wait_state(bench, lambda s: s["photo_index"] == (photo["photo_index"] + 1) % 3,
+               "Photo next failed")
+    bench.touch((49, 180))
+    wait_state(bench, lambda s: s["photo_index"] == photo["photo_index"], "Photo previous failed")
+    back()
+
+    open_from(MORE, (110, 207), 10)
+    capture("floorplan")
+    back()
+    open_from(MORE, (250, 207), 5)
+    capture("system")
+    bench.touch((82, 100))
+    wait_state(bench, lambda s: s["page"] == 20, "System home did not return to Weather")
+
+    alarm = open_from(TIME, (245, 278), 12)
+    capture("alarm")
+    bench.touch((180, 294))
+    wait_state(bench, lambda s: s["alarm_enabled"] != alarm["alarm_enabled"], "Alarm toggle failed")
+    bench.touch((180, 294))
+    wait_state(bench, lambda s: s["alarm_enabled"] == alarm["alarm_enabled"], "Alarm did not restore")
+    back()
+
+    for fixture, name, page, parent in ((0, "timer-editor", 11, TIME),
+                                        (1, "media-cover", 6, MEDIA),
+                                        (2, "photo-standby", 7, WEATHER)):
+        at(bench, parent, profile)
+        bench.request("A", fixture)
+        wait_state(bench, lambda s: s["page"] == page, f"{name} did not open")
+        capture(name)
+        back()
+
+    modals = [
+        ("weather-details", WEATHER, (255, 292), (234, 320)),
+        ("media-details", MEDIA, (255, 282), (180, 279)),
+    ]
+    if profile < 8:
+        modals.extend((
+            ("light-scenes", LIGHT, (274, 258), (250, 57)),
+            ("media-library", MEDIA, (105, 282), (274, 65)),
+        ))
+    for name, parent, point, close in modals:
+        open_from(parent, point, 20 + parent, modal=True)
+        capture(name)
+        bench.touch(close)
+        wait_state(bench, lambda s: s["page"] == 20 + parent and not s["modal"],
+                   f"{name} did not close on the original page")
+
+    at(bench, LIGHT, profile)
+    time.sleep(0.45)
+    bench.touch((213, 296))
+    wait_state(bench, lambda s: s["kelvin"], "Light did not enter Kelvin mode")
+    capture("light-kelvin")
+    bench.touch((147, 296))
+    wait_state(bench, lambda s: not s["kelvin"], "Light did not return to brightness")
+
+    timer = at(bench, TIME, profile)
+    require(not timer["timer_running"], "Timer fixture must start idle")
+    time.sleep(0.45)
+    bench.touch((180, 236))
+    wait_state(bench, lambda s: s["timer_running"], "Timer did not start")
+    bench.touch((113, 278))
+    wait_state(bench, lambda s: not s["timer_running"], "Timer reset did not stop countdown")
+
+    if profile < 8:
+        playing = at(bench, MEDIA, profile)["playing"]
+        time.sleep(0.45)
+        bench.touch((180, 212))
+        wait_state(bench, lambda s: s["playing"] != playing, "Media play/pause did not change")
+        bench.touch((180, 212))
+        wait_state(bench, lambda s: s["playing"] == playing, "Media play/pause did not restore")
+
+    at(bench, MORE, 8)
+    time.sleep(0.45)
+    bench.touch((180, 284))
+    wait_state(bench, lambda s: s["orbit"] == TIME, "Buddy shortcut should open Timer")
+
+    write_json(output / "screens.json", screens)
+    if not record and profile == 4 and PAGE_GOLDEN.is_file():
+        expected = read_json(PAGE_GOLDEN)
+        actual = {name: frame["sha256_rgb565"] for name, frame in screens.items()}
+        changed = sorted(name for name in actual.keys() | expected.keys()
+                         if actual.get(name) != expected.get(name))
+        if changed:
+            write_json(output / "differences.json", {
+                name: {"expected": expected.get(name), "actual": actual.get(name)}
+                for name in changed
+            })
+            raise LabError(f"Auxiliary screenshots differ: {', '.join(changed)}")
+    warm = encoder(bench, folder, record)
+    latency = warm["render_latency_median_us"]
+    require(latency <= 120000, f"Median encoder render latency after utility navigation: {latency} µs")
+    return {"screens": len(screens), "warm_encoder_median_us": latency}
+
+
 def render(bench, folder, record):
     scenes = [
         (f"{profile}-{page}", profile, page, False)
@@ -123,12 +262,9 @@ def render(bench, folder, record):
     discrepancies = []
     expected = read_json(GOLDEN) or read_json(REFERENCES / "frames.json", {})
     for name, profile, page, long_title in scenes:
-        state = at(bench, page, profile)
+        at(bench, page, profile)
         if page == WEATHER:
-            # Capture the same forecast slice regardless of preceding input tests.
-            for _ in range((-state["day"]) % 3):
-                bench.touch((180, 186))
-            require(bench.state()["day"] == 0, "Weather reference requires the first forecast slice")
+            show_first_forecast_slice(bench)
         if long_title:
             bench.request("L")
         # Give the animation and queued LVGL flushes time to finish.
@@ -154,7 +290,7 @@ def render(bench, folder, record):
 
 def run(bench, folder, selected, record):
     checks = {"encoder": encoder, "touch": touch, "swipe": swipe, "long-press": long_press,
-              "standby": standby, "animation": animation, "render": render}
+              "standby": standby, "animation": animation, "pages": pages, "render": render}
     start = bench.state()
     results = []
     for case in selected:

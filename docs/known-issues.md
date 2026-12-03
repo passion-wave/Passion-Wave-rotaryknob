@@ -27,6 +27,13 @@ continues to use the profile's own brightness.
 Automated checks verified the linear PWM configuration and the active and
 standby targets. The reading test on the physical panel is still open.
 
+### Orbit UI bench
+
+The S3 bench reproduced the extra redraw after returning from a utility page.
+The empty backing screen removed that delay in the navigation benchmark.
+The [development state](../DEVELOPMENT_STATE.md) records the RGB565 comparisons,
+touch and encoder tests, and separate BRIO observations.
+
 ### PW-MEDIA-012: Fullscreen fallback seams and delayed real cover
 
 Directly observed on Timo on 2026-08-24 with integration, S3 and Bridge on

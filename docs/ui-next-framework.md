@@ -408,6 +408,21 @@ native palettes, icon masks and Glass backgrounds. The fonts directory carries
 the corresponding SIL Open Font Licenses. Orbit Precision Sans is the
 firmware subset of IBM Plex Sans.
 
+The Orbit renderer measures text against the 172 px safe radius and truncates
+on UTF-8 character boundaries. Weather metrics, light controls, media controls,
+timer, utility shortcuts, and profile choices keep their visual and touch
+positions in sync. A non-navigable backing screen replaces the previous
+utility screen when Orbit resumes so LVGL can skip repainting the old scene. Page transitions retain the outgoing value and initialize
+the incoming ring from its own domain. Precision still sweeps in.
+
+Radar, photos, house, system, timer editor, and alarm use the current Orbit
+palette. The shared clock and charge display sit above the page title.
+Full-screen cover and photographic standby retain their artwork treatment.
+Weather, light and media overlays are centered on the round canvas. The
+media picker and stateful controls use the active profile's contrast colors.
+The legacy light, media and weather roots are not reachable while Orbit is
+active. The YAML definitions remain available to the UI-Next-disabled path.
+
 The EC1 dispatcher submits only the latest continuous value after a 250 ms
 quiet interval. Optimistic state is held for up to 1.5 seconds after the final
 detent. The HA integration advertises target availability and Kelvin bounds

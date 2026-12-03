@@ -64,3 +64,31 @@ Die klassische ESP32-Bridge, reale Hausautomation, kalibrierte
 Panelmessungen, Mac-Komplettneustart und Remote-Kopplung bleiben
 eigene Prüfungen. Die ESP32-Bridge- und Panel-Abnahme ist das Folge-Goal
 aus GOALS.md.
+
+
+## Orbit-UI am 3. Dezember 2026
+
+Ausgangsstand des UI-Branches war `06525d0`. Überarbeitet sind die
+acht Orbit-Ansichten, die Zusatzseiten, die Statuszeile und die Dialoge.
+Der 172-Pixel-Sicherheitsradius begrenzt Textbreiten. Glass-Flächen
+verwenden die Deckkraft der Palette über dem Profilhintergrund. Der
+Timer-Editor zeigt alle Ziffern vollständig. Die Wetter-, Licht- und
+Medienringe übernehmen beim Seitenwechsel den Wert des Ziels.
+
+- **Gerät und Funktion.** Drei aufeinanderfolgende vollständige Läufe
+  bestanden mit je acht Prüfungen und je 94 pixelgenauen Vergleichen.
+  Die Suite prüft unter anderem Rückwege, Kelvin, Medien, Timer, Wecker,
+  Fotos, Radarzoom und Buddy-Routen. Die zehn Profile lieferten 126
+  zusätzliche Screenshots. Buddy-Sperren blieben berücksichtigt.
+- **Optisch am USB-Prüfling.** 21 BRIO-Aufnahmen decken die erreichbaren
+  Ansichten und Dialoge ab. Beim Foto-Standby ist das Kamerabild
+  überbelichtet. Der digitale S3-Framebuffer zeigt dessen Layout lesbar.
+- **Renderleistung.** Ein leerer Hintergrundscreen beendet nach der
+  Rückkehr von Zusatzseiten das Zeichnen des alten Screens. Der Median
+  des standardisierten Encoder-Tests fiel bei gleicher Navigation von
+  150,7 ms auf 93,2–93,3 ms in den drei abschließenden Läufen.
+- **Toolchain.** Drei reguläre S3-Profile validiert und Factory-S3 gebaut.
+  Die vier Hosttests bestanden. Für die Funktionsprüfung waren die
+  Demo-Daten des lokalen S3 aktiv.
+
+Die zusammengefassten Belege liegen unter `.hil/ui-design/acceptance.json`.

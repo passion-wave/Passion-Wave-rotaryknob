@@ -115,6 +115,11 @@ def camera(config, destination):
     output = (destination or folder / "panel.png").resolve()
     output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     filters = []
+    warmup = settings.get("warmup_frames", 0)
+    if type(warmup) is not int or not 0 <= warmup <= 150:
+        raise lab.LabError("Camera warmup_frames must be between 0 and 150")
+    if warmup:
+        filters.append(f"select=gte(n\\,{warmup})")
     crop = settings.get("crop")
     if crop:
         if len(crop) != 4 or any(type(value) is not int or value < 0 for value in crop):

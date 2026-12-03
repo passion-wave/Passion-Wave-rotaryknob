@@ -10,6 +10,7 @@
 #include "esphome/components/font/font.h"
 #include "lvgl.h"
 #include "orbit_ui.h"
+#include "esphome/components/lvgl/lvgl_esphome.h"
 
 namespace ui_next {
 
@@ -143,10 +144,37 @@ class Framework {
 
   lv_obj_t *root() const { return root_; }
 
-  void prepare_orbit() {
-    for (auto *modal : {weather_context_, light_popup_, media_context_})
-      if (modal != nullptr) lv_obj_set_parent(modal, root_);
+  void prepare_orbit(esphome::lvgl::LvPageType *backing_page) {
+    this->orbit_backing_page_ = backing_page;
+    show_orbit_backing_page();
+    // The full-screen utility pages retain time and charge in one compact
+    // line, leaving the page heading and details to the page underneath.
+    lv_obj_set_pos(status_time_label_, 117, 24);
+    lv_obj_set_pos(status_battery_label_, 190, 24);
+    lv_obj_set_size(status_time_label_, 70, 18);
+    lv_obj_set_size(status_battery_label_, 54, 18);
+    for (auto *label : {status_time_label_, status_battery_label_}) {
+      lv_obj_set_style_text_font(label, fonts_.small, LV_PART_MAIN);
+      lv_obj_set_style_text_color(label, lv_color_hex(0xE9E4DF), LV_PART_MAIN);
+      lv_obj_set_style_bg_color(label, lv_color_hex(0x141414), LV_PART_MAIN);
+      lv_obj_set_style_bg_opa(label, LV_OPA_80, LV_PART_MAIN);
+      lv_obj_set_style_radius(label, 9, LV_PART_MAIN);
+    }
+    for (auto *modal : {weather_context_, light_popup_, media_context_}) {
+      if (modal == nullptr) continue;
+      lv_obj_set_parent(modal, root_);
+      lv_obj_set_x(modal, 86);
+    }
     set_navigation_visible(false);
+  }
+
+  void show_orbit_backing_page() {
+    // LVGL refreshes the active screen separately from the top layer.
+    // Replace the previous utility screen with an empty backing screen.
+    if (orbit_backing_page_ != nullptr && !orbit_backing_page_->is_showing()) {
+      orbit_backing_page_->get_parent()->show_page(
+          orbit_backing_page_->index, LV_SCR_LOAD_ANIM_NONE, 0);
+    }
   }
 
   bool modal_open() const {
@@ -210,7 +238,10 @@ class Framework {
 
   void show(View view) {
     if (!built_) return;
-    if (orbit::display.built()) orbit::display.show(static_cast<orbit::Page>(view));
+    if (orbit::display.built()) {
+      show_orbit_backing_page();
+      orbit::display.show(static_cast<orbit::Page>(view));
+    }
     if (view_initialized_ && !legacy_visible_ && current_view_ == view) return;
     const View previous = current_view_;
     if (previous == View::MEDIA && view != View::MEDIA) set_media_context_visible_(false);
@@ -240,10 +271,19 @@ class Framework {
     view_initialized_ = true;
   }
 
+  void set_legacy_status_visible(bool visible) {
+    for (auto *label : {status_time_label_, status_battery_label_}) {
+      if (label == nullptr) continue;
+      if (visible) lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+
   void show_legacy(View selected) {
     if (!built_) return;
     current_view_ = selected;
     legacy_visible_ = true;
+    set_legacy_status_visible(true);
     orbit::display.visible(false);
     close_modal();
     for (auto *view : views_) if (view != nullptr) lv_obj_add_flag(view, LV_OBJ_FLAG_HIDDEN);
@@ -296,6 +336,7 @@ class Framework {
 
     Action action = Action::NONE;
     if (weather_context_visible_) {
+      if (orbit::display.built()) x -= 36;
       if (inside_(x, y, 62, 300, 162, 340)) action = Action::WEATHER_RADAR;
       else if (inside_(x, y, 170, 300, 226, 340)) action = Action::WEATHER_CONTEXT_CLOSE;
       if (action == Action::NONE) return true;
@@ -303,6 +344,7 @@ class Framework {
       return true;
     }
     if (media_context_visible_) {
+      if (orbit::display.built()) x -= 36;
       if (inside_(x, y, 62, 139, 226, 191)) action = Action::MEDIA_SHUFFLE;
       else if (inside_(x, y, 62, 197, 226, 249)) action = Action::MEDIA_REPEAT;
       else if (inside_(x, y, 95, 260, 193, 307)) action = Action::MEDIA_CONTEXT_CLOSE;
@@ -311,6 +353,7 @@ class Framework {
       return true;
     }
     if (light_popup_visible_) {
+      if (orbit::display.built()) x -= 36;
       if (inside_(x, y, 192, 34, 238, 82)) action = Action::LIGHT_POPUP_CLOSE;
       else if (inside_(x, y, 62, 82, 226, 316)) {
         const int row = (y - 82) / 44;
@@ -1099,10 +1142,10 @@ class Framework {
                 LV_TEXT_ALIGN_CENTER);
     media_shuffle_button_ = make_button_(media_context_, 12, 63, 164, 48,
                                          Action::MEDIA_SHUFFLE, kPanel, kWhite, 20);
-    button_label_(media_shuffle_button_, "SHUFFLE", fonts_.body_large, kWhite);
+    button_label_(media_shuffle_button_, "Zufall", fonts_.body, kWhite);
     media_repeat_button_ = make_button_(media_context_, 12, 121, 164, 48,
                                         Action::MEDIA_REPEAT, kPanel, kWhite, 20);
-    button_label_(media_repeat_button_, "REPEAT ONE", fonts_.body_large, kWhite);
+    button_label_(media_repeat_button_, "Titel wiederholen", fonts_.body, kWhite);
     auto *close = make_button_(media_context_, 70, 184, 48, 38,
                                Action::MEDIA_CONTEXT_CLOSE, kBlack, kMuted, 19);
     button_label_(close, "\U0000E88A", fonts_.icon_small, kMuted);
@@ -1203,6 +1246,10 @@ class Framework {
 
   void style_action_button_(lv_obj_t *button, uint32_t background, uint32_t foreground) {
     if (button == nullptr) return;
+    if (orbit::display.built()) {
+      orbit::display.style_control(button, background == kCyan);
+      return;
+    }
     lv_obj_set_style_bg_color(button, lv_color_hex(background), LV_PART_MAIN);
     const uint32_t count = lv_obj_get_child_count(button);
     for (uint32_t child = 0; child < count; child++) {
@@ -1246,10 +1293,19 @@ class Framework {
     lv_obj_set_style_text_color(label, lv_color_hex(visual.color), LV_PART_MAIN);
   }
 
+  void style_orbit_modal_(lv_obj_t *panel) {
+    if (!orbit::display.built()) return;
+    const auto &color = orbit::display.palette();
+    orbit::display.style_auxiliary_page(panel, panel);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(orbit::display.composite_on_background(color.surface)), LV_PART_MAIN);
+    lv_obj_set_style_border_color(panel, lv_color_hex(orbit::display.composite_on_background(color.line)), LV_PART_MAIN);
+  }
+
   void set_weather_context_visible_(bool visible) {
     if (weather_context_ == nullptr) return;
     weather_context_visible_ = visible;
     if (visible) {
+      style_orbit_modal_(weather_context_);
       lv_obj_clear_flag(weather_context_, LV_OBJ_FLAG_HIDDEN);
       lv_obj_move_foreground(weather_context_);
     } else {
@@ -1261,6 +1317,7 @@ class Framework {
     if (media_context_ == nullptr) return;
     media_context_visible_ = visible;
     if (visible) {
+      style_orbit_modal_(media_context_);
       lv_obj_clear_flag(media_context_, LV_OBJ_FLAG_HIDDEN);
       lv_obj_move_foreground(media_context_);
     } else {
@@ -1294,6 +1351,7 @@ class Framework {
       }
       set_text_(light_popup_title_, preset_mode ? light_detail_title_() : "LEUCHTEN");
       render_light_popup_rows_();
+      style_orbit_modal_(light_popup_);
       lv_obj_clear_flag(light_popup_, LV_OBJ_FLAG_HIDDEN);
       lv_obj_move_foreground(light_popup_);
       lv_obj_scroll_to_y(light_popup_list_, 0, LV_ANIM_OFF);
@@ -1398,6 +1456,7 @@ class Framework {
   Binding bindings_[96]{};
   size_t binding_count_{0};
 
+  esphome::lvgl::LvPageType *orbit_backing_page_{nullptr};
   lv_obj_t *status_time_label_{nullptr};
   lv_obj_t *status_battery_label_{nullptr};
   lv_obj_t *weather_arc_{nullptr};

@@ -45,6 +45,7 @@ hil tap 180 186
 hil tap 180 181 --hold 0.72
 hil swipe 272 184 88 184
 hil suite --case touch
+hil suite --case pages
 hil cycle
 hil soak --seconds 1800
 ```
@@ -67,6 +68,15 @@ laufen über ESPHome Touchscreen-Trigger und LVGL-Listener wie physische
 CST816-Touches. Die Boardhardware vor diesen Einspeisepunkten ist separat
 zu prüfen. Der S3 verfügt über keinen eigenständigen Produkt-Drucktaster in
 der aktuellen Konfiguration. BOOT und RESET bleiben Hardwarefunktionen.
+
+Der Fall `pages` folgt den sichtbaren Bedienelementen nach Radar, Fotos,
+Haus, System, Wecker und in die Dialoge. Er prüft Rückwege und ausgewählte
+Zustandswechsel. Für Timer-Editor, Vollbild-Cover und fotografischen Standby
+startet die Testfirmware die normalen Seitenskripte, damit die Aufnahme
+keinen echten Timerablauf oder eine externe Bildquelle voraussetzt. Nach
+der Seitennavigation prüft der Fall die EC1-Renderlatenz auf diesem S3.
+Die gemessene Baseline liegt um 90 ms. Die Prüfgrenze für den Median
+beträgt 120 ms.
 
 Die Firmware kopiert LVGL-Kacheln unmittelbar am Flush in einen
 360×360×2-Byte-Schattenpuffer im PSRAM. Der Host wandelt RGB565LE in PNG.
@@ -139,7 +149,8 @@ Die optionale Kamera ergänzt die digitalen LVGL-PNGs um eine Aufnahme des
 physischen Panels. Auf macOS den Namen mit
 `ffmpeg -f avfoundation -list_devices true -i ''` ermitteln und lokal
 unter `camera.device` eintragen. `camera.crop` nimmt Breite, Höhe, X
-und Y der Bildregion auf. Bei einer kopfüber montierten Kamera
+und Y der Bildregion auf. `camera.warmup_frames` gibt der Belichtung
+Zeit, sich vor dem ersten gespeicherten Bild einzustellen. Bei einer kopfüber montierten Kamera
 `camera.rotate_180` setzen. `hil camera` speichert ein Einzelbild mit
 SHA-256 und Protokoll unter `.hil/optical/`. Der Ausschnitt kann vor dem
 Speichern auf das Prüfgerät begrenzt werden. Der Kamera-Befehl funktioniert

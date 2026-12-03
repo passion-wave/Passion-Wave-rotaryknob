@@ -91,6 +91,54 @@ class Display {
   int backlight(bool standby = false) const {
     return panel_backlight_percent(palettes[this->profile_.index].backlight, standby);
   }
+  const Palette &palette() const { return this->col(); }
+
+  uint32_t composite_on_background(Ink ink) const {
+    // LVGL controls have solid fills. Preserve the design token's alpha
+    // by compositing it over the profile background before applying it.
+    if (ink.opacity == LV_OPA_COVER) return ink.rgb;
+    return mix(ink, this->col().bg, (ink.opacity * 100 + 127) / 255).rgb;
+  }
+
+  void style_auxiliary_page(lv_obj_t *screen, lv_obj_t *background) const {
+    if (!this->built()) return;
+    const auto &color = this->col();
+    lv_obj_set_style_bg_color(background, lv_color_hex(color.bg.rgb), LV_PART_MAIN);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
+      auto *child = lv_obj_get_child(screen, i);
+      if (child == background) continue;
+      if (lv_obj_check_type(child, &lv_label_class)) {
+        const auto *font = lv_obj_get_style_text_font(child, LV_PART_MAIN);
+        const Ink text = font && font->line_height <= 18 ? color.fg2 : color.fg1;
+        lv_obj_set_style_text_color(child, lv_color_hex(text.rgb), LV_PART_MAIN);
+      } else if (lv_obj_check_type(child, &lv_button_class)) {
+        // Image and gesture hit areas with no fill stay invisible.
+        if (lv_obj_get_style_bg_opa(child, LV_PART_MAIN) == LV_OPA_TRANSP) continue;
+        style_control(child);
+      } else if (lv_obj_check_type(child, &lv_obj_class) &&
+                 lv_obj_get_style_bg_opa(child, LV_PART_MAIN) != LV_OPA_TRANSP &&
+                 lv_obj_get_style_width(child, LV_PART_MAIN) >= 96) {
+        lv_obj_set_style_bg_color(child, lv_color_hex(composite_on_background(color.surface)), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(child, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(child, lv_color_hex(composite_on_background(color.line)), LV_PART_MAIN);
+      }
+    }
+  }
+
+  void style_control(lv_obj_t *button, bool selected = false) const {
+    const auto &color = this->col();
+    const auto foreground = selected ? color.onAccent : color.fg1;
+    lv_obj_set_style_bg_color(button, lv_color_hex(composite_on_background(selected ? color.accent : color.surfaceHi)), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(button, selected ? 0 : 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(button, lv_color_hex(composite_on_background(color.line)), LV_PART_MAIN);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(button); ++i) {
+      auto *child = lv_obj_get_child(button, i);
+      if (lv_obj_check_type(child, &lv_label_class))
+        lv_obj_set_style_text_color(child, lv_color_hex(foreground.rgb), LV_PART_MAIN);
+    }
+  }
+
   bool kelvin_selected() const { return this->kelvin_selected_; }
   bool light_ready() const { return this->light_ready_; }
   bool media_ready() const { return this->media_ready_; }
@@ -117,11 +165,12 @@ class Display {
     this->last_rot_ = 0;
     this->transition_ = lv_tick_get();
     this->direction_ = direction;
-    if (this->geometry().motion == Motion::Sweep) {
-      this->value_ = 0;
-      this->value_from_ = 0;
-      this->value_tick_ = this->transition_;
-    }
+    // The outgoing page keeps its own value. The incoming ring starts at
+    // its own domain value, with the sweep theme animating up from zero.
+    this->value_target_ = this->target_value();
+    this->value_ = this->geometry().motion == Motion::Sweep ? 0.0f : this->value_target_;
+    this->value_from_ = this->value_;
+    this->value_tick_ = this->transition_;
     this->dirty();
   }
 
@@ -194,22 +243,23 @@ class Display {
         if (near(255, 282, 32)) return Input::Extra;
         return Input::None;
       case Page::Weather:
-        if (near(274, 259, 32)) return Input::Extra;
+        if (near(weather_details_x, weather_details_y, touch_radius)) return Input::Extra;
         if (near(180, 186, 72)) {
           this->day_ = (this->day_ + 1) % 3;
           this->dirty();
         }
         return Input::None;
       case Page::Time:
-        if (near(180, 178, 70)) return Input::Timer;
+        if (near(180, 178, 70) || (x >= 134 && x <= 226 && y >= 218 && y <= 253))
+          return Input::Timer;
         if (near(113, 278, 34)) return Input::TimerReset;
         if (near(245, 278, 40)) return Input::Alarm;
         return Input::None;
       case Page::More:
-        if (near(110, 125, 34)) return Input::Radar;
-        if (near(250, 125, 34)) return Input::Photos;
-        if (near(110, 207, 34)) return Input::House;
-        if (near(250, 207, 34)) return Input::Settings;
+        if (x >= 75 && x <= 145 && y >= 91 && y <= 250)
+          return y <= 170 ? Input::Radar : Input::House;
+        if (x >= 215 && x <= 285 && y >= 91 && y <= 250)
+          return y <= 170 ? Input::Photos : Input::Settings;
         if (!this->profile_.buddy() && near(180, 284, 34)) return Input::Profiles;
         if (this->profile_.buddy() && near(180, 284, 34)) return Input::Timer;
         return Input::None;
@@ -351,6 +401,11 @@ class Display {
   static constexpr Ink transparent{0, 0};
   static constexpr float pi = 3.14159265358979323846f;
   static constexpr int center = 180;
+  static constexpr int text_radius = 172;
+  static constexpr int touch_radius = 32;
+  static constexpr int chip_height = 46;
+  static constexpr int weather_details_x = 255;
+  static constexpr int weather_details_y = 292;
 
   lv_obj_t *object_{nullptr};
   std::array<Typography, 5> type_{};
@@ -551,24 +606,43 @@ class Display {
   void text(Draw draw, const char *value, int x, int y, const lv_font_t *font,
             Ink ink, int max_width = 298, bool left = false, int cap_height = 0) const {
     if (value == nullptr || *value == '\0') return;
+    const int top = cap_height == 0 ? y - font->line_height / 2
+        : y - (font->line_height - font->base_line) + cap_height / 2;
+    const int vertical = std::max(std::abs(top - center),
+                                  std::abs(top + static_cast<int>(font->line_height) - 1 - center));
+    if (vertical >= text_radius) return;
+    const int chord = static_cast<int>(std::sqrt(static_cast<float>(text_radius * text_radius - vertical * vertical)));
+    if (left && x < center - chord) return;
+    max_width = std::min(max_width, left ? center + chord - x : 2 * (chord - std::abs(x - center)));
+    if (max_width <= 0) return;
+
     char buffer[160];
-    snprintf(buffer, sizeof(buffer), "%s", value);
+    size_t length = std::min(strlen(value), sizeof(buffer) - sizeof("…"));
+    while (length > 0 && (static_cast<uint8_t>(value[length]) & 0xC0) == 0x80) --length;
+    memcpy(buffer, value, length);
+    buffer[length] = 0;
     if (this->profile_.theme() == 1) {
-      for (char *character = buffer; *character; ++character)
-        if (*character >= 'a' && *character <= 'z') *character -= 'a' - 'A';
+      for (size_t i = 0; i < length; ++i) {
+        auto &character = buffer[i];
+        if (character >= 'a' && character <= 'z') character -= 'a' - 'A';
+        if (static_cast<uint8_t>(character) == 0xC3 && i + 1 < length) {
+          auto &suffix = buffer[++i];
+          const auto byte = static_cast<uint8_t>(suffix);
+          if (byte == 0xA4 || byte == 0xB6 || byte == 0xBC) suffix -= 0x20;
+        }
+      }
     }
     const int spacing = this->letter_space(font);
     int width = text_width(buffer, font, spacing);
-    if (width > max_width) {
-      size_t length = strlen(buffer);
-      if (length > sizeof(buffer) - 4) length = sizeof(buffer) - 4;
-      do {
+    if (value[length] != 0 || width > max_width) {
+      for (;;) {
+        memcpy(buffer + length, "…", sizeof("…"));
+        width = text_width(buffer, font, spacing);
+        if (width <= max_width) break;
+        if (length == 0) return;
         do { --length; }
         while (length > 0 && (static_cast<uint8_t>(buffer[length]) & 0xC0) == 0x80);
-        if (length == 0) break;
-        memcpy(buffer + length, "…", 4);
-        width = text_width(buffer, font, spacing);
-      } while (width > max_width);
+      }
     }
     lv_draw_label_dsc_t descriptor;
     lv_draw_label_dsc_init(&descriptor);
@@ -578,8 +652,6 @@ class Display {
     descriptor.color = lv_color_hex(ink.rgb);
     descriptor.opa = opacity(draw, ink);
     descriptor.letter_space = spacing;
-    const int top = cap_height == 0 ? y - font->line_height / 2
-        : y - (font->line_height - font->base_line) + cap_height / 2;
     const auto pos = point(draw, x, top);
     const int left_edge = left ? pos.x : pos.x - width / 2;
     const lv_area_t area{left_edge, pos.y, left_edge + width + 1, pos.y + font->line_height - 1};
@@ -588,7 +660,7 @@ class Display {
 
   void title(Draw draw, Icon symbol, const char *label, int y = 92) const {
     const auto *font = this->type().label;
-    const int width = std::min(205, text_width(label, font));
+    const int width = std::min(205, text_width(label, font, this->letter_space(font)));
     const int x = center - (32 + width) / 2;
     this->icon(draw, symbol, x + 12, y, 24, this->col().fg2);
     this->text(draw, label, x + 32, y, font, this->col().fg2, 205, true);
@@ -772,7 +844,7 @@ class Display {
     this->hero(draw, !this->light_ready_ ? "—" : !this->on_ ? "Aus" : number,
                this->light_ready_ && this->on_ ? (temperature ? "K" : "%") : "",
                !this->light_ready_ ? color.fg3 : this->on_ ? color.fg1 : color.fg2);
-    this->plate(draw, center, 296, 132, 46, false, this->light_ready_);
+    this->plate(draw, center, 296, 136, chip_height, false, this->light_ready_);
     const int selected_x = temperature ? 213 : 147;
     if (this->profile_.theme() == 0) {
       rect(draw, selected_x - 29, 277, 58, 38, 19, color.surfaceHi);
@@ -783,7 +855,7 @@ class Display {
     this->icon(draw, Icon::SUN, 147, 296, 24, temperature ? color.fg2 : selected);
     this->icon(draw, Icon::KELVIN, 213, 296, 24, !this->temperature_.supported() ? color.fg3 :
         temperature ? selected : color.fg2);
-    if (!this->profile_.buddy()) this->button(draw, 274, 258, 17, Icon::LEAF, 18);
+    if (!this->profile_.buddy()) this->button(draw, 274, 258, 23, Icon::LEAF, 22);
   }
 
   void media_screen(Draw draw) const {
@@ -802,18 +874,18 @@ class Display {
       const char *title = !this->media_ready_ ? "Nicht verfügbar" :
           this->title_.empty() ? "Keine Wiedergabe" : this->title_.c_str();
       this->text(draw, title, center, 112, this->type().title,
-                 this->media_ready_ ? color.fg1 : color.fg3, 220);
+                 this->media_ready_ ? color.fg1 : color.fg3, 248);
       this->text(draw, this->artist_.c_str(), center, 146, caption, color.fg2, 200);
       const bool transport = this->media_ready_ && (!this->profile_.buddy() || this->volume_ <= this->profile_.volume_limit());
-      this->button(draw, 92, 212, 30, Icon::PREV, 24, false, transport);
+      this->button(draw, 92, 212, touch_radius, Icon::PREV, 24, false, transport);
       this->button(draw, 180, 212, 42, this->playing_ ? Icon::PAUSE : Icon::PLAY, 34, true,
                    transport || (this->media_ready_ && this->playing_));
-      this->button(draw, 268, 212, 30, Icon::NEXT, 24, false, transport);
+      this->button(draw, 268, 212, touch_radius, Icon::NEXT, 24, false, transport);
     }
     this->icon(draw, Icon::VOL, 158, 296, 20, color.fg2);
     this->text(draw, this->media_ready_ ? volume : "—", 184, 296, caption, color.fg2);
-    if (!this->profile_.buddy()) this->button(draw, 105, 282, 14, Icon::PLAY, 17);
-    this->button(draw, 255, 282, 14, Icon::PLUG, 17);
+    if (!this->profile_.buddy()) this->button(draw, 105, 282, 23, Icon::PLAY, 22);
+    this->button(draw, 255, 282, 23, Icon::PLUG, 22);
   }
 
   Ink temperature_colour(int temperature) const {
@@ -828,12 +900,14 @@ class Display {
       char buffer[12] = "—";
       if ((rain && value >= 0) || (!rain && value > -100))
         snprintf(buffer, sizeof(buffer), rain ? "%d%%" : "%d°", value);
-      this->icon(draw, icon, x - 15, y, 20, color.fg2);
-      this->text(draw, buffer, x, y, font, color.fg2, 57, true);
+      const int width = text_width(buffer, font, this->letter_space(font));
+      const int start = x - (22 + width) / 2;
+      this->icon(draw, icon, start + 9, y, 18, color.fg2);
+      this->text(draw, buffer, start + 22, y, font, color.fg1, 55, true);
     };
     number(Icon::UP, 107, weather.high);
-    number(Icon::DOWN, 174, weather.low);
-    number(Icon::DROP, 240, weather.rain, true);
+    number(Icon::DOWN, 180, weather.low);
+    number(Icon::DROP, 255, weather.rain, true);
   }
 
   void weather_screen(Draw draw) const {
@@ -856,7 +930,7 @@ class Display {
     if (this->profile_.buddy())
       this->text(draw, days[this->day_], center, 298, this->type().label, color.fg2);
     else this->dots(draw, 3, this->day_);
-    this->button(draw, 274, 259, 14, Icon::CLOUD, 17);
+    this->button(draw, weather_details_x, weather_details_y, 22, Icon::CLOUD, 21);
   }
 
   void standby_screen(Draw draw) const {
@@ -884,11 +958,11 @@ class Display {
       this->icon(draw, day ? weather.icon : Icon::MOON, center, day ? 94 : 98,
                  day ? 64 : 44, day ? color.fg1 : color.fg2);
       this->text(draw, this->clock_.c_str(), center, day ? 190 : 186, type.hero,
-                 day ? color.fg1 : color.fg2, 345, false, cap);
+                 color.fg1, 345, false, cap);
       if (day) { this->weather_row(draw, weather, 264); return; }
     } else {
       this->text(draw, this->clock_.c_str(), center, day ? 158 : 168, type.hero,
-                 day ? color.fg1 : color.fg2, 345, false, cap);
+                 color.fg1, 345, false, cap);
       if (day) this->text(draw, this->date_.c_str(), center, 216, type.caption, color.fg2);
     }
     char value[22] = "—";
@@ -969,7 +1043,7 @@ class Display {
       const float active = -28 + 56.0f * focus / (this->menu_size() - 1);
       arc(draw, center, center, 169, -28, 28, 3, color.track);
       arc(draw, center, center, 169, active - 4, active + 4, 5, color.accent);
-      for (int i = std::max(0, draw.focus - 2); i < std::min(this->menu_size(), draw.focus + 3); ++i) {
+      for (int i = std::max(0, draw.focus - 1); i < std::min(this->menu_size(), draw.focus + 2); ++i) {
         const float distance = i - focus;
         const int y = static_cast<int>(180 + distance * 74);
         const bool active_row = i == draw.focus;
@@ -1019,8 +1093,10 @@ class Display {
     char buffer[24];
     snprintf(buffer, sizeof(buffer), "%02d:%02d", this->timer_ / 60, this->timer_ % 60);
     this->hero(draw, buffer, "", color.fg1, 175);
-    this->text(draw, this->running_ ? "Läuft" : this->finished_ ? "Fertig" : "Start", center, 236, type.label, color.fg2);
-    this->plate(draw, 113, 278, 68, 46, false, true);
+    this->plate(draw, center, 228, 92, 34, this->running_, true);
+    this->text(draw, this->running_ ? "Läuft" : this->finished_ ? "Fertig" : "Start", center, 228,
+               type.label, this->running_ ? color.onAccent : color.fg1);
+    this->plate(draw, 113, 278, 68, chip_height, false, true);
     this->icon(draw, Icon::STOP, 113, 278, 21, color.fg2);
     this->plate(draw, 245, 278, 112, 46, this->alarm_, true);
     snprintf(buffer, sizeof(buffer), "%02d:%02d", this->alarm_hour_, this->alarm_minute_);
@@ -1033,13 +1109,13 @@ class Display {
     this->domain_dots(draw);
     const struct { int x, y; Icon icon; const char *label; } links[]{
         {110, 125, Icon::RAIN, "Radar"}, {250, 125, Icon::SUN, "Fotos"},
-        {110, 207, Icon::HOME, "Haus"}, {250, 207, Icon::PLUG, "Setup"}};
+        {110, 207, Icon::HOME, "Haus"}, {250, 207, Icon::PLUG, "System"}};
     for (const auto &link : links) {
-      this->button(draw, link.x, link.y, 27, link.icon, 27);
-      this->text(draw, link.label, link.x, link.y + 39, this->type().caption, color.fg2, 112);
+      this->button(draw, link.x, link.y, touch_radius, link.icon, 27);
+      this->text(draw, link.label, link.x, link.y + 42, this->type().caption, color.fg1, 112);
     }
-    this->plate(draw, center, 284, 108, 40, false, true);
-    this->text(draw, this->profile_.buddy() ? "Zeit" : "Themes", center, 284,
+    this->plate(draw, center, 292, 112, chip_height, false, true);
+    this->text(draw, this->profile_.buddy() ? "Zeit" : "Profile", center, 292,
                this->type().label, color.fg1, 105);
   }
 
@@ -1047,12 +1123,16 @@ class Display {
     const auto &color = this->col();
     this->background(draw, true);
     this->title(draw, Icon::SUN, "Darstellung", 82);
-    this->plate(draw, center, center, 268, 56, false, true);
+    const int radius = this->profile_.theme() == 2 ? 4 : this->profile_.theme() == 1 ? 9 : 32;
+    rect(draw, 46, 148, 268, 64, radius, color.surfaceHi, color.accent, 2);
     for (int i = std::max(0, this->profile_focus_ - 1); i <= std::min(9, this->profile_focus_ + 1); ++i) {
       const bool selected = i == this->profile_focus_;
-      this->text(draw, profiles[i].data(), center, 180 + 67 * (i - this->profile_focus_),
+      const int y = 180 + 64 * (i - this->profile_focus_);
+      this->text(draw, profiles[i].data(), center, y,
                  selected ? this->type().title : this->type().caption,
-                 selected ? color.fg1 : color.fg2, 263);
+                 selected ? color.fg1 : color.fg2, 220);
+      if (i == this->profile_.index)
+        circle(draw, 69, y, 4, color.accent);
     }
     this->dots(draw, 10, this->profile_focus_, 302);
   }

@@ -21,6 +21,7 @@
     "device": null,
     "video_size": "640x480",
     "crop": null,
-    "rotate_180": false
+    "rotate_180": false,
+    "warmup_frames": 30
   }
 }

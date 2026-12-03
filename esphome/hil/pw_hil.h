@@ -140,7 +140,7 @@ class Lab {
   }
 
   static bool reply(unsigned seq, const char *json) {
-    char header[700];
+    char header[770];
     const int size = snprintf(header, sizeof(header), "\nPW1 %u %s\n", seq, json);
     return size > 0 && size < static_cast<int>(sizeof(header)) && send(header, size);
   }
@@ -154,7 +154,7 @@ class Lab {
     if (args < 2) return;
 
     if (op == 'S' && args == 2) {
-      char fields[280], json[650];
+      char fields[440], json[720];
       state(fields, sizeof(fields));
       snprintf(json, sizeof(json),
                "{\"ok\":true,\"protocol\":1,\"boot\":%lu,\"reset\":%d,\"ms\":%llu,"
@@ -185,7 +185,7 @@ class Lab {
       if (a == 0) pressed_at_ = uptime_ms();
       TouchDispatch::point(*touch, pressed_, b, c);
     } else if ((op == 'F' && args == 3 && a >= 0 && a < 100 && a % 10 != 5 && a % 10 < 9) ||
-               (op == 'L' && args == 2)) {
+               (op == 'L' && args == 2) || (op == 'A' && args == 3 && a >= 0 && a <= 2)) {
       fixture(op, a);
     } else {
       reply(seq, "{\"ok\":false,\"error\":\"invalid or unavailable command\"}");
