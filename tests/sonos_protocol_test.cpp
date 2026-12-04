@@ -1,0 +1,102 @@
+// Host test for esphome/pw_sonos_protocol.h. Expected values are the exact
+// strings that played on a Sonos Roam 2 in proof of concept A1
+// (docs/v41-progress-log.md, steps 5-9).
+#include <cstdio>
+#include <string>
+
+#include "../esphome/pw_sonos_protocol.h"
+
+static int failures = 0;
+
+#define CHECK_EQ(actual, expected)                                                           \
+  do {                                                                                       \
+    const auto a_ = (actual);                                                                \
+    const auto e_ = (expected);                                                              \
+    if (!(a_ == e_)) {                                                                       \
+      std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #actual);                          \
+      failures++;                                                                            \
+    }                                                                                        \
+  } while (0)
+
+int main() {
+  using namespace pw_sonos;
+
+  // Spotify references from links and URIs.
+  auto pl = parse_spotify("https://open.spotify.com/playlist/37i9dQZF1DXaIrEwuQ3hyy?si=abc&utm_source=copy-link");
+  CHECK_EQ(pl.kind, Kind::SPOTIFY_PLAYLIST);
+  CHECK_EQ(pl.id, std::string("37i9dQZF1DXaIrEwuQ3hyy"));
+  CHECK_EQ(parse_spotify("spotify:album:4aawyAB9vmqN3uQ7FjRGTy").kind, Kind::SPOTIFY_ALBUM);
+  CHECK_EQ(parse_spotify("spotify:track:7xWvRVssTTECvWCDNgCzSH").kind, Kind::SPOTIFY_TRACK);
+  CHECK_EQ(parse_spotify("spotify:playlist:tooshort").kind, Kind::UNKNOWN);
+  CHECK_EQ(parse_spotify("https://example.com/radio.mp3").kind, Kind::UNKNOWN);
+
+  // Enqueue URI and token exactly as proven on the Roam 2 (sid 9, sn 5).
+  const Enqueue e = spotify_enqueue(pl, 9, 5);
+  CHECK_EQ(e.uri, std::string("x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a37i9dQZF1DXaIrEwuQ3hyy"
+                              "?sid=9&flags=8300&sn=5"));
+  CHECK_EQ(e.metadata.find("SA_RINCON2311_X_#Svc2311-0-Token") != std::string::npos, true);
+  CHECK_EQ(e.metadata.find("item id=\"1006206cspotify%3aplaylist%3a37i9dQZF1DXaIrEwuQ3hyy\"") != std::string::npos,
+           true);
+  CHECK_EQ(service_type(9), 2311u);
+  const Enqueue t = spotify_enqueue(parse_spotify("spotify:track:7xWvRVssTTECvWCDNgCzSH"), 9, 5);
+  CHECK_EQ(t.uri, std::string("x-sonos-spotify:spotify%3atrack%3a7xWvRVssTTECvWCDNgCzSH?sid=9&flags=8232&sn=5"));
+
+  // AddURIToQueue escapes URI and DIDL once for the SOAP body.
+  const Soap add = add_to_queue(e);
+  CHECK_EQ(add.action, std::string("AddURIToQueue"));
+  CHECK_EQ(add.body.find("?sid=9&amp;flags=8300&amp;sn=5</EnqueuedURI>") != std::string::npos, true);
+  CHECK_EQ(add.body.find("&lt;DIDL-Lite") != std::string::npos, true);
+  CHECK_EQ(add.soap_action(), std::string("\"urn:schemas-upnp-org:service:AVTransport:1#AddURIToQueue\""));
+
+  // Radio URIs: HTTP gets the Sonos radio scheme (stream title), HTTPS stays.
+  CHECK_EQ(radio_transport_uri("http://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3"),
+           std::string("x-rincon-mp3radio://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3"));
+  CHECK_EQ(radio_transport_uri("https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3"),
+           std::string("https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3"));
+  CHECK_EQ(radio_metadata("Radio Teddy & Co").find("<dc:title>Radio Teddy &amp; Co</dc:title>") != std::string::npos,
+           true);
+
+  // Volume is clamped before it reaches the speaker.
+  CHECK_EQ(set_volume(140).body.find("<DesiredVolume>100</DesiredVolume>") != std::string::npos, true);
+  CHECK_EQ(set_volume(-3).body.find("<DesiredVolume>0</DesiredVolume>") != std::string::npos, true);
+
+  // Learn mode: Sonos-app playback has sn, Spotify Connect has none.
+  CHECK_EQ(learned_account("x-sonos-spotify:spotify%3atrack%3a7xWvRVssTTECvWCDNgCzSH?sid=9&flags=8232&sn=5"), 5);
+  CHECK_EQ(learned_account("x-sonos-vli:RINCON_0000000000001400:2,spotify:f070c792218e9fc212f3e00a437e745e"), -1);
+  CHECK_EQ(learned_account("x-rincon-mp3radio://example/stream.mp3"), -1);
+
+  // Service discovery from ListAvailableServices.
+  const std::string services =
+      "<Services><Service Capabilities=\"1\" Id=\"2\" Name=\"Deezer\" Version=\"1\"/>"
+      "<Service Capabilities=\"513\" Id=\"9\" Name=\"Spotify\" Version=\"1.1\" Uri=\"x\"/></Services>";
+  CHECK_EQ(find_service_id(services), 9u);
+  CHECK_EQ(find_service_id(services, "TuneIn"), 0u);
+
+  // XML helpers and time.
+  CHECK_EQ(xml_unescape("a&amp;b&lt;c&gt;&#252;&#x20AC;"), std::string("a&b<c>\xC3\xBC\xE2\x82\xAC"));
+  CHECK_EQ(xml_tag("<r><dc:title>Die drei ??? Kids</dc:title><dc:titleX>no</dc:titleX></r>", "dc:title"),
+           std::string("Die drei ??? Kids"));
+  CHECK_EQ(xml_tag("<TrackURI></TrackURI>", "TrackURI"), std::string(""));
+  CHECK_EQ(xml_tag("<a/>", "a"), std::string(""));
+  CHECK_EQ(parse_hms("0:03:12"), 192u);
+  CHECK_EQ(parse_hms("1:00:00.500"), 3600u);
+  CHECK_EQ(parse_hms("NOT_IMPLEMENTED"), 0u);
+
+  // SSDP response parsing.
+  std::string uuid, host;
+  const std::string ssdp =
+      "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age = 1800\r\n"
+      "LOCATION: http://192.0.2.59:1400/xml/device_description.xml\r\n"
+      "usn: uuid:RINCON_0000000000001400::urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n";
+  CHECK_EQ(parse_ssdp(ssdp, &uuid, &host), true);
+  CHECK_EQ(uuid, std::string("RINCON_0000000000001400"));
+  CHECK_EQ(host, std::string("192.0.2.59"));
+  CHECK_EQ(parse_ssdp("HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.1/x\r\n\r\n", &uuid, &host), false);
+
+  if (failures) {
+    std::printf("%d failure(s)\n", failures);
+    return 1;
+  }
+  std::printf("OK\n");
+  return 0;
+}
