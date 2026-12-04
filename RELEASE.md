@@ -1,11 +1,6 @@
-# Firmware and integration 4.0.0-beta.3
+# Firmware and integration 4.0.0-beta.4
 
-This candidate advances the integration and both processors to the same
-release version for the customer OTA test from `4.0.0-beta.2`. Buddy Night
-can brighten the assigned light up to 100%. The display exposes persistent
-day and night volume limits in Home Assistant.
-The display avoids an intermediate allocation when decoding library pages.
-The asset worker checks contiguous internal memory before starting JPEG decode.
+Release summary: Combine the Buddy media picker and shared permissions, Buddy control settings, radar recovery and S3 memory safeguards for the coordinated review.
 
 ## Repository scope
 
@@ -20,7 +15,6 @@ manually transcribe checksums; promotion verifies the receipt bytes directly.
 
 ## Manual acceptance
 
-The logical Home Assistant entry must finish the Bridge update and reconnect
-before it updates the display. Verify both reported processor versions and
-their connectivity, then check the display and restore Buddy Night. The
-podcast start and media recovery findings from the previous beta remain open.
+Record only directly observed clean-install, update, rollback and physical UI
+results required by the selected channel. Remote entity state is not visual
+evidence.
