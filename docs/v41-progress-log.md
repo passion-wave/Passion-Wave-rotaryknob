@@ -312,3 +312,37 @@ Hinweise:
 - Die HA-Einrichtung des Testgeräts ist durch den Flash überschrieben. Das
   16-MB-Backup in `.hil/baseline` stellt sie wieder her
   (`python -m tools.hil restore`).
+
+## 2026-12-04 · Schritt 15: A2 Teil 2 – Fehler am Knob behoben, Schnellstart belegt
+
+Test des Produkteigentümers am Knob nach Schritt 14:
+
+| Befund | Ursache | Behebung |
+| --- | --- | --- |
+| „Die drei ???“: Display blitzt, Knob landet auf der Wetterseite | Absturz (Reset-Grund `PANIC`). Vor dem ersten Spotify-Start las der Client `ListAvailableServices` (~100 KB) in einen String. Interner Heap ~62 KB, PSRAM ~167 KB frei. | Dienst-ID kommt aus der Konfiguration (9, in A1 auf dem Host gelernt). |
+| Lautstärke ändert sich nicht | `orbit_dispatch_continuous` verwarf jede offene Lautstärke ohne Bridge und ohne Demo-Modus. | Lautstärke bleibt erhalten, solange eine Medien-Route bereit ist. Lichtwerte ohne Bridge werden weiter verworfen. |
+| Orbit-Medienseite zeigt „nicht spielend“ | Die Zustandsübernahme rief `refresh_ui_next_media_runtime` nicht auf. | Wird wie bei der Bridge aufgerufen. |
+
+Nachweis: Ein Encoder-Schritt am Testgerät stellt den Roam 2 von 0,12 auf 0,14
+(HA-Zustand). „Die drei ???“ startet vom Knob (Produkteigentümer). Image
+`c35e793f…`, Commit `9961fd5`.
+
+Schnellstart für lange Playlists (Vorschlag des Produkteigentümers), getestet
+mit `tools/sonos_poc/sonos_fast_start_test.py` auf dem Roam 2, Lautstärke 12:
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Lernen | Erste 3 Einträge aus der Sonos-Warteschlange (`Browse Q:0`, lokal). Die Queue-Metadaten (`Q:0/n`) lehnt Sonos beim Einreihen ab (UPnP 800). Die Metadaten werden deshalb aus der Titel-URI gebaut (`00032020spotify%3atrack%3a…` + Konto-Token). |
+| Schnellstart | 3 Titel einreihen + Play: Befehle 375 ms, **`PLAYING` nach 1,1 s** (vorher 20,4 s) |
+| Rest anhängen | ganze Playlist im Hintergrund: 17,5 s, 3.830 Titel. **Wiedergabe läuft ohne Stocken weiter** (Position am Ende 0:20 bei rund 21 s seit Start). |
+| Steuerung währenddessen | AVTransport-Abfragen laufen teils **über 6 s in ein Zeitlimit**. Der Lautsprecher beantwortet Befehle während des Anhängens verzögert. |
+| Duplikate | `RemoveTrackRangeFromQueue` ab Position 4, 3 Titel: 3.833 → 3.830, Reihenfolge korrekt |
+
+Folgerungen für den Knob:
+
+- Pro Playlist die ersten 3 Einträge merken: nach dem ersten Start aus der
+  Warteschlange, später beim Hinzufügen im Webinterface.
+- Ohne gemerkte Einträge bleibt der langsame Weg (einmalig ~18 s).
+- Während des Anhängens im Hintergrund kann der Lautsprecher bis zu ~18 s
+  träge reagieren. Lautstärke- und Pause-Befehle vom Knob warten in dieser
+  Zeit. Offen: ob RenderingControl (Lautstärke) ebenfalls blockiert.
