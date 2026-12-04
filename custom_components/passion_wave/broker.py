@@ -23,6 +23,7 @@ from .const import (
     ATTR_PLAYLIST_ID,
     BRIDGE_COMMAND_ORIGINAL_NAME,
     BRIDGE_COMPLETE_MEDIA_ACTION,
+    BRIDGE_COMPLETE_MEDIA_REQUEST_ACTION,
     BRIDGE_RECEIVE_FORECAST_ACTION,
     BRIDGE_RECEIVE_LIBRARY_ACTION,
     BRIDGE_RECEIVE_LIGHT_CATALOG_ACTION,
@@ -675,12 +676,12 @@ async def _async_complete_media(
     result: int,
 ) -> None:
     """Send a final result only for the generation still owned by the device."""
-    await _async_send_to_bridge(
-        hass,
-        entry,
-        BRIDGE_COMPLETE_MEDIA_ACTION,
-        {"kind": command.kind, "index": command.index, "result": result},
-    )
+    action = BRIDGE_COMPLETE_MEDIA_ACTION
+    data = {"kind": command.kind, "index": command.index, "result": result}
+    if command.request:
+        action = BRIDGE_COMPLETE_MEDIA_REQUEST_ACTION
+        data["request"] = command.request
+    await _async_send_to_bridge(hass, entry, action, data)
 
 
 async def _async_wait_for_track(
@@ -702,9 +703,7 @@ async def _async_wait_for_track(
         if not coordinator.queue.is_current(command.generation):
             return False, False
         state = hass.states.get(target)
-        current_media_id = str(
-            state.attributes.get("media_content_id") if state else ""
-        )
+        current_media_id = (state.attributes.get("media_content_id") or "") if state else ""
         observable = observable or bool(current_media_id)
         if current_media_id == command.media_id:
             if stable_since is None:
@@ -807,6 +806,9 @@ async def _async_play_media(
     index = int(command.get("index", 0))
     media_id = str(command.get("uri", ""))
     media_type = str(command.get("media_type", ""))
+    request = command.get("request", 0)
+    if type(request) is not int or not 0 <= request <= 0xFFFF:
+        raise HomeAssistantError("Invalid PassionWave playback request ID")
     if not media_id or not media_type:
         raise HomeAssistantError("The requested media item is invalid")
 
@@ -819,6 +821,7 @@ async def _async_play_media(
             index=index,
             media_id=media_id,
             media_type=media_type,
+            request=request,
         )
         if coordinator.task is None or coordinator.task.done():
             coordinator.task = hass.async_create_task(

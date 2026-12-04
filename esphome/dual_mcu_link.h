@@ -484,13 +484,34 @@ class Link {
     return this->send(MessageType::VOLUME_SET, payload, sizeof(payload));
   }
 
-  bool send_media_library_play(uint8_t kind, uint16_t index) {
-    const uint8_t payload[] = {
+  bool send_media_library_play(uint8_t kind, uint16_t index, uint16_t request = 0) {
+    const uint8_t payload[5] = {
       kind,
       static_cast<uint8_t>(index & 0xFF),
-      static_cast<uint8_t>((index >> 8) & 0xFF),
+      static_cast<uint8_t>(index >> 8),
+      static_cast<uint8_t>(request & 0xFF),
+      static_cast<uint8_t>(request >> 8),
     };
-    return this->send(MessageType::MEDIA_LIBRARY_PLAY, payload, sizeof(payload));
+    return this->send(MessageType::MEDIA_LIBRARY_PLAY, payload, request ? 5 : 3);
+  }
+
+  bool send_media_library_play_result(uint8_t kind, uint16_t index, uint8_t result,
+                                      uint16_t request) {
+    const uint8_t payload[6] = {
+      kind,
+      static_cast<uint8_t>(index & 0xFF),
+      static_cast<uint8_t>(index >> 8),
+      result,
+      static_cast<uint8_t>(request & 0xFF),
+      static_cast<uint8_t>(request >> 8),
+    };
+    return this->send(MessageType::MEDIA_LIBRARY_PLAY_RESULT, payload, request ? 6 : 4);
+  }
+
+  static uint16_t media_play_request(const Frame &frame, uint8_t legacy_length) {
+    if (frame.length != legacy_length + 2) return 0;
+    return static_cast<uint16_t>(frame.payload[legacy_length]) |
+           (static_cast<uint16_t>(frame.payload[legacy_length + 1]) << 8);
   }
 
   // Request a paginated library operation on the network MCU.

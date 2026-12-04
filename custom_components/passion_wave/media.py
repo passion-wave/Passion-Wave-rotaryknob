@@ -16,6 +16,7 @@ class PlaybackCommand:
     index: int
     media_id: str
     media_type: str
+    request: int = 0
 
 
 class LatestPlaybackQueue:
@@ -32,6 +33,7 @@ class LatestPlaybackQueue:
         index: int,
         media_id: str,
         media_type: str,
+        request: int = 0,
     ) -> PlaybackCommand:
         """Replace the desired target and return its unique generation."""
         self._generation += 1
@@ -41,6 +43,7 @@ class LatestPlaybackQueue:
             index=index,
             media_id=media_id,
             media_type=media_type,
+            request=request,
         )
         return self._latest
 

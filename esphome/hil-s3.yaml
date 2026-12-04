@@ -82,13 +82,42 @@ interval:
             if (op == 'L') {
               id(media_title_cache) = "Über den Dächern der Stadt – eine ungewöhnlich lange Aufnahme";
             }
+            if (op == 'M' && (a == 0 || a == 2)) {
+              auto fill = [a](auto &list, const char *name) {
+                list.clear();
+                if (a == 2) return;
+                for (int i = 1; i <= 27; ++i) list.emplace_back(std::string(name) + " " + std::to_string(i));
+              };
+              fill(id(ma_playlists_names_cache), "Lieblingsplaylist");
+              fill(id(ma_radios_names_cache), "Radiosender");
+              fill(id(ma_podcasts_names_cache), "Podcastfolge");
+              fill(id(ma_track_titles_cache), "Über den Dächern der Stadt – ein sehr langer Titel");
+              fill(id(ma_track_artists_cache), "Passion Wave");
+              fill(id(ma_track_uris_cache), "hil-track");
+              id(chosen_playlist_name) = a == 0 ? "Lieblingsplaylist" : "";
+              id(selected_playlist_index) = id(selected_radio_index) = id(selected_podcast_index) =
+                id(selected_track_index) = 0;
+              id(playlist_has_more) = id(track_has_more) = false;
+              if (id(media_picker_visible)) id(refresh_media_picker_popup).execute();
+            } else if (op == 'M' && a == 4) {
+              id(demo_data_seeded) = false;
+              id(enable_demo_mode).execute();
+            } else if (op == 'M' && id(media_selection_loading)) {
+              if (a == 1) {
+                id(media_selection_bridge_accepted) = true;
+                id(media_selection_accept_settle).execute();
+              } else if (a == 3) {
+                id(media_selection_started_ms) = millis() - 15000;
+              }
+            }
           }, [](char *out, size_t size) {
             snprintf(out, size,
               "\"page\":%d,\"orbit\":%d,\"profile\":%d,\"focus\":%d,"
               "\"day\":%d,\"brightness\":%d,\"volume\":%d,\"backlight\":%d,"
               "\"sleeping\":%s,\"modal\":%s,\"pcnt_ready\":%s,"
               "\"timer_running\":%s,\"alarm_enabled\":%s,\"playing\":%s,"
-              "\"photo_index\":%d,\"radar_zoom\":%d,\"kelvin\":%s",
+              "\"photo_index\":%d,\"radar_zoom\":%d,\"kelvin\":%s,"
+              "\"avatar\":%d,\"picker_tab\":%d,\"picker_window\":%d,\"picker_pending\":%d",
               id(current_page), int(orbit::display.page()), orbit::display.profile().index,
               orbit::display.profile_target(), orbit::display.day(),
               id(light_brightness_pct), int(lroundf(id(display_volume_level) * 100.0f)),
@@ -100,5 +129,7 @@ interval:
               id(alarm_enabled) ? "true" : "false",
               orbit::display.playing() ? "true" : "false",
               id(photo_slideshow_index), id(rain_radar_zoom_level),
-              orbit::display.kelvin_selected() ? "true" : "false");
+              orbit::display.kelvin_selected() ? "true" : "false", orbit::display.avatar(),
+              id(media_picker_tab), id(media_picker_window_start),
+              id(media_selection_loading) ? id(media_selection_pending_index) : -1);
           });

@@ -933,7 +933,7 @@ class Framework {
     lv_obj_set_style_pad_all(weather_context_, 0, LV_PART_MAIN);
     lv_obj_clear_flag(weather_context_, LV_OBJ_FLAG_SCROLLABLE);
 
-    make_label_(weather_context_, 14, 9, 160, 18, "HEUTE", fonts_.small,
+    make_label_(weather_context_, 14, 9, 160, 18, "Heute", fonts_.small,
                 kMuted, LV_TEXT_ALIGN_CENTER);
     weather_context_current_icon_ = make_label_(weather_context_, 24, 29, 32, 32,
                                                 "\U0000E430", fonts_.icon, kMuted,
@@ -951,7 +951,7 @@ class Framework {
     make_weather_forecast_row_(weather_context_, 154, "23 Uhr", &weather_context_overnight_icon_,
                                &weather_context_overnight_temp_);
     make_separator_(weather_context_, 14, 184, 160);
-    make_label_(weather_context_, 14, 191, 160, 18, "NÄCHSTE TAGE", fonts_.small,
+    make_label_(weather_context_, 14, 191, 160, 18, "Nächste Tage", fonts_.small,
                 kMuted, LV_TEXT_ALIGN_CENTER);
     make_weather_daily_row_(weather_context_, 212, "Morgen", &weather_context_tomorrow_icon_,
                             &weather_context_tomorrow_range_);
@@ -960,10 +960,10 @@ class Framework {
 
     auto *radar = make_button_(weather_context_, 12, 280, 100, 34,
                                Action::WEATHER_RADAR, kPanel, kWhite, 17);
-    button_label_(radar, "RADAR", fonts_.small, kWhite);
+    button_label_(radar, "Radar", fonts_.small, kWhite);
     auto *close = make_button_(weather_context_, 120, 280, 56, 34,
                                Action::WEATHER_CONTEXT_CLOSE, kBlack, kMuted, 17);
-    button_label_(close, "\U0000E88A", fonts_.icon, kMuted);
+    button_label_(close, "\U0000E5CD", fonts_.icon_small, kMuted);
     lv_obj_add_flag(weather_context_, LV_OBJ_FLAG_HIDDEN);
   }
 
@@ -1040,11 +1040,11 @@ class Framework {
     lv_obj_set_style_border_color(light_popup_, lv_color_hex(kTrack), LV_PART_MAIN);
     lv_obj_set_style_pad_all(light_popup_, 0, LV_PART_MAIN);
     lv_obj_clear_flag(light_popup_, LV_OBJ_FLAG_SCROLLABLE);
-    light_popup_title_ = make_label_(light_popup_, 14, 16, 128, 20, "LEUCHTEN",
+    light_popup_title_ = make_label_(light_popup_, 14, 16, 128, 20, "Leuchten",
                                      fonts_.body, kWhite);
     auto *close = make_button_(light_popup_, 140, 8, 36, 36,
                                Action::LIGHT_POPUP_CLOSE, 0x1A2024, kMuted, 18);
-    button_label_(close, "\U0000E88A", fonts_.icon_small, kMuted);
+    button_label_(close, "\U0000E5CD", fonts_.icon_small, kMuted);
     light_popup_list_ = lv_obj_create(light_popup_);
     lv_obj_set_pos(light_popup_list_, 12, 52);
     lv_obj_set_size(light_popup_list_, 164, 238);
@@ -1138,7 +1138,7 @@ class Framework {
     lv_obj_set_style_border_color(media_context_, lv_color_hex(kTrack), LV_PART_MAIN);
     lv_obj_set_style_pad_all(media_context_, 0, LV_PART_MAIN);
     lv_obj_clear_flag(media_context_, LV_OBJ_FLAG_SCROLLABLE);
-    make_label_(media_context_, 14, 18, 160, 24, "MEDIENOPTIONEN", fonts_.body, kMuted,
+    make_label_(media_context_, 14, 18, 160, 24, "Medienoptionen", fonts_.body, kMuted,
                 LV_TEXT_ALIGN_CENTER);
     media_shuffle_button_ = make_button_(media_context_, 12, 63, 164, 48,
                                          Action::MEDIA_SHUFFLE, kPanel, kWhite, 20);
@@ -1148,7 +1148,7 @@ class Framework {
     button_label_(media_repeat_button_, "Titel wiederholen", fonts_.body, kWhite);
     auto *close = make_button_(media_context_, 70, 184, 48, 38,
                                Action::MEDIA_CONTEXT_CLOSE, kBlack, kMuted, 19);
-    button_label_(close, "\U0000E88A", fonts_.icon_small, kMuted);
+    button_label_(close, "\U0000E5CD", fonts_.icon_small, kMuted);
     lv_obj_add_flag(media_context_, LV_OBJ_FLAG_HIDDEN);
   }
 
@@ -1295,10 +1295,16 @@ class Framework {
 
   void style_orbit_modal_(lv_obj_t *panel) {
     if (!orbit::display.built()) return;
-    const auto &color = orbit::display.palette();
-    orbit::display.style_auxiliary_page(panel, panel);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(orbit::display.composite_on_background(color.surface)), LV_PART_MAIN);
-    lv_obj_set_style_border_color(panel, lv_color_hex(orbit::display.composite_on_background(color.line)), LV_PART_MAIN);
+    orbit::display.style_modal(panel);
+  }
+
+  void reveal_modal_(lv_obj_t *panel) {
+    if (orbit::display.built()) {
+      orbit::display.reveal_modal(panel);
+    } else {
+      lv_obj_clear_flag(panel, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_move_foreground(panel);
+    }
   }
 
   void set_weather_context_visible_(bool visible) {
@@ -1306,8 +1312,7 @@ class Framework {
     weather_context_visible_ = visible;
     if (visible) {
       style_orbit_modal_(weather_context_);
-      lv_obj_clear_flag(weather_context_, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_move_foreground(weather_context_);
+      reveal_modal_(weather_context_);
     } else {
       lv_obj_add_flag(weather_context_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1318,8 +1323,7 @@ class Framework {
     media_context_visible_ = visible;
     if (visible) {
       style_orbit_modal_(media_context_);
-      lv_obj_clear_flag(media_context_, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_move_foreground(media_context_);
+      reveal_modal_(media_context_);
     } else {
       lv_obj_add_flag(media_context_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1349,11 +1353,10 @@ class Framework {
           if (row != nullptr) lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
         }
       }
-      set_text_(light_popup_title_, preset_mode ? light_detail_title_() : "LEUCHTEN");
+      set_text_(light_popup_title_, preset_mode ? light_detail_title_() : "Leuchten");
       render_light_popup_rows_();
       style_orbit_modal_(light_popup_);
-      lv_obj_clear_flag(light_popup_, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_move_foreground(light_popup_);
+      reveal_modal_(light_popup_);
       lv_obj_scroll_to_y(light_popup_list_, 0, LV_ANIM_OFF);
     } else {
       lv_obj_add_flag(light_popup_, LV_OBJ_FLAG_HIDDEN);

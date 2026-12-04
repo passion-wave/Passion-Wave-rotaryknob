@@ -57,15 +57,24 @@ the screen distinct from the enclosure without the neon character of bright
 cyan. Panels use `#111519`, tracks `#292F33`, secondary text `#899297`, inactive
 navigation `#596268`, and the display base remains near-black `#07090B`.
 
-The media picker follows the same system as a compact floating sheet rather
-than a second full-screen design. Its `#111519` surface has a soft 38 px radius
-and a single subtle `#292F33` edge. Tabs and rows stay neutral until selected;
-selection uses `#68B8BA` with near-black text. Narrow 34 px tabs and unbordered
-40 px rows keep the picker quiet and preserve useful space on the round panel.
-Although its reusable widget definitions still originate in the 1.2.0 YAML,
-the popup is reparented to `lv_layer_top()` when first opened. The framework
-keeps the UI Next media view active underneath it; loading the old media page
-is neither required nor permitted by this action path.
+Orbit styles the media picker, media options, weather details and light
+details with the current profile's surface, text, controls and 10 px eased
+entry. The picker dims the active media view and keeps it visible underneath.
+It reuses 16 rows on `lv_layer_top()` and opens at the current playlist's tracks
+when available, or at Playlists. Each category is a direct touch target.
+Rows keep track and artist on separate lines. Scrolling moves the visible
+window in either direction and preserves its anchor when widgets are reused.
+Tapping a row starts playback through the existing Bridge path. Pending,
+empty and error states stay inside the picker, and the encoder cannot change
+the volume while the picker owns input.
+
+Buddy day and night share one persistent avatar. The weather page exposes
+that avatar as the entry to a four-tile picker. Choosing a tile returns to
+weather, and Back keeps the current figure. The same choice is available
+through the S3's `RotaryKnob Buddy Avatar` setting. The art ships in firmware
+as four RGBA PNGs compiled to ARGB8888 and composed to the RGB565 panel. See the [art sources
+and prompts](../assets/orbit/avatars/sources.json) and the [Buddy and media
+test catalog](orbit-buddy-media-test-catalog.md).
 
 The photographic weather screensaver applies the same palette adaptively.
 Because all 15 images are immutable firmware assets, each condition is

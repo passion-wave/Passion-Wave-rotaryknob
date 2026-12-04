@@ -32,7 +32,7 @@ script:
           if (destination <= Page::More) {
             orbit::display.show(destination, direction);
             ui_next::framework.show(static_cast<View>(destination));
-            id(current_page) = 20 + page;
+            id(current_page) = orbit::page_number(destination);
             if (destination == Page::Media) id(control_mode) = 1;
             return;
           }
@@ -46,13 +46,13 @@ script:
           if (destination == Page::Standby) {
             ui_next::framework.close_modal();
             orbit::display.show(destination, direction);
-            id(current_page) = 7;
+            id(current_page) = orbit::page_number(destination);
             id(orbit_apply_backlight).execute(true);
             return;
           }
           ui_next::framework.close_modal();
           orbit::display.show(destination, direction);
-          id(current_page) = destination == Page::Menu ? 25 : 26;
+          id(current_page) = orbit::page_number(destination);
 
   - id: orbit_update_targets
     mode: restart
@@ -163,6 +163,8 @@ script:
                 id(show_weather_screensaver).execute();
               } else if (current == Page::Profiles) {
                 show(Page::More);
+              } else if (current == Page::Avatars) {
+                show(Page::Weather);
               } else {
                 show(Page::Menu);
               }
@@ -251,6 +253,17 @@ script:
             case Input::Profiles:
               if (!profile.buddy()) show(Page::Profiles);
               break;
+            case Input::Avatars:
+              if (profile.buddy() && current == Page::Weather) show(Page::Avatars);
+              break;
+            case Input::ChooseAvatar:
+              if (profile.buddy() && current == Page::Avatars) {
+                auto call = id(orbit_buddy_avatar).make_call();
+                call.set_index(orbit::display.avatar_target());
+                call.perform();
+                show(Page::Weather);
+              }
+              break;
             case Input::None: break;
           }
 
@@ -289,7 +302,8 @@ script:
             id(orbit_touch).execute(static_cast<int>(Input::Back));
             return;
           }
-          if (current == Page::Menu || current == Page::Profiles || current == Page::Weather) {
+          if (current == Page::Menu || current == Page::Profiles ||
+              current == Page::Weather || current == Page::Avatars) {
             orbit::display.focus(steps);
             return;
           }

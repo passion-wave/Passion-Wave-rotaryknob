@@ -372,22 +372,25 @@ api:
         index: int
         result: int
       then:
-        - lambda: |-
-            if (!id(bridge_play_pending) ||
-                id(bridge_play_pending_kind) != kind ||
-                id(bridge_play_pending_index) != index)
-              return;
-            const uint8_t response[] = {
-              static_cast<uint8_t>(kind),
-              static_cast<uint8_t>(index & 0xFF),
-              static_cast<uint8_t>((index >> 8) & 0xFF),
-              static_cast<uint8_t>(
-                std::clamp<int32_t>(result, 0, 255)),
-            };
-            id(bridge_play_pending) = false;
-            dual_mcu::link.send(
-              dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT,
-              response, sizeof(response));
+        - script.execute:
+            id: finish_bridge_play_media
+            kind: !lambda 'return kind;'
+            index: !lambda 'return index;'
+            request: '0'
+            result: !lambda 'return result;'
+    - action: passion_wave_complete_media_request
+      variables:
+        kind: int
+        index: int
+        request: int
+        result: int
+      then:
+        - script.execute:
+            id: finish_bridge_play_media
+            kind: !lambda 'return kind;'
+            index: !lambda 'return index;'
+            request: !lambda 'return request;'
+            result: !lambda 'return result;'
 
 wifi:
   power_save_mode: none
@@ -808,6 +811,10 @@ globals:
     initial_value: '0'
   - id: bridge_play_pending_kind
     type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: bridge_play_pending_request
+    type: uint16_t
     restore_value: false
     initial_value: '0'
   - id: bridge_play_pending_index
@@ -1600,6 +1607,7 @@ script:
     parameters:
       kind: int
       index: int
+      request: int
       uri: string
       media_type: string
     then:
@@ -1610,6 +1618,7 @@ script:
           doc["type"] = "play_media";
           doc["kind"] = kind;
           doc["index"] = index;
+          if (request != 0) doc["request"] = request;
           doc["uri"] = uri;
           doc["media_type"] = media_type;
           std::string encoded;
@@ -1617,19 +1626,28 @@ script:
           if (encoded.size() <= 255) {
             id(bridge_command_envelope).publish_state(encoded);
           } else {
-            id(bridge_play_pending) = false;
             id(bridge_last_action_text).publish_state(
               "Wiedergabe verworfen: URI zu lang");
-            const uint8_t response[] = {
-              static_cast<uint8_t>(kind),
-              static_cast<uint8_t>(index & 0xFF),
-              static_cast<uint8_t>((index >> 8) & 0xFF),
-              4,
-            };
-            dual_mcu::link.send(
-              dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT,
-              response, sizeof(response));
+            id(finish_bridge_play_media).execute(kind, index, request, 4);
           }
+
+  - id: finish_bridge_play_media
+    mode: restart
+    parameters:
+      kind: int
+      index: int
+      request: int
+      result: int
+    then:
+      - lambda: |-
+          if (!id(bridge_play_pending) ||
+              id(bridge_play_pending_kind) != kind ||
+              id(bridge_play_pending_index) != index ||
+              id(bridge_play_pending_request) != request)
+            return;
+          id(bridge_play_pending) = false;
+          dual_mcu::link.send_media_library_play_result(
+            kind, index, std::clamp<int32_t>(result, 0, 255), request);
 
   - id: refresh_all_bridge_light_details
     mode: restart
@@ -2524,8 +2542,8 @@ script:
             static_cast<uint8_t>(id(bridge_api_connected) ? 0xFF : 0x7E),
             static_cast<uint8_t>(
               // bit 0: paged library requests, bit 1: light details,
-              // bit 2: sequence-bound atomic media presentation
-              id(bridge_api_connected) ? 0x07 : 0x00),
+              // bit 2: atomic media presentation, bit 3: playback request IDs
+              id(bridge_api_connected) ? 0x0F : 0x00),
           };
           dual_mcu::link.send(dual_mcu::MessageType::BRIDGE_STATUS, status, sizeof(status));
           dual_mcu::MediaState media;
@@ -2707,6 +2725,7 @@ script:
     parameters:
       kind: int
       index: int
+      request: int
       uri: std::string
       media_type: std::string
     then:
@@ -2714,6 +2733,7 @@ script:
           id: publish_bridge_play_request
           kind: !lambda 'return kind;'
           index: !lambda 'return index;'
+          request: !lambda 'return request;'
           uri: !lambda 'return uri;'
           media_type: !lambda 'return media_type;'
 
@@ -2980,10 +3000,11 @@ interval:
                 }
                 break;
               case dual_mcu::MessageType::MEDIA_LIBRARY_PLAY:
-                if (frame.length == 3) {
+                if (frame.length == 3 || frame.length == 5) {
                   const uint8_t kind = frame.payload[0];
                   const uint16_t index = static_cast<uint16_t>(frame.payload[1]) |
                                          (static_cast<uint16_t>(frame.payload[2]) << 8);
+                  const uint16_t request = dual_mcu::Link::media_play_request(frame, 3);
                   uint8_t result = 1;
                   dual_mcu::LibraryEntry entry;
                   if (!id(bridge_api_connected)) {
@@ -3009,33 +3030,19 @@ interval:
                     // Acknowledge queue admission immediately. The S3 keeps
                     // its modal progress state until the final HA callback
                     // reports success (0) or failure (5).
-                    const uint8_t accepted[] = {
-                      kind,
-                      static_cast<uint8_t>(index & 0xFF),
-                      static_cast<uint8_t>((index >> 8) & 0xFF),
-                      0x7F,
-                    };
-                    dual_mcu::link.send(
-                      dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT,
-                      accepted, sizeof(accepted));
+                    dual_mcu::link.send_media_library_play_result(
+                      kind, index, 0x7F, request);
                     id(bridge_play_pending) = true;
                     id(bridge_play_started_us) = micros();
                     id(bridge_play_pending_kind) = kind;
                     id(bridge_play_pending_index) = index;
+                    id(bridge_play_pending_request) = request;
                     id(execute_bridge_play_media).execute(
-                      kind, index, entry.uri, media_type);
+                      kind, index, request, entry.uri, media_type);
                     result = 0;
                   }
-                  if (result != 0) {
-                    const uint8_t response[] = {
-                      kind,
-                      static_cast<uint8_t>(index & 0xFF),
-                      static_cast<uint8_t>((index >> 8) & 0xFF),
-                      result,
-                    };
-                    dual_mcu::link.send(dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT,
-                                        response, sizeof(response));
-                  }
+                  if (result != 0)
+                    dual_mcu::link.send_media_library_play_result(kind, index, result, request);
                 }
                 break;
               case dual_mcu::MessageType::LIBRARY_PAGE_FETCH:
@@ -3301,17 +3308,11 @@ interval:
               dual_mcu::MessageType::VOLUME_RESULT, sequence, 0, 2);
           }
           if (id(bridge_play_pending) &&
-              micros() - id(bridge_play_started_us) > 8000000U) {
-            const uint8_t response[] = {
-              id(bridge_play_pending_kind),
-              static_cast<uint8_t>(id(bridge_play_pending_index) & 0xFF),
-              static_cast<uint8_t>((id(bridge_play_pending_index) >> 8) & 0xFF),
-              6,
-            };
-            id(bridge_play_pending) = false;
-            dual_mcu::link.send(
-              dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT,
-              response, sizeof(response));
+              micros() - id(bridge_play_started_us) >
+                (id(bridge_play_pending_request) != 0 ? 30000000U : 8000000U)) {
+            id(finish_bridge_play_media).execute(
+              id(bridge_play_pending_kind), id(bridge_play_pending_index),
+              id(bridge_play_pending_request), 6);
           }
 
           const bool link_up = id(last_s3_heartbeat_ms) != 0 &&
@@ -3407,8 +3408,8 @@ interval:
             static_cast<uint8_t>(id(bridge_api_connected) ? 0xFF : 0x7E),
             static_cast<uint8_t>(
               // bit 0: paged library requests, bit 1: light details,
-              // bit 2: sequence-bound atomic media presentation
-              id(bridge_api_connected) ? 0x07 : 0x00),
+              // bit 2: atomic media presentation, bit 3: playback request IDs
+              id(bridge_api_connected) ? 0x0F : 0x00),
           };
           dual_mcu::link.send(dual_mcu::MessageType::BRIDGE_STATUS,
                               status, sizeof(status));

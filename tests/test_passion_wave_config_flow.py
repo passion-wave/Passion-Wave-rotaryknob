@@ -4,8 +4,6 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import voluptuous as vol
-
 from custom_components.passion_wave import _apply_processor_titles
 from custom_components.passion_wave.config_flow import (
     PassionWaveConfigFlow,
@@ -647,7 +645,10 @@ def test_light_schema_supports_order_and_empty_positions():
     assert result[CONF_LIGHT_SLOT_2] == ""
     assert result[CONF_LIGHT_SLOT_3] == ""
     assert result[CONF_LIGHT_SLOT_4] == ""
-    assert all(isinstance(marker, vol.Optional) for marker in schema.schema)
+    assert list(map(str, schema.schema)) == [
+        CONF_LIGHT_SLOT_1, CONF_LIGHT_SLOT_2, CONF_LIGHT_SLOT_3, CONF_LIGHT_SLOT_4
+    ]
+    assert schema({}) == dict.fromkeys(schema({CONF_LIGHT_SLOT_1: ""}), "")
 
 
 def test_existing_s3_light_targets_become_onboarding_defaults():

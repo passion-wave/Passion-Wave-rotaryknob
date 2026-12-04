@@ -1,21 +1,24 @@
 """Orbit runtime and display assertions driven through the USB adapter."""
 
+import hashlib
 import json
 import shutil
 import statistics
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from .lab import LabError, LOCAL, compare, read_json, write_json
 
 WEATHER, LIGHT, MEDIA, TIME, MORE = range(5)
-STANDBY, MENU, PROFILES = 6, 7, 8
+STANDBY, MENU, PROFILES, AVATARS = 6, 7, 8, 9
 REFERENCES = LOCAL / "references"
 GOLDEN = Path(__file__).with_name("reference-rgb565.json")
 PAGE_GOLDEN = Path(__file__).with_name("reference-pages-rgb565.json")
-CASES = ("encoder", "touch", "swipe", "long-press", "standby", "animation", "pages", "render")
+FEATURE_GOLDEN = Path(__file__).with_name("reference-buddy-media-rgb565.json")
+CASES = ("encoder", "touch", "swipe", "long-press", "standby", "animation", "pages", "render",
+         "buddy-avatars", "media-picker")
 
 
 def require(ok, why):
@@ -195,7 +198,7 @@ def pages(bench, folder, record, profile=4):
     if profile < 8:
         modals.extend((
             ("light-scenes", LIGHT, (274, 258), (250, 57)),
-            ("media-library", MEDIA, (105, 282), (274, 65)),
+            ("media-library", MEDIA, (105, 282), (271, 57)),
         ))
     for name, parent, point, close in modals:
         open_from(parent, point, 20 + parent, modal=True)
@@ -288,9 +291,165 @@ def render(bench, folder, record):
             "reference_candidate": bool(record)}
 
 
+def check_feature_frames(case, frames, folder, record):
+    expected = read_json(FEATURE_GOLDEN, {}).get(case)
+    if record or expected is None:
+        return
+    changed = {name for name in frames.keys() | expected.keys()
+               if frames.get(name) != expected.get(name)}
+    if case == "buddy-avatars":
+        # LVGL's scaled alpha blend can round a few pixels differently when
+        # display-refresh tiles split the portraits at different positions.
+        for name in changed & {"picker-night", "picker-day"} & frames.keys():
+            path = FEATURE_GOLDEN.with_name(f"reference-buddy-{name}.png")
+            with Image.open(path) as reference, Image.open(folder / f"{name}.png") as actual:
+                delta = ImageChops.difference(reference, actual)
+                peak = max(high for _, high in delta.getextrema())
+                pixels = sum(pixel != (0, 0, 0) for pixel in delta.get_flattened_data())
+                if peak <= 9 and pixels <= 32:
+                    changed.remove(name)
+    if changed:
+        write_json(folder / "differences.json", {name: {
+            "expected": expected.get(name), "actual": frames.get(name),
+        } for name in sorted(changed)})
+        raise LabError(f"{case} screenshots differ: {', '.join(sorted(changed))}")
+
+
+def buddy_avatars(bench, folder, record):
+    points = ((123, 133), (237, 133), (123, 226), (237, 226))
+    start = at(bench, WEATHER, 8)
+    original = start["avatar"]
+    frames = {}
+
+    def open_avatars():
+        bench.touch((114, 152))
+        wait_state(bench, lambda s: s["orbit"] == AVATARS and s["page"] == 27,
+                   "Buddy avatar grid did not open")
+        time.sleep(0.35)
+
+    def choose(index):
+        bench.touch(points[index])
+        wait_state(bench, lambda s: s["avatar"] == index and s["orbit"] == WEATHER,
+                   f"Avatar {index} did not return to Weather")
+        time.sleep(0.65)
+
+    try:
+        time.sleep(0.4)
+        open_avatars()
+        frames["picker-night"] = bench.capture(folder / "picker-night.png")["sha256_rgb565"]
+        bench.touch((180, 304))
+        wait_state(bench, lambda s: s["orbit"] == WEATHER and s["avatar"] == original,
+                   "Back changed the chosen avatar")
+        for index in range(len(points)):
+            open_avatars()
+            choose(index)
+            path = folder / f"avatar-{index}.png"
+            bench.capture(path)
+            # Keep the complete screenshot for review and compare the avatar
+            # card independently of antialiasing on the live weather icon.
+            with Image.open(path) as image:
+                portrait = image.crop((63, 94, 167, 240))
+                frames[f"avatar-{index}"] = hashlib.sha256(portrait.tobytes()).hexdigest()
+        require(len(set(frames.values())) == 5, "Avatar choices did not produce different frames")
+        require(at(bench, WEATHER, 9)["avatar"] == 3, "Day and night lost the common avatar")
+        time.sleep(0.4)
+        open_avatars()
+        frames["picker-day"] = bench.capture(folder / "picker-day.png")["sha256_rgb565"]
+        choose(original)
+        at(bench, WEATHER, 4)
+        bench.touch((114, 152))
+        require(bench.state()["orbit"] != AVATARS, "Adult profile exposed Buddy avatars")
+    finally:
+        at(bench, WEATHER, 8)
+        if bench.state()["avatar"] != original:
+            time.sleep(0.4)
+            open_avatars()
+            choose(original)
+        at(bench, WEATHER)
+    check_feature_frames("buddy-avatars", frames, folder, record)
+    return {"screens": frames}
+
+
+def media_picker(bench, folder, record):
+    screens = {}
+
+    def capture(name):
+        time.sleep(0.3)
+        screens[name] = bench.capture(folder / f"{name}.png")["sha256_rgb565"]
+
+    def tab(index):
+        bench.touch((89 + 60 * index, 107))
+        wait_state(bench, lambda s: s["modal"] and s["picker_tab"] == index, f"Tab {index} did not open")
+
+    try:
+        start = at(bench, MEDIA)
+        bench.request("M", 0)
+        time.sleep(0.45)
+        before = bench.state()
+        bench.touch((106, 282))
+        wait_state(bench, lambda s: s["modal"] and s["picker_tab"] == 0, "Picker did not open at current playlist")
+        capture("tracks")
+        transition_frames = bench.state()["frames"] - before["frames"]
+        require(transition_frames >= 3, "Opening did not produce three rendered refreshes")
+        for index, name in ((1, "playlists"), (2, "radio"), (3, "podcasts")):
+            tab(index)
+            capture(name)
+        tab(2)
+        for _ in range(10):
+            bench.touch((180, 280), (180, 147))
+            time.sleep(0.75)
+            if bench.state()["picker_window"] > 0:
+                break
+        advanced = bench.state()["picker_window"]
+        require(advanced > 0, "Touch did not reach cached radio entries past row 16")
+        for _ in range(10):
+            bench.touch((180, 147), (180, 280))
+            time.sleep(0.75)
+            if bench.state()["picker_window"] < advanced:
+                break
+        require(bench.state()["picker_window"] < advanced, "Touch could not scroll back across the window")
+        tab(1)
+        bench.request("E", 17)
+        wait_state(bench, lambda s: s["picker_window"] > 0, "Encoder could not browse past row 16")
+        tab(3)
+        time.sleep(0.25)
+        bench.touch((142, 154))
+        wait_state(bench, lambda s: s["picker_pending"] == 0, "Selecting a podcast did not enter the pending state")
+        capture("pending")
+        bench.touch((180, 212))
+        bench.request("E", 2)
+        pending = bench.state()
+        require(pending["picker_pending"] == 0 and pending["volume"] == start["volume"],
+                "Input escaped the pending selection")
+        bench.request("M", 3)
+        wait_state(bench, lambda s: s["modal"] and s["picker_pending"] == -1, "Timeout did not restore the browsing state")
+        capture("timeout")
+        bench.touch((142, 154))
+        wait_state(bench, lambda s: s["picker_pending"] == 0, "Retry did not start")
+        bench.request("M", 1)
+        wait_state(bench, lambda s: not s["modal"] and s["orbit"] == MEDIA,
+                   "Bridge acceptance did not return to Media", seconds=4)
+        bench.request("M", 2)
+        bench.touch((106, 282))
+        wait_state(bench, lambda s: s["modal"] and s["picker_tab"] == 1, "Empty library did not default to playlists")
+        capture("empty")
+        bench.touch((31, 180))
+        wait_state(bench, lambda s: not s["modal"] and s["orbit"] == MEDIA, "Outside tap did not dismiss the picker")
+        at(bench, MEDIA, 8)
+        time.sleep(0.35)
+        bench.touch((106, 282))
+        require(not bench.state()["modal"], "Buddy unlocked the adult media library")
+    finally:
+        at(bench, WEATHER)
+        bench.request("M", 4)
+    check_feature_frames("media-picker", screens, folder, record)
+    return {"screens": screens, "opening_refreshes": transition_frames}
+
+
 def run(bench, folder, selected, record):
     checks = {"encoder": encoder, "touch": touch, "swipe": swipe, "long-press": long_press,
-              "standby": standby, "animation": animation, "pages": pages, "render": render}
+              "standby": standby, "animation": animation, "pages": pages, "render": render,
+              "buddy-avatars": buddy_avatars, "media-picker": media_picker}
     start = bench.state()
     results = []
     for case in selected:

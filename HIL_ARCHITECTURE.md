@@ -94,6 +94,13 @@ ein Differenzbild. Die Testfixtures setzen die Uhrzeit für reproduzierbare
 Zeiger-, Datums- und Minutenpositionen.
 Referenzen nur für beabsichtigte und geprüfte Designänderungen ersetzen.
 
+Die S3-Fälle `buddy-avatars` und `media-picker` verwenden dieselbe Touch-
+und Encoder-Einspeisung. Der Medienfall befüllt die vorhandenen Cache-Listen
+mit Labordaten und simuliert Timeouts und Bridge-Annahmen. Die Bibliothek
+bleibt damit während der USB-Prüfung offline. Gerätescreenshots dieser Fälle
+haben eigene RGB565-Referenzen. Der [Testkatalog](docs/orbit-buddy-media-test-catalog.md)
+führt die zusätzlichen Prüfungen am Panel und mit der verbundenen Medienkette.
+
 ## Home Assistant und Neustart
 
 `home_assistant/packages/passion_wave_hil.yaml` als HA-Paket in einer

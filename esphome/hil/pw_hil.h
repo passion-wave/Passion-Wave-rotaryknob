@@ -154,7 +154,7 @@ class Lab {
     if (args < 2) return;
 
     if (op == 'S' && args == 2) {
-      char fields[440], json[720];
+      char fields[535], json[760];
       state(fields, sizeof(fields));
       snprintf(json, sizeof(json),
                "{\"ok\":true,\"protocol\":1,\"boot\":%lu,\"reset\":%d,\"ms\":%llu,"
@@ -185,7 +185,8 @@ class Lab {
       if (a == 0) pressed_at_ = uptime_ms();
       TouchDispatch::point(*touch, pressed_, b, c);
     } else if ((op == 'F' && args == 3 && a >= 0 && a < 100 && a % 10 != 5 && a % 10 < 9) ||
-               (op == 'L' && args == 2) || (op == 'A' && args == 3 && a >= 0 && a <= 2)) {
+               (op == 'L' && args == 2) || (op == 'A' && args == 3 && a >= 0 && a <= 2) ||
+               (op == 'M' && args == 3 && a >= 0 && a <= 4)) {
       fixture(op, a);
     } else {
       reply(seq, "{\"ok\":false,\"error\":\"invalid or unavailable command\"}");

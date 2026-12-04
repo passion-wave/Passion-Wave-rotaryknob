@@ -31,6 +31,7 @@ BRIDGE_RECEIVE_LIGHT_CATALOG_ACTION = "passion_wave_receive_light_catalog"
 BRIDGE_RECEIVE_LIGHT_STATE_ACTION = "passion_wave_receive_light_state"
 BRIDGE_RECEIVE_RUNTIME_STATE_ACTION = "passion_wave_receive_runtime_state"
 BRIDGE_COMPLETE_MEDIA_ACTION = "passion_wave_complete_media"
+BRIDGE_COMPLETE_MEDIA_REQUEST_ACTION = "passion_wave_complete_media_request"
 BRIDGE_RECEIVE_INTEGRATION_VERSION_ACTION = (
     "passion_wave_receive_integration_version"
 )

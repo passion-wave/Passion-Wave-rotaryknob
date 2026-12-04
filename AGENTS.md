@@ -76,6 +76,7 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | `docs/known-issues.md` | `current` | Active issues, live observations and acceptance ledger. |
 | `docs/light-mv-calibration.md` | `evergreen` | Optional light sensor calibration. |
 | `docs/managed-deployment.md` | `evergreen` | Managed profiles, OTA topology and deployment rules. |
+| `docs/orbit-buddy-media-test-catalog.md` | `evergreen` | Buddy avatar and Orbit media picker acceptance for S3, panel and the connected media stack. |
 | `docs/power-optimization.md` | `evergreen` | Power states, measurement and responsiveness limits. |
 | `docs/radar-floorplan-data-flow.md` | `evergreen` | Network-image source and transfer contracts. |
 | `docs/release-runbook.md` | `evergreen` | Publication, HACS, serial device rollout and rollback. |

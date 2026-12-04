@@ -15,13 +15,22 @@
 
 ## Grenzen
 
-300.000 native Goal-Tokens für den Aufbau, 150.000 für Folge-Goals, vier Stunden
-aktive Dauer, maximal 15 Build-Flash-Test-Zyklen. Nach drei aufeinanderfolgenden
+Die globale Codex-Obergrenze beträgt 500.000 native Tokens pro Goal
+(`[goals].max_goal_token_budget` in `~/.codex/config.toml`). Für den
+Prüfstand gelten ohne ausdrücklich vorgegebenes Budget 300.000 Tokens für
+den Aufbau und 150.000 für Folge-Goals. Für Buddy und Medien hat dieses
+Goal ausdrücklich ein Budget von 500.000 Tokens.
+
+Vier Stunden aktive Dauer, maximal 15 Build-Flash-Test-Zyklen.
+Nach drei aufeinanderfolgenden
 Zyklen ohne messbaren Fortschritt abbrechen. Bei 70, 85 und 95 Prozent melden.
 Ab 95 Prozent Belege abschließen und keine größere Änderung beginnen. Bei
 Hardwareverlust oder fehlender verifizierter Recovery keine Flashversuche
 starten. Falls native Token-Telemetrie fehlt, Zeit und Iterationen als
 verbindliche Grenzen nutzen.
+
+Die aktuelle UI-Abnahme steht im
+[Testkatalog für Buddy und Medien](docs/orbit-buddy-media-test-catalog.md).
 
 ## Folge-Goal
 

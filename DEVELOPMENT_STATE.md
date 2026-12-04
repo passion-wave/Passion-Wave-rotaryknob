@@ -92,3 +92,48 @@ Medienringe übernehmen beim Seitenwechsel den Wert des Ziels.
   Demo-Daten des lokalen S3 aktiv.
 
 Die zusammengefassten Belege liegen unter `.hil/ui-design/acceptance.json`.
+
+## Buddy und Medien am 4. Dezember 2026
+
+Der Ausgangsstand war `77fc5b9` auf `codex/v4-orbit-ui`. Im ersten USB-Lauf
+bestanden sechs von acht Prüfungen. Die beiden Abweichungen betrafen
+Swipe-Navigation und den Rückweg vom Radar. Die neue Wetteransicht enthält
+vier Buddy-Motive mit gemeinsam gespeicherter Auswahl für Tag und Nacht.
+Die Medienauswahl verwendet die Profilflächen und die gemeinsame
+Dialogbewegung. Die Kategorien öffnen direkt, Titel und Künstler haben
+getrennte Zeilen und die zwischengespeicherte Liste behält beim Umblättern
+ihren sichtbaren Anker.
+
+Die erste Geräteaufnahme zeigte Streifen beim skalierten RGB565A8-Bild. Die
+ARGB8888-Quelle beseitigte den Fehler. Lange Tracknamen überlagerten zunächst
+die Künstlerzeile. Die festen einzeiligen Textfelder verhindern das. Im
+Avatar-Regressionstest bleiben die vollständigen Bilder zur Sichtprüfung
+erhalten. Für die vier Wettervarianten wird die Avatar-Karte separat
+verglichen, weil zwei Pixel am Wettersymbol je nach Renderzeitpunkt
+abweichen konnten.
+
+Der [Testkatalog](docs/orbit-buddy-media-test-catalog.md) führt die
+automatisierten USB-Fälle, Beobachtungen am Panel und die Prüfungen mit
+echter Bridge und Music Assistant.
+
+- **S3 und Integration.** `tools/fast-check.sh --scope s3` validierte
+  Factory, Managed Production und Managed Test und baute Factory-S3.
+  Vier HIL-Hosttests und 95 Tests gegen das gepinnte Home Assistant 2026.8.2
+  bestanden. Die USB-Firmware hat den SHA-256-Präfix `3e6e0756152a`.
+- **USB-Funktion und Rendering.** Drei aufeinanderfolgende vollständige Läufe
+  bestanden mit je 10 Prüfungen. Pro Lauf wurden 81 Orbit-Szenen,
+  13 Zusatzansichten, 6 Avatar- und 7 Medienaufnahmen verglichen.
+  Der Median vom Encoder bis zum Display-Refresh nach Zusatzseiten lag bei
+  93,2–93,7 ms. Das Öffnen des Medien-Pickers lieferte 10–11 Refreshs im
+  Messfenster. Die Avatar-Auswahl überstand einen USB-Neustart.
+- **Stabilität.** 1.800,02 Sekunden mit 181 Messpunkten, unveränderter
+  Boot-ID, monotoner Uptime und null USB-Fehlern. Interner Heap am Ende
+  112.236 B, Minimum 107.748 B. Im separaten Übergangstest wurden
+  8,6–9,0 LVGL-Refreshs/s gemessen.
+- **Panel.** Elf getrennte BRIO-Aufnahmen dokumentieren die Ausgabe am
+  physischen Display. Die Kamera überbelichtet Teile der hellen Motive.
+  Für Details und Textlayout sind die RGB565-Aufnahmen maßgeblich.
+- **Offene Abnahme.** Wiedergabe mit echter V4-Bridge und Music Assistant,
+  direkte Touch- und Encoder-Bedienung sowie kalibrierte Panelmessungen.
+
+Die zusammengefassten Belege liegen unter `.hil/kids-media/acceptance.json`.
