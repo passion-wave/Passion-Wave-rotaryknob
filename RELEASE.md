@@ -11,8 +11,9 @@ and radar recovery into one review candidate.
 - Buddy has configurable day and night volume limits. The assigned light in
   Buddy Night can reach 100%.
 - Home Assistant can render the radar from a recent Bright Sky observation if
-  the camera has no overlay. The S3 checks its JPEG allocation budget and avoids
-  an intermediate allocation when decoding library pages.
+  the camera has no overlay. The package includes an offline Natural Earth map.
+  The S3 checks its JPEG allocation budget and avoids an intermediate allocation
+  when decoding library pages.
 - Radio and podcast requests use their respective media types.
 
 ## Automated evidence

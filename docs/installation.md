@@ -257,9 +257,9 @@ home_assistant/packages/scrollwheel_rain_radar.yaml
 ```
 
 to your Home Assistant `packages/` directory. Copy
-`home_assistant/scrollwheel_radar_render.py` to
-`/config/scrollwheel_radar_render.py`. Enable packages in `configuration.yaml`
-if needed.
+`home_assistant/scrollwheel_radar_render.py` and
+`home_assistant/scrollwheel_radar_basemap.json.gz` into `/config`. Enable
+packages in `configuration.yaml` if needed.
 
 ```yaml
 homeassistant:
@@ -270,8 +270,8 @@ The renderer uses Python and Pillow from Home Assistant to create three
 baseline-compatible 320×320 JPEGs at
 `/local/scrollwheel/rain_radar_z0.jpg` through
 `rain_radar_z2.jpg`. When Rain Warner provides a transparent radar frame, the
-renderer overlays it on a cached map. Otherwise it fetches and reprojects a
-recent Bright Sky observation. When neither source provides radar data,
+renderer overlays it on the bundled Natural Earth map. Otherwise it fetches
+and reprojects a recent Bright Sky observation. When neither source provides radar data,
 the map shows `Radardaten fehlen`. The renderer uses the coordinates from
 Rain Warner or the Home Assistant home zone.
 

@@ -16208,7 +16208,7 @@ lvgl:
             y: -7
             width: 164
             height: 12
-            text: "DWD · © OSM · © CARTO"
+            text: "DWD · Natural Earth"
             text_align: center
             text_font: roboto_12
             text_color: 0x6F8194

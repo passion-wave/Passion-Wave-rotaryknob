@@ -5,6 +5,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import io
 import json
+from pathlib import Path
 import sys
 import zlib
 
@@ -12,6 +13,17 @@ from PIL import Image
 import pytest
 
 from home_assistant import scrollwheel_radar_render as radar
+
+
+def test_bundled_basemap_draws_geography_without_network(monkeypatch):
+    def deny_network(*_args, **_kwargs):
+        pytest.fail("The bundled map must render offline")
+
+    monkeypatch.setattr(radar, "fetch", deny_network)
+    basemap = Path(radar.__file__).with_name("scrollwheel_radar_basemap.json.gz")
+    image = radar.map_background(48.14, 11.58, 320, basemap)
+    assert image.size == (320, 320)
+    assert len(image.getcolors(320 * 320)) > 2
 
 
 def test_bright_sky_projection_matches_the_documented_grid():

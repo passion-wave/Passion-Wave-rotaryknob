@@ -2,7 +2,7 @@
 """Render a compact Rain-Warner map for the round ESP32 display.
 
 The renderer combines a Rain Warner camera frame or a recent Bright Sky
-observation with a cached dark map. It emits three baseline JPEG zoom levels.
+observation with a bundled Natural Earth map. It emits three baseline JPEGs.
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ import argparse
 from array import array
 import base64
 from bisect import bisect_right
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import gzip
 import io
 import json
 import math
@@ -32,7 +32,6 @@ COVERAGE_KM = 264.0
 OUTPUT_SIZE = 320
 OVERLAY_SIZE = 960
 MAP_ZOOM = 8
-TILE_URL = "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
 RADAR_URL = "https://api.brightsky.dev/radar"
 USER_AGENT = "PassionWaveRadar/1.0 (Home Assistant)"
 WGS84_ECCENTRICITY = 0.08181919084262149
@@ -60,40 +59,6 @@ def tile_position(latitude: float, longitude: float, zoom: int) -> tuple[float, 
     return x * TILE_SIZE, y * TILE_SIZE
 
 
-def cached_tile(cache: pathlib.Path, zoom: int, x: int, y: int) -> Image.Image | None:
-    tile_count = 2**zoom
-    x %= tile_count
-    if y < 0 or y >= tile_count:
-        return None
-    filename = cache / f"{zoom}_{x}_{y}.png"
-    try:
-        if filename.exists():
-            with Image.open(filename) as image:
-                if image.size == (TILE_SIZE, TILE_SIZE):
-                    return image.convert("RGB")
-    except (OSError, ValueError):
-        pass
-    try:
-        data = fetch(TILE_URL.format(z=zoom, x=x, y=y), 1024 * 1024, timeout=4)
-        with Image.open(io.BytesIO(data)) as image:
-            if image.size != (TILE_SIZE, TILE_SIZE):
-                return None
-            tile = image.convert("RGB")
-        filename.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            dir=filename.parent, prefix="tile_", suffix=".tmp", delete=False
-        ) as temporary:
-            temporary.write(data)
-            temporary_name = temporary.name
-        try:
-            os.replace(temporary_name, filename)
-        finally:
-            pathlib.Path(temporary_name).unlink(missing_ok=True)
-        return tile
-    except (OSError, ValueError):
-        return None
-
-
 def map_window(latitude: float, longitude: float) -> tuple[float, float, float, float]:
     center_x, center_y = tile_position(latitude, longitude, MAP_ZOOM)
     world_pixels = (2**MAP_ZOOM) * TILE_SIZE
@@ -105,36 +70,58 @@ def map_window(latitude: float, longitude: float) -> tuple[float, float, float, 
 
 
 def map_background(
-    latitude: float, longitude: float, size: int, cache: pathlib.Path
+    latitude: float, longitude: float, size: int, basemap: pathlib.Path
 ) -> Image.Image:
+    canvas = Image.new("RGB", (size, size), (15, 23, 31))
+    try:
+        with gzip.open(basemap, "rt", encoding="utf-8") as source:
+            data = json.load(source)
+    except (OSError, ValueError) as error:
+        print(f"Offline basemap unavailable ({type(error).__name__})", file=sys.stderr)
+        return canvas
+
     left, top, right, bottom = map_window(latitude, longitude)
-    tile_left = math.floor(left / TILE_SIZE)
-    tile_top = math.floor(top / TILE_SIZE)
-    tile_right = math.floor(right / TILE_SIZE)
-    tile_bottom = math.floor(bottom / TILE_SIZE)
-    canvas = Image.new(
-        "RGB",
-        ((tile_right - tile_left + 1) * TILE_SIZE,
-         (tile_bottom - tile_top + 1) * TILE_SIZE),
-        (12, 17, 23),
-    )
-    coordinates = [
-        (x, y)
-        for y in range(tile_top, tile_bottom + 1)
-        for x in range(tile_left, tile_right + 1)
-    ]
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        tiles = pool.map(lambda point: cached_tile(cache, MAP_ZOOM, *point), coordinates)
-        for (x, y), tile in zip(coordinates, tiles):
-            if tile is not None:
-                canvas.paste(tile, ((x - tile_left) * TILE_SIZE, (y - tile_top) * TILE_SIZE))
-    crop = (
-        int(round(left - tile_left * TILE_SIZE)),
-        int(round(top - tile_top * TILE_SIZE)),
-        int(round(right - tile_left * TILE_SIZE)),
-        int(round(bottom - tile_top * TILE_SIZE)),
-    )
-    return canvas.crop(crop).resize((size, size), Image.Resampling.LANCZOS)
+    world = (2**MAP_ZOOM) * TILE_SIZE
+    west, east = (left * 360 / world - 180, right * 360 / world - 180)
+    north = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * top / world))))
+    south = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * bottom / world))))
+    center_x = (left + right) / 2
+    scale = size / (right - left)
+
+    def screen(lon: float, lat: float) -> tuple[float, float]:
+        x, y = tile_position(lat, lon, MAP_ZOOM)
+        x = center_x + (x - center_x + world / 2) % world - world / 2
+        return (x - left) * scale, (y - top) * scale
+
+    draw = ImageDraw.Draw(canvas)
+    for layer, color in (("lakes", (37, 61, 75)), ("coasts", (70, 91, 104)),
+                         ("borders", (58, 76, 86))):
+        for (x0, y0, x1, y1), coordinates in data[layer]:
+            if y1 < south or y0 > north:
+                continue
+            if not any(x1 + shift >= west and x0 + shift <= east for shift in (-360, 0, 360)):
+                continue
+            draw.line([screen(lon, lat) for lon, lat in coordinates], fill=color, width=2)
+
+    font = ImageFont.load_default(size=max(14, size // 38))
+    center = size / 2
+    labels = [(center - 24, center - 24, center + 24, center + 24)]
+    for lon, lat, name in data["places"]:
+        if not south <= lat <= north:
+            continue
+        x, y = screen(lon, lat)
+        if not 0 <= x < size:
+            continue
+        box = draw.textbbox((x, y - 5), name, font=font, anchor="mb")
+        if box[0] < 4 or box[1] < 4 or box[2] >= size - 4:
+            continue
+        if any(box[0] < x1 + 8 and box[2] > x0 - 8 and box[1] < y1 + 8 and box[3] > y0 - 8
+               for x0, y0, x1, y1 in labels):
+            continue
+        labels.append(box)
+        draw.text((x, y - 5), name, font=font, fill=(142, 160, 174), anchor="mb")
+        draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(123, 142, 158))
+    return canvas
 
 
 def stereographic_t(phi: float) -> float:
@@ -277,9 +264,8 @@ def main() -> None:
     parser.add_argument("--latitude", required=True, type=float)
     parser.add_argument("--longitude", required=True, type=float)
     parser.add_argument("--output", default="/config/www/scrollwheel")
-    parser.add_argument(
-        "--cache", default="/config/.cache/scrollwheel_radar_tiles"
-    )
+    parser.add_argument("--basemap", type=pathlib.Path,
+                        default=pathlib.Path(__file__).with_name("scrollwheel_radar_basemap.json.gz"))
     args = parser.parse_args()
 
     if not (math.isfinite(args.latitude) and -60 <= args.latitude <= 75 and
@@ -303,9 +289,7 @@ def main() -> None:
         radar = brightsky_overlay(args.latitude, args.longitude)
     radar_available = radar is not None
     size = radar.width if radar is not None else OVERLAY_SIZE
-    base = map_background(
-        args.latitude, args.longitude, size, pathlib.Path(args.cache)
-    ).convert("RGBA")
+    base = map_background(args.latitude, args.longitude, size, args.basemap).convert("RGBA")
     composite = Image.alpha_composite(base, radar) if radar is not None else base
 
     # Rain Warner's transparent overlay uses a dark center marker intended for
