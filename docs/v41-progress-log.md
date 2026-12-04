@@ -249,3 +249,17 @@ Folgerungen:
   beginnen.
 - **A1 abgeschlossen.** Radio und Spotify laufen direkt über Sonos (hörbar
   bestätigt), Spotify zusätzlich über MA. Nächster Schritt A2.
+
+## 2026-12-04 · Schritt 13: Testgerät und Rahmen für A2
+
+- Testgerät: der V4-USB-Prüfling im Büro (S3, Identität und verifiziertes
+  16-MB-Backup im HIL-Labor `.hil/`). Er erhält kein Kundenprofil.
+- Entscheidungen des Produkteigentümers:
+  - Zuerst nur der Sonos-Weg auf dem S3, Ziel Roam 2. HA-Weg auf dem
+    Testgerät später.
+  - Licht „Büro Monitor“ (WLED) über HA wie in V4. Folgt mit dem HA-Weg auf
+    dem Testgerät, ist also nicht Teil von A2.
+  - Orbit-UI aus `4.0.0-beta.5` bleibt die Grundlage. Neue Anzeigen und das
+    Eltern-Webinterface übernehmen ihren Stil.
+  - Flashen per USB erlaubt, mit HIL-Rücksicherung. Jeder Flash wird vorher
+    angekündigt.
