@@ -53,3 +53,19 @@ Tokenverbrauch der Sitzung: [v41-token-log.md](v41-token-log.md).
   Alpha mit eigener Entwickler-App im Geräte-NVS, Produkt mit Token-Proxy.
 - E6: Partitionstabelle bleibt, Cover im PSRAM.
 - Details: [Analyse, Abschnitt Entscheidungen](v41-dual-route-analysis.md#entscheidungen-des-produkteigentümers-4-dezember-2026).
+
+## 2026-12-04 · Schritt 4: A1 Teil 1 – Sonos lesend geprüft
+
+Nur lesende Abfragen vom Mac (SSDP, Gerätebeschreibung, `GetTransportInfo`,
+`GetPositionInfo`, `GetMediaInfo`, `GetVolume`, `ListAvailableServices`,
+`/status/accounts`). Keine Wiedergabe- oder Lautstärkebefehle gesendet.
+
+| Prüfung | Ergebnis | Bedeutung für 4.1 |
+| --- | --- | --- |
+| Discovery | Zwei Geräte per SSDP gefunden (Roam 2, Move 2), Sonos-Software 98.0. Status ohne Anmeldung lesbar. | Discovery und Statusabfrage vom S3 aus sind technisch möglich. |
+| Spotify-Dienst | Spotify ist Dienst-ID 9, Diensttyp damit 2311 (Wert für Europa). | Der Diensttyp wird zur Laufzeit aus `ListAvailableServices` gelesen, nicht fest eingetragen. |
+| Kontoliste | `/status/accounts` antwortet, ist aber leer. | Die Brainstorming-Alternative „Kontoliste auslesen“ entfällt. Anlernen ist der einzige Weg zur `sn`. |
+| Laufende Spotify-Quelle | Eine über die **Spotify-App** gestartete Wiedergabe erscheint als `x-sonos-vli:…,spotify:…` (Spotify Connect) **ohne** `sn`. | Beim Anlernen muss in der **Sonos-App** abgespielt werden. Das Webinterface muss das klar sagen und eine `x-sonos-vli`-Quelle als „falsche App“ erkennen. |
+
+Offen für A1 Teil 2: Radio-Stream und Spotify-Playlist mit `sn` schreibend auf
+einem Sonos abspielen, dieselbe Spotify-URI über MA abspielen.
