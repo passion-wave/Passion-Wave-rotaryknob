@@ -34,6 +34,8 @@ esphome:
   platformio_options:
     lib_deps: !remove
   includes:
+    - <esp_heap_caps.h>
+    - <esphome/components/runtime_image/jpeg_decoder.h>
     - dual_mcu_link.h
     - dual_mcu_radar_proxy.h
     - dual_mcu_library_proxy.h
@@ -2324,7 +2326,7 @@ interval:
 
           dual_mcu::library_client.tick();
           dual_mcu::LibraryKind completed_kind;
-          std::vector<dual_mcu::LibraryEntry> completed_entries;
+          dual_mcu::LibraryEntriesView completed_entries;
           dual_mcu::LibraryPageInfo completed_page;
           if (dual_mcu::library_client.take_completed(
                 &completed_kind, &completed_entries, &completed_page)) {
@@ -2352,10 +2354,10 @@ interval:
               id(ma_playlists_item_ids_cache).clear();
               id(ma_playlists_types_cache).clear();
               for (const auto &entry : completed_entries) {
-                id(ma_playlists_names_cache).push_back(entry.name);
-                id(ma_playlists_uris_cache).push_back(entry.uri);
-                id(ma_playlists_item_ids_cache).push_back(entry.item_id);
-                id(ma_playlists_types_cache).push_back(entry.media_type);
+                id(ma_playlists_names_cache).emplace_back(entry.name);
+                id(ma_playlists_uris_cache).emplace_back(entry.uri);
+                id(ma_playlists_item_ids_cache).emplace_back(entry.item_id);
+                id(ma_playlists_types_cache).emplace_back(entry.media_type);
               }
               id(playlist_loaded_count) = completed_entries.size();
               id(playlist_total_available) = id(playlist_loaded_count);
@@ -2372,9 +2374,9 @@ interval:
               id(ma_radios_uris_cache).clear();
               id(ma_radios_types_cache).clear();
               for (const auto &entry : completed_entries) {
-                id(ma_radios_names_cache).push_back(entry.name);
-                id(ma_radios_uris_cache).push_back(entry.uri);
-                id(ma_radios_types_cache).push_back(entry.media_type);
+                id(ma_radios_names_cache).emplace_back(entry.name);
+                id(ma_radios_uris_cache).emplace_back(entry.uri);
+                id(ma_radios_types_cache).emplace_back(entry.media_type);
               }
               if (id(selected_radio_index) >= static_cast<int>(completed_entries.size()))
                 id(selected_radio_index) = std::max(0, static_cast<int>(completed_entries.size()) - 1);
@@ -2383,9 +2385,9 @@ interval:
               id(ma_podcasts_uris_cache).clear();
               id(ma_podcasts_types_cache).clear();
               for (const auto &entry : completed_entries) {
-                id(ma_podcasts_names_cache).push_back(entry.name);
-                id(ma_podcasts_uris_cache).push_back(entry.uri);
-                id(ma_podcasts_types_cache).push_back(entry.media_type);
+                id(ma_podcasts_names_cache).emplace_back(entry.name);
+                id(ma_podcasts_uris_cache).emplace_back(entry.uri);
+                id(ma_podcasts_types_cache).emplace_back(entry.media_type);
               }
               if (id(selected_podcast_index) >= static_cast<int>(completed_entries.size()))
                 id(selected_podcast_index) = std::max(0, static_cast<int>(completed_entries.size()) - 1);
@@ -2408,10 +2410,10 @@ interval:
                 id(ma_playlists_types_cache).resize(page_offset);
               }
               for (const auto &entry : completed_entries) {
-                id(ma_playlists_names_cache).push_back(entry.name);
-                id(ma_playlists_uris_cache).push_back(entry.uri);
-                id(ma_playlists_item_ids_cache).push_back(entry.item_id);
-                id(ma_playlists_types_cache).push_back(entry.media_type);
+                id(ma_playlists_names_cache).emplace_back(entry.name);
+                id(ma_playlists_uris_cache).emplace_back(entry.uri);
+                id(ma_playlists_item_ids_cache).emplace_back(entry.item_id);
+                id(ma_playlists_types_cache).emplace_back(entry.media_type);
               }
               id(playlist_loaded_count) =
                 static_cast<int>(id(ma_playlists_names_cache).size());
@@ -2480,9 +2482,9 @@ interval:
                 id(ma_track_uris_cache).resize(page_offset);
               }
               for (const auto &entry : completed_entries) {
-                id(ma_track_titles_cache).push_back(entry.name);
-                id(ma_track_artists_cache).push_back(entry.item_id);
-                id(ma_track_uris_cache).push_back(entry.uri);
+                id(ma_track_titles_cache).emplace_back(entry.name);
+                id(ma_track_artists_cache).emplace_back(entry.item_id);
+                id(ma_track_uris_cache).emplace_back(entry.uri);
               }
               id(track_loaded_count) = id(ma_track_titles_cache).size();
               id(track_total_available) = completed_page.total;
@@ -2628,7 +2630,15 @@ interval:
                 const auto kind =
                   static_cast<dual_mcu::AssetKind>(dual_mcu::asset_decode_kind);
                 bool decoded = false;
-                if (kind == dual_mcu::AssetKind::RADAR) {
+                const bool jpeg_asset = kind == dual_mcu::AssetKind::RADAR ||
+                  kind == dual_mcu::AssetKind::MEDIA_COVER || kind == dual_mcu::AssetKind::PHOTO;
+                // ESPHome's JPEG decoder uses throwing new in internal RAM.
+                // Check after allocating the worker stack and give other tasks headroom.
+                constexpr size_t jpeg_minimum_heap = sizeof(runtime_image::JpegDecoder) + 4096;
+                if (jpeg_asset && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) <
+                    jpeg_minimum_heap) {
+                  ESP_LOGW("asset_decode", "JPEG deferred: fragmented internal heap");
+                } else if (kind == dual_mcu::AssetKind::RADAR) {
                   if (dual_mcu::asset_decode_radar_target == 0) {
                     id(rain_radar_image).release();
                     if (!bytes.empty() &&

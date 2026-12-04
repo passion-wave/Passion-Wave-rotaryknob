@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "dual_mcu_link.h"
@@ -78,6 +79,54 @@ inline uint32_t library_read_u32(const uint8_t *data) {
          (static_cast<uint32_t>(data[2]) << 16) |
          (static_cast<uint32_t>(data[3]) << 24);
 }
+
+// Borrow validated UART bytes until the display has copied the catalog rows.
+// The decoder does not build a second heap-allocated copy of the page.
+class LibraryEntriesView {
+ public:
+  struct Entry {
+    std::string_view name;
+    std::string_view uri;
+    std::string_view item_id;
+    std::string_view media_type;
+  };
+
+  struct Iterator {
+    const uint8_t *next;
+
+    Entry operator*() const {
+      const uint8_t *field = this->next;
+      return {read_field_(field), read_field_(field), read_field_(field), read_field_(field)};
+    }
+    Iterator &operator++() {
+      for (int field = 0; field < 4; ++field) read_field_(this->next);
+      return *this;
+    }
+    bool operator!=(const Iterator &other) const { return this->next != other.next; }
+  };
+
+  LibraryEntriesView() = default;
+  LibraryEntriesView(const uint8_t *begin, const uint8_t *end, uint16_t count)
+    : begin_(begin), end_(end), count_(count) {}
+
+  Iterator begin() const { return {this->begin_}; }
+  Iterator end() const { return {this->end_}; }
+  size_t size() const { return this->count_; }
+  bool empty() const { return this->count_ == 0; }
+
+ private:
+  static std::string_view read_field_(const uint8_t *&next) {
+    const uint16_t length = library_read_u16(next);
+    next += 2;
+    std::string_view field(reinterpret_cast<const char *>(next), length);
+    next += length;
+    return field;
+  }
+
+  const uint8_t *begin_{nullptr};
+  const uint8_t *end_{nullptr};
+  uint16_t count_{0};
+};
 
 class LibraryProxyServer {
  public:
@@ -453,7 +502,7 @@ class LibraryProxyClient {
     if (this->active() && millis() - this->started_ms_ > 12000) this->fail_(7);
   }
 
-  bool take_completed(LibraryKind *kind, std::vector<LibraryEntry> *entries,
+  bool take_completed(LibraryKind *kind, LibraryEntriesView *entries,
                       LibraryPageInfo *page_info = nullptr) {
     if (!this->completed_ || kind == nullptr || entries == nullptr) return false;
     this->completed_ = false;
@@ -492,7 +541,7 @@ class LibraryProxyClient {
 
  private:
   static bool decode_(const std::vector<uint8_t> &blob, uint8_t expected_kind,
-                      std::vector<LibraryEntry> *entries,
+                      LibraryEntriesView *entries,
                       LibraryPageInfo *page_info) {
     if (blob.size() < 4 || (blob[0] != 1 && blob[0] != 2) ||
         blob[1] != expected_kind) return false;
@@ -515,22 +564,20 @@ class LibraryProxyClient {
       }
       offset = 9;
     }
-    entries->clear();
-    entries->reserve(count);
+    if (count > LIBRARY_MAX_ENTRIES || count > (blob.size() - offset) / 8) return false;
+    const size_t first_entry = offset;
     for (uint16_t index = 0; index < count; index++) {
-      LibraryEntry entry;
-      std::string *fields[] = {&entry.name, &entry.uri, &entry.item_id, &entry.media_type};
-      for (std::string *field : fields) {
+      for (int field = 0; field < 4; ++field) {
         if (offset + 2 > blob.size()) return false;
         const uint16_t length = library_read_u16(&blob[offset]);
         offset += 2;
         if (offset + length > blob.size()) return false;
-        field->assign(reinterpret_cast<const char *>(&blob[offset]), length);
         offset += length;
       }
-      entries->push_back(std::move(entry));
     }
-    return offset == blob.size();
+    if (offset != blob.size()) return false;
+    *entries = LibraryEntriesView(blob.data() + first_entry, blob.data() + offset, count);
+    return true;
   }
 
   bool fail_(uint8_t error) {
