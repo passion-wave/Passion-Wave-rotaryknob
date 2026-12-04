@@ -89,7 +89,25 @@ im Webinterface. Skript: `tools/sonos_poc/sonos_radio_test.py <sonos-ip>`.
   ohne Schema-Präfix setzen, weil nur so der laufende Titel geliefert wird.
   Die direkte URL bleibt als Rückfall. Sendername immer als DIDL-Metadaten
   mitsenden.
-- **Hörbarkeit:** technisch belegt (Zustand `PLAYING`, fortlaufende Position),
-  vom Produkteigentümer noch nicht bestätigt.
+- **Hörbarkeit:** technisch belegt (Zustand `PLAYING`, fortlaufende Position)
+  und vom Produkteigentümer am 4.12.2026 hörbar bestätigt.
 - Noch offen: AAC- und HLS-Sender, Verhalten im Standby, Lautsprecher in einer
   Gruppe als Mitglied statt Koordinator.
+
+## 2026-12-04 · Schritt 6: A1 Teil 3 – Spotify-Konto angelernt
+
+Konto des Produkteigentümers (nicht des Kindes) für den Test. Skript
+`tools/sonos_poc/sonos_learn_account.py` beobachtet alle Sonos nur lesend,
+bis eine Wiedergabe aus der Sonos-App eine Kontokennung zeigt.
+
+| Beobachtung | Ergebnis |
+| --- | --- |
+| Start aus der Sonos-App | Quelle `x-rincon-queue:<Player>#0`, Titel-URI `x-sonos-spotify:spotify%3atrack%3a<id>?sid=9&flags=8232&sn=<n>`. Kennung nach wenigen Sekunden erkannt. |
+| Konto-Parameter | `sn` = laufende Kontonummer im Sonos-Haushalt (hier 5), `sid=9` = Spotify, `flags=8232` für Einzeltitel. |
+| Warteschlange | Sonos legt die gesamte Auswahl (hier 100 Titel) mit derselben `sid`/`sn` in die Warteschlange. |
+| Metadaten | `TrackMetaData` und Warteschlange enthalten **kein** `desc`-Token. Das Token für eigene Befehle muss der Knob selbst bilden (`SA_RINCON<Diensttyp>_X_#Svc<Diensttyp>-0-Token`, Diensttyp aus `ListAvailableServices`, hier 2311). |
+| Spotify-App parallel | Am zweiten Lautsprecher weiterhin `x-sonos-vli` erkannt und als „falsche App“ gemeldet. |
+
+Folgerung: Anlernen funktioniert wie im Brainstorming beschrieben, Voraussetzung
+ist die Sonos-App. Nächster Test: eigene Playlist per `AddURIToQueue` mit
+`x-rincon-cpcontainer:` und `sn` abspielen.
