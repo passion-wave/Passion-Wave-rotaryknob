@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Play radio variants on one Sonos player at a capped volume, then restore the exact prior state."""
+import contextlib
 import html
 import importlib.util
 import sys
@@ -89,10 +90,8 @@ try:
         print(f"   Position {rel[0]} -> {rel[1]}, Sendername laut Sonos: {shown}, Streamtitel: {stream}")
         print(f"   Lautstärke jetzt {p.tag(rc('GetVolume'), 'CurrentVolume')}")
 finally:
-    try:
+    with contextlib.suppress(Exception):  # an already stopped player rejects Stop
         avt("Stop")
-    except Exception:  # noqa: BLE001 - already stopped is fine
-        pass
     set_uri(base_uri, base_meta_escaped)
     rc("SetVolume", f"<DesiredVolume>{base_vol}</DesiredVolume>")
     rc("SetMute", f"<DesiredMute>{base_mute}</DesiredMute>")

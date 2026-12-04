@@ -4,7 +4,6 @@ import re
 import socket
 import sys
 import urllib.request
-from xml.sax.saxutils import escape
 
 MSEARCH = (
     "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
@@ -24,13 +23,13 @@ def discover(timeout=3.0):
             loc = re.search(r"(?im)^location:\s*(\S+)", data.decode(errors="replace"))
             if loc:
                 found[addr[0]] = loc.group(1)
-    except socket.timeout:
+    except TimeoutError:
         pass
     return found
 
 
 def tag(xml, name):
-    m = re.search(rf"<{name}>(.*?)</{name}>", xml, re.S)
+    m = re.search(rf"<{name}>(.*?)</{name}>", xml, re.DOTALL)
     return m.group(1) if m else ""
 
 
