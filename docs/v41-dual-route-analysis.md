@@ -97,29 +97,48 @@ Kind (Knopf/Touch) ──► S3: MediaRouter (Weg pro Ziel festgelegt)
 Die Kinder-UI und das Webinterface sprechen nur mit Katalog und MediaRouter.
 Welcher Weg dahinter liegt, sehen sie nicht.
 
-## Entscheidungen des Produkteigentümers
+## Entscheidungen des Produkteigentümers (4. Dezember 2026)
 
-Diese Punkte bestimmen die Umsetzung. Ohne sie beginnt keine Implementierung.
+| Nr. | Frage | Entscheidung | Folge für 4.1 |
+| --- | --- | --- | --- |
+| E1 | Laufen Webinterface und Sonos-Client auf dem S3 (hebt die V4-Netzwerkgrenze auf, D1/D2)? | **Ja** | S3 erhält eigene Anwendungs-Netzwerkdienste. Die Bridge bleibt für den HA-Weg zuständig. |
+| E2 | Wird der Knob die einzige Quelle für Freigaben, und HA nur noch Anzeige (D3)? | **Ja** | Katalog auf dem Knob. Die HA-Freigabeliste wird einmalig migriert und danach nur gespiegelt. |
+| E3 | Sollen Kunden ganz ohne HA Ziel der 4.1 sein (D17/D18)? | **Ja** | OTA und Ersteinrichtung ohne HA gehören zum Umfang der 4.1 (Schritte A7, A8). |
+| E4 | Spotify auf Sonos über UPnP mit `sn` verfolgen (D10)? | **Spotify muss über Music Assistant und über Sonos spielbar sein.** | Beide Wege sind Pflicht. Kein Rückfall auf „nur Radio“. Scheitert der `sn`-Weg im Proof of Concept, wird ein anderer Sonos-Weg für Spotify gesucht, statt den Umfang zu kürzen. |
+| E5 | Spotify-Zugang für die Suche (D9)? | **Ja, direkter Spotify-Zugang für die Suche.** | Der Knob sucht direkt über die Spotify Web API, auf beiden Wegen gleich. Damit gibt es eine Suche und eine Trefferliste für beide Wege, auch einzelne Titel. Offen bleibt die Tokenbeschaffung (siehe unten). |
+| E6 | Partitionstabelle für lokale Cover ändern (D14)? | **Nein.** Zuerst Cover im PSRAM zwischenspeichern. | Partitionstabelle bleibt, OTA-Kompatibilität bleibt erhalten. Cover werden nach Neustart neu geladen. |
 
-| Nr. | Frage | Empfehlung |
-| --- | --- | --- |
-| E1 | Laufen Webinterface und Sonos-Client auf dem S3 (hebt die V4-Netzwerkgrenze auf, D1/D2)? | Ja |
-| E2 | Wird der Knob die einzige Quelle für Freigaben, und HA nur noch Anzeige (D3)? | Ja, mit einmaliger Migration |
-| E3 | Sollen Kunden ganz ohne HA Ziel der 4.1 sein? Dann gehören OTA und Einrichtung ohne HA dazu (D17/D18). | Erst für 4.2. Die 4.1 setzt HA für OTA voraus. |
-| E4 | Spotify auf Sonos über UPnP mit `sn` trotz offizieller Nichtunterstützung verfolgen (D10)? | Ja, aber zuerst ein Proof of Concept. Bei Fehlschlag nur Radio im Sonos-Weg. |
-| E5 | Spotify-Zugang für die Suche im Sonos-Weg: eigene Spotify-App mit Token-Proxy wie im Brainstorming (D9)? | Ja für die Alpha, Produktfreigabe bei Spotify vor Verkauf klären. |
-| E6 | Partitionstabelle für lokale Cover ändern, mit USB-Neuflash (D14)? | Nein. Zuerst Cover im PSRAM zwischenspeichern. |
+### Folgefrage zu E5: Herkunft des Spotify-Tokens
+
+Für die Suche braucht der Knob ein Zugriffstoken. Der Client-Credentials-Weg
+braucht das Client-Secret der Spotify-App, das laut Brainstorming nicht im
+Klartext auf das Gerät gehört.
+
+- **Alpha:** Client-ID und Secret einer eigenen Entwickler-App werden im
+  Eltern-Webinterface eingetragen und nur im NVS des Geräts gespeichert. Das ist
+  ausdrücklich ein Laborweg.
+- **Produkt:** Ein kleiner Token-Proxy liefert kurzlebige Tokens. Er wird vor
+  dem Pilotbetrieb entschieden und gebaut.
+
+### Folge aus E4: Spotify im HA-Weg
+
+Für den Spotify-Treffer aus der direkten Suche muss MA dieselbe Spotify-ID
+abspielen. Zu prüfen: `music_assistant.play_media` mit der Spotify-URI gegen
+den MA-Spotify-Provider. Damit wird die neutrale Inhalts-ID aus D7 zur
+Spotify-URI selbst, die beide Wege direkt verstehen.
 
 ## Vorgeschlagene Schritte für 4.1-alpha
 
 | Schritt | Inhalt | Nachweis |
 | --- | --- | --- |
-| A1 | Proof of Concept vom Mac aus: Sonos finden, Radio-Stream und Spotify-Playlist mit `sn` auf einem Sonos im Heimnetz abspielen | Hörbar, Rücklesen per `GetPositionInfo` |
-| A2 | Sonos-Client als ESPHome-Komponente auf dem S3: Discovery, Radio, Lautstärke mit Limit | Radio vom Knob hörbar |
-| A3 | Katalogformat und neutrale Inhalts-ID, Migration aus der HA-Freigabeliste | Integrationstests |
+| A1 | Proof of Concept vom Mac aus: Sonos finden, Radio-Stream und Spotify-Playlist mit `sn` auf einem Sonos im Heimnetz abspielen. Zusätzlich dieselbe Spotify-URI über MA abspielen. | Hörbar, Rücklesen per `GetPositionInfo` bzw. MA-Playerstatus |
+| A2 | Sonos-Client als ESPHome-Komponente auf dem S3: Discovery, Radio, Spotify, Lautstärke mit Limit | Radio und Spotify vom Knob hörbar |
+| A3 | Katalogformat mit Spotify-URI bzw. Radio-ID als Inhalts-ID, Migration aus der HA-Freigabeliste | Integrationstests |
 | A4 | Webinterface auf dem S3: Lautsprecherwahl (Sonos und MA-Player zusammengeführt), Radio-Browser-Suche, Freigabe mit einem Klick | Browser-Abnahme |
-| A5 | Spotify-Suche: MA-Suche im HA-Weg, Web API im Sonos-Weg | Treffer mit einem Klick freigegeben und abgespielt |
+| A5 | Direkte Spotify-Suche über die Web API für beide Wege, Cover im PSRAM | Treffer mit einem Klick freigegeben und auf beiden Wegen abgespielt |
 | A6 | MediaRouter in der Kinder-UI, Weg pro Ziel festgelegt | Gleiche Bedienung auf beiden Wegen |
+| A7 | Ersteinrichtung ohne HA: WLAN über Captive Portal, danach Webinterface | Neues Gerät ohne HA in Betrieb genommen |
+| A8 | OTA ohne HA für beide Chips: Manifest-Abfrage, Pair-Update, Rollback | Update und Rollback ohne HA am Gerät |
 
 Fortschritt und Nachweise je Schritt stehen im
 [Fortschrittsprotokoll](v41-progress-log.md).

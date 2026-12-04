@@ -40,3 +40,16 @@ Tokenverbrauch der Sitzung: [v41-token-log.md](v41-token-log.md).
   Spotify-Quotenangaben, HTTPS-Onboarding, Code-Übernahme). Diese Punkte sind
   jetzt als „im V4-Projekt nicht nachgewiesen“ geführt und gehören in den
   Proof of Concept A1. Anzahl und Schwere der Diskrepanzen bleiben gleich.
+
+## 2026-12-04 · Schritt 3: Entscheidungen E1–E6
+
+- Basis bestätigt: `4.0.0-beta.5`. Nicht committete Änderungen in anderen
+  Worktrees bleiben unberücksichtigt.
+- E1, E2, E3: Ja. Damit gehören Ersteinrichtung und OTA ohne HA zur 4.1
+  (neue Schritte A7, A8).
+- E4: Spotify muss über MA **und** über Sonos spielbar sein. Kein Rückfall auf
+  „nur Radio“.
+- E5: Direkter Spotify-Zugang für die Suche, auf beiden Wegen gleich. Tokenweg:
+  Alpha mit eigener Entwickler-App im Geräte-NVS, Produkt mit Token-Proxy.
+- E6: Partitionstabelle bleibt, Cover im PSRAM.
+- Details: [Analyse, Abschnitt Entscheidungen](v41-dual-route-analysis.md#entscheidungen-des-produkteigentümers-4-dezember-2026).
