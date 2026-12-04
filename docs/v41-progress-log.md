@@ -220,3 +220,32 @@ Andere Räume bleiben unverändert. Eingetragen als E7 in der
 - Noch nicht gepusht. Im Haupt-Checkout liegen ältere, nicht versionierte
   3.0-Manifeste unter `release/public/`. Sie gehören nicht zu 4.1 und werden
   beim Push nicht mitgenommen.
+
+## 2026-12-04 · Schritt 12: A1 Teil 7 – derselbe Inhalt über Music Assistant
+
+Home-Assistant-MCP für Claude Code eingerichtet (Benutzerkonfiguration, nicht
+im Repository). Ziel: Move 2, also der Lautsprecher, der dem zweiten Knob in
+HA als MA-Player zugeordnet ist. Lautstärke vorher 23 %, für den Test 12 %.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| MA-Player und Sonos-Player zuordnen | `media_player.move_2` (MA) meldet `active_queue: RINCON_…` – identisch mit der Sonos-UUID aus SSDP. Daneben existiert `media_player.timo_sonos_move` aus der Sonos-Integration. |
+| Aufruf | `music_assistant.play_media`, `media_id: spotify:playlist:<id>` (reine Spotify-URI wie aus der Web-API-Suche), `media_type: playlist`, `enqueue: replace` |
+| Ergebnis | `playing`, „Die drei ??? Kids – 008 Nacht unter Wölfen – Teil 11“, Sonos selbst meldet `PLAYING`, Lautstärke 12 |
+| Startzeit | höchstens 23 s ab Befehl (obere Grenze, enthält die Bearbeitungszeit des Agenten; genaue Messung folgt am Knob) |
+| Audiopfad | Sonos spielt einen FLAC-Stream **vom MA-Server** (`http://<ma-host>:8097/single/…`), nicht über die Sonos-eigene Spotify-Anbindung. Konto ist das des MA-Spotify-Providers, nicht `sn`. |
+| Startposition | Teil 11 statt Teil 1: MA hat die Warteschlange vermutlich gemischt (Shuffle der MA-Queue). |
+
+Folgerungen:
+
+- **E4 erfüllt:** Dieselbe Spotify-URI spielt auf beiden Wegen. Die
+  Spotify-URI ist damit als gemeinsame Inhalts-ID bestätigt (D7).
+- **D5 gelöst:** Doppelte Lautsprecher werden über die `RINCON_…`-UUID
+  zusammengeführt. MA liefert sie als `active_queue`.
+- **D8 bestätigt:** Im HA-Weg spielt das MA-Konto. Ein Kinderkonto über `sn`
+  gibt es nur auf dem Sonos-Weg.
+- **Neu:** Der Knob muss beim Start Shuffle und Wiederholen explizit setzen
+  (`media_player.shuffle_set`), damit Hörspiele auf beiden Wegen bei Teil 1
+  beginnen.
+- **A1 abgeschlossen.** Radio und Spotify laufen direkt über Sonos (hörbar
+  bestätigt), Spotify zusätzlich über MA. Nächster Schritt A2.

@@ -52,7 +52,7 @@ nicht umsetzbar. **B** = muss im Entwurf gelöst werden. **C** = Detail.
 | D2 | Netzwerkoberfläche des S3 | S3 betreibt Webserver, Sonos-Client und Spotify-Suche. | S3-Netz ist bewusst auf Provisionierung, verschlüsselte Native API und OTA begrenzt (README „Current architecture“). | A | Die 4.1 muss diese Grenze ausdrücklich aufheben und neu absichern. Ohne diese Entscheidung ist das Webinterface auf dem Knob nicht möglich. |
 | D3 | Wo die Konfiguration lebt | Auf dem Puck (JSON mit Titel, URI und Cover). | Im HA Config Flow. Gespeichert werden nur MA-URIs als Sichtbarkeitsfilter. „PassionWave does not maintain a second media database“ (`docs/configuration.md`). | A | Das ist der Kernkonflikt aus dem Auftrag. Vorschlag: Der Knob wird die einzige Quelle für Freigaben, Lautsprecher und Profil. HA liest diese Daten und zeigt sie an, besitzt sie aber nicht mehr. Bestehende Freigaben in HA müssen einmalig migriert werden. |
 | D4 | Routenwahl | Gibt es nicht (nur Sonos). | Gibt es nicht (nur MA). MA ist die einzige Steuerinstanz. | B | „Für den Kunden unsichtbar“ verlangt eine feste Regel. Vorschlag: Der Weg wird **beim Konfigurieren** pro Ziel festgelegt, nicht pro Wiedergabe, und es gibt keinen stillen Wechsel mitten in der Wiedergabe. In der Kinder-UI ist er nie sichtbar, im Eltern-Webinterface nur als technische Info. |
-| D5 | Sonos doppelt sichtbar | Kein Thema. | MA hat einen eigenen Sonos-Provider. Derselbe Raum kann als MA-Player und als direkt gefundener Sonos-Player auftauchen. | B | Zusammenführen über die Sonos-UUID `RINCON_…` (ob sie in der MA-Player-ID steckt, ist zu prüfen). Pro Raum darf nur ein Weg aktiv steuern. |
+| D5 | Sonos doppelt sichtbar | Kein Thema. | MA hat einen eigenen Sonos-Provider. Derselbe Raum kann als MA-Player und als direkt gefundener Sonos-Player auftauchen. | B | Zusammenführen über die Sonos-UUID `RINCON_…`. Geprüft (Schritt 12): MA meldet sie als `active_queue`. Pro Raum darf nur ein Weg aktiv steuern. |
 
 ### Inhalte, Suche und Konten
 
@@ -124,8 +124,8 @@ Klartext auf das Gerät gehört.
 ### Folge aus E4: Spotify im HA-Weg
 
 Für den Spotify-Treffer aus der direkten Suche muss MA dieselbe Spotify-ID
-abspielen. Zu prüfen: `music_assistant.play_media` mit der Spotify-URI gegen
-den MA-Spotify-Provider. Damit wird die neutrale Inhalts-ID aus D7 zur
+abspielen. Geprüft in Schritt 12: `music_assistant.play_media` mit
+`spotify:playlist:<id>` spielt über den MA-Spotify-Provider. Damit wird die neutrale Inhalts-ID aus D7 zur
 Spotify-URI selbst, die beide Wege direkt verstehen.
 
 ## Vorgeschlagene Schritte für 4.1-alpha
