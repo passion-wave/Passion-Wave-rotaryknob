@@ -57,15 +57,24 @@ the screen distinct from the enclosure without the neon character of bright
 cyan. Panels use `#111519`, tracks `#292F33`, secondary text `#899297`, inactive
 navigation `#596268`, and the display base remains near-black `#07090B`.
 
-The media picker follows the same system as a compact floating sheet rather
-than a second full-screen design. Its `#111519` surface has a soft 38 px radius
-and a single subtle `#292F33` edge. Tabs and rows stay neutral until selected;
-selection uses `#68B8BA` with near-black text. Narrow 34 px tabs and unbordered
-40 px rows keep the picker quiet and preserve useful space on the round panel.
-Although its reusable widget definitions still originate in the 1.2.0 YAML,
-the popup is reparented to `lv_layer_top()` when first opened. The framework
-keeps the UI Next media view active underneath it; loading the old media page
-is neither required nor permitted by this action path.
+Orbit styles the media picker, media options, weather details and light
+details with the current profile's surface, text, controls and 10 px eased
+entry. The picker dims the active media view and keeps it visible underneath.
+It reuses 16 rows on `lv_layer_top()` and opens at the current playlist's tracks
+when available, or at Playlists. Each category is a direct touch target.
+Rows keep track and artist on separate lines. Scrolling moves the visible
+window in either direction and preserves its anchor when widgets are reused.
+Tapping a row starts playback through the existing Bridge path. Pending,
+empty and error states stay inside the picker, and the encoder cannot change
+the volume while the picker owns input.
+
+Buddy day and night share one persistent avatar. The weather page exposes
+that avatar as the entry to a four-tile picker. Choosing a tile returns to
+weather, and Back keeps the current figure. The same choice is available
+through the S3's `RotaryKnob Buddy Avatar` setting. The art ships in firmware
+as four RGBA PNGs compiled to ARGB8888 and composed to the RGB565 panel. See the [art sources
+and prompts](../assets/orbit/avatars/sources.json) and the [Buddy and media
+test catalog](orbit-buddy-media-test-catalog.md).
 
 The photographic weather screensaver applies the same palette adaptively.
 Because all 15 images are immutable firmware assets, each condition is
@@ -388,3 +397,43 @@ This makes UI Next testable without changing the online production device.
 - light toggle, timer, alarm, radar, photos, house and settings work;
 - screensaver, dimming, sleep and wake behavior remain intact;
 - EC1 read errors and both UART protocol-error counters remain zero.
+
+## Orbit presentation
+
+Orbit uses the existing UI Next routes and state callbacks on the display
+processor. The five 360 × 360 presentations share native LVGL controls and
+the slots, catalogs and media player resolved by the PassionWave integration.
+Each theme has a persistent day and night profile. The default is Precision
+Night. When Buddy is active, only the Home Assistant Options Flow can change
+the profile. Display settings retain a choice of Orbit standby or the existing
+photographic weather screen.
+
+The supplied simulator is stored in
+[assets/orbit/reference.html](../assets/orbit/reference.html). Run
+`node tools/render-orbit-reference.mjs` to capture its 80 RGB565 reference
+frames. The original palette and icon files are next to it. Run
+`python tools/generate-orbit-assets.py` with Pillow and CairoSVG to regenerate
+native palettes, icon masks and Glass backgrounds. The fonts directory carries
+the corresponding SIL Open Font Licenses. Orbit Precision Sans is the
+firmware subset of IBM Plex Sans.
+
+The Orbit renderer measures text against the 172 px safe radius and truncates
+on UTF-8 character boundaries. Weather metrics, light controls, media controls,
+timer, utility shortcuts, and profile choices keep their visual and touch
+positions in sync. A non-navigable backing screen replaces the previous
+utility screen when Orbit resumes so LVGL can skip repainting the old scene. Page transitions retain the outgoing value and initialize
+the incoming ring from its own domain. Precision still sweeps in.
+
+Radar, photos, house, system, timer editor, and alarm use the current Orbit
+palette. The shared clock and charge display sit above the page title.
+Full-screen cover and photographic standby retain their artwork treatment.
+Weather, light and media overlays are centered on the round canvas. The
+media picker and stateful controls use the active profile's contrast colors.
+The legacy light, media and weather roots are not reachable while Orbit is
+active. The YAML definitions remain available to the UI-Next-disabled path.
+
+The EC1 dispatcher submits only the latest continuous value after a 250 ms
+quiet interval. Optimistic state is held for up to 1.5 seconds after the final
+detent. The HA integration advertises target availability and Kelvin bounds
+only to Bridges exposing the Orbit action. The existing V3 runtime envelope
+and UART frame layouts are shared with V4 and retain their original format.

@@ -1,0 +1,27 @@
+{
+  "project": "Passion Wave V4",
+  "usb": {
+    "vid": "303a",
+    "pid": "1001",
+    "serial": "FILL_LOCALLY",
+    "rom_mac": "FILL_LOCALLY"
+  },
+  "limits": {
+    "infrastructure_tokens": 300000,
+    "goal_tokens": 150000,
+    "seconds": 14400,
+    "iterations": 15,
+    "without_improvement": 3
+  },
+  "monitor": {
+    "webhook": "",
+    "status_every_seconds": 1800
+  },
+  "camera": {
+    "device": null,
+    "video_size": "640x480",
+    "crop": null,
+    "rotate_180": false,
+    "warmup_frames": 30
+  }
+}

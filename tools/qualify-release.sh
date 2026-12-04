@@ -154,9 +154,8 @@ for image in "${ha_images[@]}"; do
   tag="${image%%@*}"
   label="${tag##*:}"
   test_labels+=("${label}")
-  docker run --rm -e PYTHONPATH=/work -v "${repo_dir}":/work -w /work "${image}" \
-    pytest -q tests >"${log_dir}/ha-${label}.log" 2>&1 &
-  test_pids+=("$!")
+  "${repo_dir}/tools/test-ha-integration.sh" "${image}" \
+    >"${log_dir}/ha-${label}.log" 2>&1 &
 done
 test_failed=0
 for index in "${!test_pids[@]}"; do
@@ -199,7 +198,7 @@ if [[ "${channel}" != "alpha" ]]; then
   run_managed_group second-managed "${second_managed_group[@]}" || exit 5
 fi
 
-PW_PARALLEL_FACTORY_BUILDS=1 ESPHOME_IMAGE="${esphome_image}" \
+ESPHOME_IMAGE="${esphome_image}" \
   run_logged public-artifacts "${log_dir}/public-artifacts.log" \
   "${repo_dir}/tools/build-public-release.sh" "${output_dir}"
 

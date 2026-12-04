@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 from pathlib import Path
 import sys
@@ -108,23 +109,44 @@ class MediaContractTests(unittest.TestCase):
                 for index in range(8)
             ]
         }
-        result = MEDIA.filter_library_page(
-            response,
-            "playlist",
-            1,
-            2,
-            (
+        async def fetch(offset, limit):
+            self.assertEqual((0, 500), (offset, limit))
+            return response
+
+        result = asyncio.run(MEDIA.filtered_library_page(
+            fetch,
+            MEDIA.MediaApproval(False, frozenset((
                 "library://playlist/1",
                 "library://playlist/4",
                 "library://playlist/7",
-            ),
-        )
+            ))),
+            "playlist", 1, 2, 500,
+        ))
         self.assertEqual(3, result["total"])
         self.assertEqual(
             ["library://playlist/4", "library://playlist/7"],
             [item["uri"] for item in result["items"]],
         )
         self.assertFalse(result["has_more"])
+
+    def test_exclusions_preserve_visible_offsets_across_source_pages(self) -> None:
+        stations = [
+            {"uri": f"library://radio/{index}", "name": f"Station {index}"}
+            for index in range(7)
+        ]
+
+        async def fetch(offset, limit):
+            return {"items": stations[offset : offset + limit], "total": len(stations)}
+
+        approval = MEDIA.MediaApproval(True, frozenset({"library://radio/0", "library://radio/2"}))
+        page = asyncio.run(MEDIA.filtered_library_page(fetch, approval, "radio", 2, 2, 2))
+        self.assertEqual(["library://radio/4", "library://radio/5"], [item["uri"] for item in page["items"]])
+        self.assertTrue(page["has_more"])
+
+        last = asyncio.run(MEDIA.filtered_library_page(fetch, approval, "radio", 4, 2, 2))
+        self.assertEqual(["library://radio/6"], [item["uri"] for item in last["items"]])
+        self.assertEqual(5, last["total"])
+        self.assertFalse(last["has_more"])
 
     def test_missing_total_keeps_full_page_open_ended(self) -> None:
         result = MEDIA.normalize_library_page(

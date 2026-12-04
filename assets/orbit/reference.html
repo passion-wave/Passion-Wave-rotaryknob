@@ -1,0 +1,3200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit Rotary HMI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono&family=Inter:wght@300;400;500;600&family=Barlow+Semi+Condensed:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering spec an embedded team builds from
+   IDEA a precision-instrument datasheet with the device itself as the live specimen
+   PICTURE the round knob display, running, inside its knurled encoder ring
+   COLOUR aluminium ground, black ink, orange pointer; night graphite #141517
+   TYPE Geist 600 titles + Geist text, Geist Mono only for code and logs
+   LAYOUT device left, controls and log right; phone: device, then controls */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#0b0b0c,#ececee);--mute:light-dark(#55585e,#a0a3a9);--line:light-dark(#c6c8cc,#2f3135);--panel:light-dark(#f6f6f7,#1c1d20);--acc:#ff4f00;--acc-ink:light-dark(#b83800,#ff7a3d);--ok:light-dark(#1b7f49,#5cc98c);--bad:light-dark(#c3301e,#ff6b5a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header.band{padding-top:clamp(20px,3vw,40px);padding-bottom:18px}
+h1{font:600 clamp(32px,4.4vw,48px)/1.05 Geist,system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font:600 clamp(24px,3vw,32px)/1.1 Geist,system-ui,sans-serif;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:15px;font-weight:600;margin:0 0 10px}
+p{margin:0 0 12px}
+.lede{max-width:72ch;color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:flex-end;margin-top:18px}
+.grp{display:flex;flex-direction:column;gap:6px}
+.lab{font-size:13px;color:var(--mute)}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--panel)}
+.seg button{all:unset;cursor:pointer;padding:0 12px;min-height:38px;display:grid;place-items:center;border-radius:7px;font-size:15px;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+select,input[type=number]{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.opts{flex-basis:100%}.opts summary{cursor:pointer;color:var(--mute);font-size:14px;min-height:32px;display:flex;align-items:center}.ctl.in{margin-top:4px}
+.tg{flex-direction:row;flex-wrap:wrap;gap:0 16px}
+.tg label,.row label{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-size:15px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+.tabs{position:sticky;top:0;z-index:5;display:flex;gap:4px;background:var(--bg);border-bottom:1px solid var(--line);padding-block:6px;overflow-x:auto}
+.tabs a{flex:none;color:var(--mute);text-decoration:none;padding:10px 14px;border-radius:8px;font-weight:500}
+.tabs a[aria-current=page]{color:var(--ink);background:var(--panel);box-shadow:inset 0 -2px 0 var(--acc)}
+.view{display:none;padding-top:24px;padding-bottom:64px}
+.view.on{display:block}
+.sim{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:start}
+.stage{display:flex;flex-direction:column;align-items:center;gap:14px;overflow-x:auto;padding:6px 0;position:sticky;top:64px}
+.device{--dw:calc(var(--dd) * 1.34);position:relative;width:var(--dw);height:var(--dw);flex:none;border-radius:50%;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.knurl{position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(#45474c 0 2.5deg,#17181a 2.5deg 5deg);box-shadow:0 18px 40px -18px #000c,inset 0 0 0 1px #0008}
+.knurl::before{content:"";position:absolute;top:2.4%;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--acc);z-index:1}
+.knurl::after{content:"";position:absolute;inset:6%;border-radius:50%;background:linear-gradient(165deg,#56585e,#1b1c1f 55%,#2a2b2f)}
+.bezel{position:absolute;inset:calc((var(--dw) - var(--dd)) / 2 - 7px);border-radius:50%;background:#000;padding:7px;box-shadow:inset 0 2px 6px #000}
+#cv{display:block;width:var(--dd);height:var(--dd);border-radius:50%;cursor:pointer;touch-action:none}
+.pix{image-rendering:pixelated}
+.hint{font-size:14px;color:var(--mute);text-align:center;max-width:46ch;margin:0}
+.calib{width:100%;max-width:520px;font-size:14px;color:var(--mute)}
+.calib input{width:100%}
+.cardbar{height:10px;background:var(--acc);border-radius:2px;margin-top:6px}
+.panel{display:grid;gap:14px}
+.blk{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.btn{font:inherit;font-weight:500;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.btn:active,.btn.down{background:var(--ink);color:var(--bg)}
+.btn[aria-current=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.enc{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px}
+.enc .btn{min-height:56px;font-size:16px}
+.row{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;margin-top:6px}
+.meter{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14px;margin:4px 0}
+.meter i{display:block;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.meter i b{display:block;height:100%;background:var(--acc);width:0}
+.meter span:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.log{list-style:none;margin:0;padding:0;font:13px/1.45 "Geist Mono",ui-monospace,monospace;max-height:280px;overflow:auto}
+.log li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.log li em{font-style:normal;color:var(--mute)}
+.log li.ha b{color:var(--acc-ink);font-weight:500}
+.sample{font-size:13px;color:var(--mute);margin-top:10px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+figure canvas{width:100%;aspect-ratio:1;border-radius:50%;display:block;background:#000}
+figcaption{font-size:14px;margin-top:10px;line-height:1.35}
+figcaption span{display:block;color:var(--mute);font-size:13px;margin-top:3px}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;margin-top:10px}
+.icons div{text-align:center;font-size:13px;color:var(--mute)}
+.icons canvas{width:64px;height:64px;border-radius:50%;display:block;margin:0 auto 4px}
+.cmp{display:grid;grid-template-columns:6.5em repeat(5,minmax(0,1fr));gap:12px 14px;align-items:center}
+.cmp canvas{width:100%;aspect-ratio:1;border-radius:50%;display:block;background:#000}
+.cmp .h{font-weight:600}
+.cmp .h span{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.cmp .r{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;font-weight:500;color:var(--mute)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw{display:inline-block;width:18px;height:18px;border-radius:5px;vertical-align:-4px;margin-right:6px;border:1px solid #8884}
+.v{font:13px "Geist Mono",ui-monospace,monospace;white-space:nowrap}
+.pass{color:var(--ok);font-weight:500}
+.fail{color:var(--bad);font-weight:500}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px;margin-top:26px}
+.sec{margin-top:34px}
+.crit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;margin-top:18px}
+.crit article{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.crit h3{font-size:18px;margin-bottom:4px}
+.crit .verdict{font-weight:500}
+.crit ul{margin:6px 0 0;padding-left:18px}
+.crit li{margin:4px 0;font-size:15px}
+.crit h4{font-size:13px;color:var(--mute);font-weight:500;margin:12px 0 0}
+.bar{display:grid;grid-template-columns:7em minmax(0,1fr) 3.5em;gap:10px;align-items:center;margin:8px 0}
+.bar i{display:block;height:22px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar i b{display:block;height:100%;background:var(--ink)}
+.bar.best i b{background:var(--acc)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.rec{background:var(--ink);color:var(--bg);border-radius:16px;padding:clamp(18px,3vw,30px);margin-top:26px}
+.rec h2{color:var(--bg)}
+.rec ol{margin:0;padding-left:20px}
+.rec li{margin:6px 0}
+.dotsc{white-space:nowrap;letter-spacing:2px}
+pre{background:#0d0e10;color:#e6e6e6;padding:14px 16px;border-radius:12px;font:13px/1.5 "Geist Mono",ui-monospace,monospace;overflow:auto;max-height:560px;margin:0}
+.copyrow{display:flex;gap:10px;align-items:center;margin:10px 0}
+.copyrow .btn{flex:none;white-space:nowrap}
+.copyrow small{color:var(--mute)}
+ul.rules{padding-left:20px;margin:0}
+ul.rules li{margin:6px 0}
+code{font:14px "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+@media(max-width:860px){.sim{grid-template-columns:minmax(0,1fr)}.stage{position:static}}
+@media(max-width:600px){h1{font-size:30px}.lede{font-size:15px}.ctl{margin-top:12px;gap:10px 14px}.ctl>.grp>.lab{display:none}.cmp{grid-template-columns:3.4em repeat(5,minmax(0,1fr));gap:8px 4px}.cmp .h{font-size:13px}.cmp .h span{display:none}.cmp .r{font-size:12px}table{font-size:13px}th,td{padding:6px 5px}.meter{grid-template-columns:7.5em minmax(0,1fr) 4em}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Orbit rotary HMI</h1>
+  <p class="lede">A design system for a 1.8″ round ESP32-S3 knob that runs ESPHome and LVGL. Four visual directions and a kids' variant share one interaction model and one set of components. Precision is the recommended direction; Buddy is the profile for a children's room.</p>
+  <div class="ctl">
+    <div class="grp"><span class="lab">Direction</span><div class="seg" id="c-theme"><button data-v="glass">Glass</button><button data-v="drive">Drive</button><button data-v="precision">Precision</button><button data-v="hearth">Hearth</button><button data-v="kids">Buddy · kids</button></div></div>
+    <div class="grp"><span class="lab">Theme</span><div class="seg" id="c-mode"><button data-v="day">Day</button><button data-v="night">Night</button></div></div>
+    <details class="opts" id="opts"><summary>Display options</summary><div class="ctl in">
+    <div class="grp"><label class="lab" for="c-res">Resolution</label><div style="display:flex;gap:6px"><select id="c-res"><option value="240">240 × 240</option><option value="320">320 × 320</option><option value="360">360 × 360 (knob boards)</option><option value="412">412 × 412</option><option value="466">466 × 466</option><option value="480">480 × 480</option><option value="custom">Custom</option></select><input id="c-resc" type="number" min="120" max="800" step="2" style="width:6em" hidden aria-label="Custom resolution"></div></div>
+    <div class="grp"><span class="lab">Display size</span><div class="seg" id="c-size"><button data-v="fit">Fit</button><button data-v="phys">Physical</button><button data-v="1x">1 px</button><button data-v="2x">2 px</button></div></div>
+    <div class="grp tg"><label><input type="checkbox" id="c-q565"> RGB565</label><label><input type="checkbox" id="c-bl"> Backlight</label><label><input type="checkbox" id="c-safe"> Safe area</label><label><input type="checkbox" id="c-touch"> Touch targets</label><label><input type="checkbox" id="c-grid"> Radial grid</label></div>
+    </div></details>
+  </div>
+</header>
+<nav class="tabs band" id="tabs"><a href="#simulator">Simulator</a><a href="#components">Components</a><a href="#compare">Compare</a><a href="#tokens">Tokens</a><a href="#evaluation">Evaluation</a><a href="#handoff">Handoff</a></nav>
+<main>
+<section class="view band" id="v-simulator">
+  <div class="sim">
+    <div class="stage" id="stage">
+      <div class="device" id="dev"><div class="knurl" id="knurl"></div><div class="bezel"><canvas id="cv" width="360" height="360" aria-label="Simulated round display"></canvas></div></div>
+      <div class="calib" id="calib" hidden><label for="c-pxmm">Hold a bank card to the screen and drag until the orange bar matches its long edge (85.6 mm).</label><input type="range" id="c-pxmm" min="2" max="9" step="0.01"><div class="cardbar" id="cardbar"></div></div>
+      <p class="hint">Turn: drag the knurled ring, scroll over it, or ← →. Press: Enter or the button, hold 600 ms to go back. Touch: tap, swipe, long-touch.</p>
+    </div>
+    <div class="panel">
+      <div class="blk"><h3>Screens</h3><div class="chips" id="jump"></div></div>
+      <div class="blk"><h3>Encoder</h3>
+        <div class="enc"><button class="btn" id="b-ccw" aria-label="Turn one detent left">⟲ −1</button><button class="btn" id="b-press">Press · hold</button><button class="btn" id="b-cw" aria-label="Turn one detent right">+1 ⟳</button></div>
+        <div class="row"><label><input type="checkbox" id="c-push"> Encoder has a push switch</label><label><input type="checkbox" id="c-na"> Entity unavailable</label></div>
+        <div class="row"><label for="c-idle">Standby after</label><select id="c-idle"><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="0">never</option></select></div>
+      </div>
+      <div class="blk"><h3>Render cost, measured live</h3><div id="meters"></div><p class="note">Share of the screen in 8 px tiles whose pixels changed in a frame, close to the union of areas LVGL would invalidate. Flush time assumes 20 MB/s QSPI at 16-bit colour; render time on the ESP32-S3 comes on top.</p></div>
+      <div class="blk"><h3>Events sent to Home Assistant</h3><ol class="log" id="log"></ol><p class="sample">Entities and values are sample data.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="view band" id="v-components">
+  <h2>Components and states</h2>
+  <p class="lede">Every component in the selected direction and theme, drawn by the same renderer as the simulator, with the LVGL widget it maps to.</p>
+  <div class="gal" id="gal"></div>
+  <div class="sec"><h3>Icon set</h3><p class="lede">24-unit grid, stroke weight and caps set per direction. One source for Figma and for the icon font that ESPHome renders.</p><div class="icons" id="icons"></div></div>
+</section>
+
+<section class="view band" id="v-compare">
+  <h2>Eight screens, five directions</h2>
+  <p class="lede">Same data, same layout grid, same interaction model. Switch Day and Night above to compare both themes.</p>
+  <div class="cmp" id="cmp"></div>
+</section>
+
+<section class="view band" id="v-tokens">
+  <h2 id="tok-title">Tokens</h2>
+  <p class="lede">Semantic tokens for the selected direction. Contrast is measured against the background; text needs 4.5:1, indicators and icons 3:1.</p>
+  <div class="scroll"><table class="stack" id="t-col"></table></div>
+  <div class="two">
+    <div><h3>Type scale and legibility</h3><div class="row" style="margin:0 0 6px"><label for="c-dist">Viewing distance</label><select id="c-dist"><option value="30">30 cm, hand on knob</option><option value="35">35 cm</option><option value="50">50 cm</option><option value="100">1 m, wall</option></select></div><div class="scroll"><table id="t-type"></table></div><p class="note">Angle is the cap height seen at that distance. 16 arcminutes is the usual minimum for reading, 20 or more is comfortable. Physical size does not depend on resolution; pixels per glyph do.</p></div>
+    <div><h3>Geometry, touch and motion</h3><div class="scroll"><table id="t-geo"></table></div></div>
+  </div>
+  <div class="sec"><h3>Export</h3><div class="copyrow"><button class="btn" id="copy-tok">Copy tokens JSON</button><small id="copy-tok-s">All four directions, Day and Night, in W3C design-token format for Tokens Studio or a Figma variables import.</small></div><details><summary>Show JSON</summary><pre id="tok-pre"></pre></details></div>
+</section>
+
+<section class="view band" id="v-evaluation">
+  <h2>Precision wins on what the hardware can show; Hearth on how it feels</h2>
+  <p class="lede">Weighted against the brief: legibility at 45 mm, rotary-first use, ESP32-S3 render cost, day and night, and whether it belongs in a living room. Scores are design judgements; repaint areas were measured in the simulator below.</p>
+  <div class="two" style="margin-top:14px">
+    <div class="scroll"><table id="t-score"></table></div>
+    <div><h3>Weighted total</h3><div id="bars"></div><p class="note" id="measured"></p></div>
+  </div>
+  <div class="crit">
+    <article><h3>Glass</h3><p class="verdict">The most desirable render and the least honest on this hardware.</p>
+      <h4>Strengths</h4><ul><li>Reads as one premium object: a lit puck over a soft wallpaper.</li><li>Soft forms suit living rooms; depth gives a clear hierarchy.</li></ul>
+      <h4>Risks</h4><ul><li>Liquid Glass depends on live blur and refraction. Without them the puck is a translucent grey disc that looks cheaper than a flat one.</li><li>Every redraw over the puck blends alpha layers, and the wallpaper gradient bands at RGB565 (switch it on above).</li><li>Light 300-weight numerals wash out at 15 to 30 % backlight; day-mode grey on pale blue is the weakest contrast in the set.</li><li>The scale-in transition repaints the full screen for 220 ms, and the look will date with Apple's next redesign.</li></ul></article>
+    <article><h3>Drive</h3><p class="verdict">The best pure rotary ergonomics; the cockpit mood is too loud for a home.</p>
+      <h4>Strengths</h4><ul><li>A segmented scale makes detents countable, and the drum-list menu scales to any number of entities.</li><li>The smallest repaint per detent of the four, because only the head segment and the number change.</li><li>Dark in both themes, so day and night behave the same; only the backlight changes.</li></ul>
+      <h4>Risks</h4><ul><li>Uppercase condensed labels at 22 px are the weakest text here.</li><li>LVGL has no segmented arc: 40 objects or an image strip, and the slide transition repaints the whole screen.</li><li>An always-black car interface feels out of place on a living-room wall in daylight.</li></ul></article>
+    <article><h3>Precision</h3><p class="verdict">The most legible and cheapest to render; it needs warmth so it doesn't feel like lab equipment.</p>
+      <h4>Strengths</h4><ul><li>Solid fills only. A detent repaints a thin arc, a pointer dot and one label.</li><li>IBM Plex Sans numerals are equal-width, so values don't jitter as they change.</li><li>Highest contrast in both themes; one accent means orange always marks the pointer or the focus.</li><li>Maps one-to-one onto LVGL's arc, knob part and label.</li></ul>
+      <h4>Risks</h4><ul><li>Can read sterile. Mitigated with state-tinted indicators and warm-white night text.</li><li>Hairline ticks alias at 240 px; use 2 px majors there.</li><li>The radial menu holds 6 to 8 items at most.</li></ul></article>
+    <article><h3>Hearth</h3><p class="verdict">The best emotional fit; its full-screen fill is the most expensive element in the set.</p>
+      <h4>Strengths</h4><ul><li>State is readable from across the room: the screen is as warm and as full as the light.</li><li>The fill metaphor works for light, shutters (filling from the top) and temperature.</li></ul>
+      <h4>Risks</h4><ul><li>Each detent moves a full-width colour edge, and every menu step repaints almost the whole screen.</li><li>Text sits on changing colour, so contrast varies with the value; colour alone fails colour-blind users without numbers.</li><li>The one-at-a-time pager hides menu items, and colour cross-fades repaint everything.</li></ul></article>
+    <article><h3>Buddy · kids</h3><p class="verdict">Not a rival to Precision: a profile for a second knob in a children's room, built from the same components.</p>
+      <h4>Strengths</h4><ul><li>Icons first and numbers at 104 px, so it works for children who read slowly; one job per screen.</li><li>The knob has a face that sleeps, smiles and grins with the value: feedback without words.</li><li>Parent limits live in the tokens: brightness 10–100 % (30 % after bedtime), setpoint locked to 18–23 °C, volume up to 50 % (30 % at night), no acceleration, temperature and energy left out of the menu.</li><li>Energy becomes “Sun power”, how much of the house runs on the sun right now. Weather leads the standby screen: jacket or not.</li></ul>
+      <h4>Risks</h4><ul><li>A playful look ages quickly; a nine-year-old may find it babyish within two years, so keep the face switchable.</li><li>The 26 px rounded arc and three face images cost more than Precision's thin arc, still far less than Glass.</li><li>Saturated colours on cream are hard to keep above 3:1; the token table checks each one.</li></ul></article>
+  </div>
+  <div class="rec">
+    <h2>Recommendation: ship Precision, with three borrowings</h2>
+    <ol>
+      <li><b>From Hearth, warmth without the fill.</b> The indicator takes the domain's colour (amber light, orange heat) and night text is warm white. The full-screen fill is dropped.</li>
+      <li><b>From Drive, the drum list as the overflow pattern.</b> Rooms with more than six entities switch from the radial menu to a vertical drum. Drive's dark day mode is rejected: wall devices live in bright rooms.</li>
+      <li><b>From Glass, depth as two surface levels only.</b> Raised and pressed surfaces, no translucency, no blur, no sheen.</li>
+    </ol>
+    <p style="margin:14px 0 0">Drive is the runner-up, but its segmented arc is the hardest part to build in LVGL and its condensed capitals fail legibility. For a children's room, use Buddy on the same system: only tokens, limits and three knob images differ. Next: confirm the panel, touch controller and whether the encoder has a push switch, then measure arc redraw time and font flash use on the device.</p>
+  </div>
+</section>
+
+<section class="view band" id="v-handoff">
+  <h2>Handoff: Figma components and ESPHome LVGL</h2>
+  <p class="lede">Names stay identical across tokens, Figma and firmware: <code>color/state/light</code> in Figma becomes <code>col_state_light</code> in YAML.</p>
+  <div class="two" style="margin-top:14px">
+    <div>
+      <h3>Figma file setup</h3>
+      <ul class="rules">
+        <li><b>Variables, collection “primitives”</b>, no modes: raw colour ramps such as <code>neutral/950</code> and <code>orange/500</code>.</li>
+        <li><b>Collection “orbit”</b>, modes Day and Night: semantic colours aliasing the primitives, plus number variables for spacing, type sizes, radii, arc radius, touch minimum and backlight. Import the copied JSON with Tokens Studio or a variables-import plugin.</li>
+        <li>Keep the other three directions as extra modes only if your plan's mode limit allows eight; otherwise archive them in a separate file.</li>
+        <li><b>Text styles</b> hero, unit, title, label, caption, with font size bound to number variables.</li>
+        <li><b>Base frame</b> “Display/360”: 360 × 360 with an ellipse mask and a hidden “Guides/Radial” component (safe 172, arc 146, title 92, hero 186, readout 246, controls 296).</li>
+        <li><b>Arc sweep can't be bound to a variable</b> as far as I know, so ValueArc ships value variants from 0 to 100 in steps of 10.</li>
+        <li><b>Icons</b> stay as live strokes in Figma; outline them only when exporting to the icon font.</li>
+      </ul>
+    </div>
+    <div class="scroll"><table id="t-fig"></table></div>
+  </div>
+  <div class="sec"><h3>Component → LVGL mapping</h3><div class="scroll"><table id="t-lv"></table></div></div>
+  <div class="two">
+    <div><h3>Implementation rules</h3>
+      <ul class="rules">
+        <li>On control screens, turning adjusts the value; it never moves focus. Don't attach the knob to LVGL's encoder group; drive values from ESPHome's <code>rotary_encoder</code>.</li>
+        <li>Optimistic UI: redraw on the detent, send to Home Assistant after 250 ms without a detent, ignore Home Assistant echoes for 1.5 s.</li>
+        <li>The first detent after standby only wakes the screen.</li>
+        <li>No double press, because it delays every single press by 300 ms. Hold 600 ms to go back. Every press has a touch twin: tap the centre, or long-touch.</li>
+        <li>No real-time blur, shadows or opacity on parent objects; gradients only as pre-baked, dithered images.</li>
+        <li>One animated object at a time: value tween 140 ms, page changes without animation.</li>
+        <li>Partial refresh with a 25 % draw buffer in PSRAM; standby clock updates once a minute.</li>
+        <li>Weather: ESPHome reads the state and temperature of <code>weather.home</code>. Forecasts are only available through the <code>weather.get_forecasts</code> action, so create template sensors in Home Assistant for tomorrow's high, low and rain.</li>
+        <li>Five font sizes per direction; limit the hero font to the glyphs it shows; freeze tabular figures before converting fonts.</li>
+      </ul>
+    </div>
+    <div><h3>ESPHome starter, light page</h3><div class="copyrow"><button class="btn" id="copy-yaml">Copy YAML</button><small id="copy-yaml-s">Untested on hardware: display, touch and encoder pins are placeholders.</small></div><pre id="yaml"></pre></div>
+  </div>
+</section>
+</main>
+
+<script>const DS = {
+  meta: {
+    name: 'Orbit', version: '0.9.0', baseRes: 360, diameterMM: 45.72,
+    hardware: 'Assumed 360×360 round IPS (Waveshare ESP32-S3-Knob-Touch-LCD-1.8 / Guition JC3636 class, ST77916 QSPI). Unconfirmed: keep resolution configurable.'
+  },
+  core: {
+    space: { '2xs': 4, xs: 8, s: 12, m: 16, l: 24, xl: 32, '2xl': 48 },
+    radial: { edge: 180, safe: 172, titleY: 92, heroY: 186, subY: 246, chipY: 296, dotsR: 170 },
+    touch: { min: 64, chipH: 46 },
+    motion: { tick: 80, fast: 140, base: 200, slow: 320, standby: 600 },
+    rotary: { detentsPerRev: 24, accelMs: 60, accelFastMs: 30, accelMult: [1, 2, 5], wakeSwallow: 1, debounceMs: 250, echoLockMs: 1500 },
+    press: { longMs: 600, doublePress: 'not used' },
+    idle: { standbyS: 30 },
+    steps: { light: 2, kelvin: 100, climate: 0.5, volume: 2, shutter: 5 }
+  },
+  themes: {
+    glass: {
+      id: 'glass', name: 'Glass', label: 'Liquid Glass-inspired',
+      blurb: 'A lit glass puck floating over a soft wallpaper. Depth from pre-baked sheen, never live blur.',
+      font: { family: 'Inter', fallback: 'system-ui, sans-serif', g: 'Inter:wght@300;400;500;600', esphome: 'gfonts://Inter' },
+      capH: 0.727, caps: false,
+      type: { hero: [88, 300], unit: [30, 400], title: [28, 500], label: [22, 500], caption: [20, 400] },
+      geom: { a0: 135, a1: 405, r: 156, w: 16 },
+      shape: 'glass', segActive: 'lift',
+      icon: { w: 1.75, cap: 'round', join: 'round' },
+      motion: { screen: 'scale', screenMs: 220, value: 180 },
+      modes: {
+        night: { bg: '#070A12', bg2: '#1B2540', surface: 'rgba(255,255,255,0.09)', surfaceHi: 'rgba(255,255,255,0.18)', track: 'rgba(255,255,255,0.12)', line: 'rgba(255,255,255,0.22)', sheen: 'rgba(255,255,255,0.20)', fg1: '#F4F6FA', fg2: '#9DA6B8', fg3: '#5A6275', accent: '#7CC0FF', onAccent: '#07101F', light: '#FFC46B', heat: '#FF8A5B', cool: '#7FD0FF', media: '#C9A2FF', shutter: '#8FE3CF', solar: '#FFD45C', grid: '#A3B4CF', battery: '#7BE495', ok: '#7BE495', warn: '#FFC94D', crit: '#FF6B6B', backlight: 0.3 },
+        day: { bg: '#C9D3E3', bg2: '#F3F6FB', surface: 'rgba(255,255,255,0.50)', surfaceHi: 'rgba(255,255,255,0.85)', track: 'rgba(16,24,40,0.12)', line: 'rgba(255,255,255,0.95)', sheen: 'rgba(255,255,255,0.65)', fg1: '#0D1321', fg2: '#4A5468', fg3: '#8C95A6', accent: '#0A66F0', onAccent: '#FFFFFF', light: '#D98200', heat: '#DB4F22', cool: '#1883D6', media: '#7B3FF2', shutter: '#0E8F73', solar: '#B98300', grid: '#53627C', battery: '#16904E', ok: '#16904E', warn: '#B98300', crit: '#D33A3A', backlight: 0.85 }
+      }
+    },
+    drive: {
+      id: 'drive', name: 'Drive', label: 'Premium automotive HMI',
+      blurb: 'A segmented instrument cluster with a drum-list menu, dark in day and night like a cockpit.',
+      font: { family: 'Barlow Semi Condensed', fallback: 'Arial Narrow, sans-serif', g: 'Barlow+Semi+Condensed:wght@400;500;600', esphome: 'gfonts://Barlow Semi Condensed' },
+      capH: 0.70, caps: true, track: { label: 1.5, caption: 1.2, title: 1 },
+      type: { hero: [104, 600], unit: [30, 500], title: [30, 600], label: [22, 600], caption: [20, 500] },
+      geom: { a0: 150, a1: 390, r: 158, w: 14, seg: 40 },
+      shape: 'chamfer', segActive: 'accent',
+      icon: { w: 2.2, cap: 'square', join: 'miter' },
+      motion: { screen: 'slide', screenMs: 180, value: 120 },
+      modes: {
+        night: { bg: '#000000', surface: '#0D0F12', surfaceHi: '#181B20', track: '#1A1E24', line: '#262B33', fg1: '#FFFFFF', fg2: '#8A93A1', fg3: '#465060', accent: '#33D1FF', onAccent: '#001018', light: '#FFB547', heat: '#FF5A36', cool: '#33D1FF', media: '#33D1FF', shutter: '#33D1FF', solar: '#FFC93D', grid: '#8A93A1', battery: '#3DE08A', ok: '#3DE08A', warn: '#FFC93D', crit: '#FF3B3B', backlight: 0.25 },
+        day: { bg: '#101317', surface: '#1B1F25', surfaceHi: '#262B33', track: '#2A3038', line: '#3A414C', fg1: '#FFFFFF', fg2: '#B3BCC8', fg3: '#6A7482', accent: '#4FDAFF', onAccent: '#001018', light: '#FFC060', heat: '#FF6A47', cool: '#4FDAFF', media: '#4FDAFF', shutter: '#4FDAFF', solar: '#FFD050', grid: '#B3BCC8', battery: '#4EE895', ok: '#4EE895', warn: '#FFD050', crit: '#FF4D4D', backlight: 1.0 }
+      }
+    },
+    precision: {
+      id: 'precision', name: 'Precision', label: 'Industrial minimalism',
+      blurb: 'A measuring instrument: one thin scale, one orange pointer, numbers that never move.',
+      font: { family: 'IBM Plex Sans', fallback: 'Helvetica, Arial, sans-serif', g: 'IBM+Plex+Sans:wght@400;500;600', esphome: 'gfonts://IBM Plex Sans' },
+      capH: 0.698, caps: false,
+      type: { hero: [92, 500], unit: [30, 400], title: [26, 500], label: [22, 500], caption: [20, 400] },
+      geom: { a0: 120, a1: 420, r: 146, w: 4 },
+      shape: 'rect', segActive: 'accent',
+      icon: { w: 2, cap: 'butt', join: 'miter' },
+      motion: { screen: 'sweep', screenMs: 160, value: 140 },
+      modes: {
+        night: { bg: '#050505', surface: '#141414', surfaceHi: '#222222', track: '#2A2A2A', line: '#3A3A3A', fg1: '#E9E4DF', fg2: '#8F8984', fg3: '#55504C', accent: '#FF5A1F', onAccent: '#000000', light: '#F0A848', heat: '#FF6A3D', cool: '#58A8F0', media: '#E9E4DF', shutter: '#E9E4DF', solar: '#F0BE48', grid: '#8F8984', battery: '#5CC98C', ok: '#5CC98C', warn: '#F0BE48', crit: '#FF4D3D', backlight: 0.15 },
+        day: { bg: '#E9EAEC', surface: '#F6F6F7', surfaceHi: '#FFFFFF', track: '#C8CACD', line: '#B4B7BB', fg1: '#0B0B0C', fg2: '#4A4C50', fg3: '#8C8F94', accent: '#E04A0E', onAccent: '#FFFFFF', light: '#A86400', heat: '#C8401A', cool: '#1C66C4', media: '#0B0B0C', shutter: '#0B0B0C', solar: '#946B00', grid: '#4A4C50', battery: '#1B7F49', ok: '#1B7F49', warn: '#946B00', crit: '#C8301E', backlight: 0.8 }
+      }
+    },
+    hearth: {
+      id: 'hearth', name: 'Hearth', label: 'Ambient smart home',
+      blurb: 'The screen becomes the room: a warm level of colour rises with the value, like light filling a glass.',
+      font: { family: 'Manrope', fallback: 'system-ui, sans-serif', g: 'Manrope:wght@400;500;600;700', esphome: 'gfonts://Manrope' },
+      capH: 0.72, caps: false,
+      type: { hero: [92, 600], unit: [30, 500], title: [28, 600], label: [22, 600], caption: [20, 500] },
+      geom: { fill: true, a0: 135, a1: 405, r: 160, w: 2 },
+      shape: 'pill', segActive: 'accent',
+      icon: { w: 2.2, cap: 'round', join: 'round' },
+      motion: { screen: 'fade', screenMs: 320, value: 220 },
+      modes: {
+        night: { bg: '#14100D', surface: '#211B17', surfaceHi: '#2E2620', track: '#30271F', line: '#3D332B', fg1: '#F7EEE5', fg2: '#B6A698', fg3: '#6F6258', accent: '#FFB070', onAccent: '#1A120B', light: '#FFB070', heat: '#FF8A5C', cool: '#86C9E0', media: '#E3A2C6', shutter: '#C9B48F', solar: '#FFD27A', grid: '#B6A698', battery: '#9CD69C', ok: '#9CD69C', warn: '#FFD27A', crit: '#FF7A6B', fillMix: 0.4, backlight: 0.2 },
+        day: { bg: '#F4EDE4', surface: '#FFFFFF', surfaceHi: '#FFF8F0', track: '#E3D8CB', line: '#D6C8B8', fg1: '#2B2119', fg2: '#6E5F52', fg3: '#A39485', accent: '#C8611A', onAccent: '#FFFFFF', light: '#E8913A', heat: '#E0643A', cool: '#4C9CC0', media: '#C0609A', shutter: '#A88A5A', solar: '#E0A72A', grid: '#8A7A6C', battery: '#5AA35A', ok: '#5AA35A', warn: '#C88A10', crit: '#C8452E', fillMix: 0.36, backlight: 0.75 }
+      }
+    },
+    kids: {
+      id: 'kids', name: 'Buddy', label: 'Kid-friendly',
+      blurb: 'Big friendly shapes, one job per screen and a face on the knob that wakes up as you turn, with parent limits built into the tokens.',
+      font: { family: 'Fredoka', fallback: 'system-ui, sans-serif', g: 'Fredoka:wght@400;500;600', esphome: 'gfonts://Fredoka' },
+      capH: 0.70, caps: false,
+      type: { hero: [104, 600], unit: [32, 500], title: [30, 600], label: [24, 600], caption: [22, 500] },
+      geom: { a0: 135, a1: 405, r: 148, w: 26 },
+      shape: 'pill', segActive: 'accent',
+      icon: { w: 2.4, cap: 'round', join: 'round' },
+      motion: { screen: 'scale', screenMs: 200, value: 180 },
+      limits: { bri: [10, 100], set: [18, 23], vol: [0, 50], steps: { light: 10, volume: 5, shutter: 25 }, night: { bri: 30, vol: 30 }, accel: false, hidden: ['climate', 'energy'] },
+      modes: {
+        night: { bg: '#17122E', surface: '#241D45', surfaceHi: '#30285A', track: '#2A2350', line: '#3B3266', fg1: '#F3EEFF', fg2: '#ADA3D1', fg3: '#665D8C', accent: '#B49CFF', onAccent: '#17122E', light: '#FFC85C', heat: '#FF8A70', cool: '#7CC4FF', media: '#C3A3FF', shutter: '#6FE0C8', solar: '#FFC85C', grid: '#ADA3D1', battery: '#7BE0A0', ok: '#7BE0A0', warn: '#FFC85C', crit: '#FF7A80', backlight: 0.12 },
+        day: { bg: '#FFF6E8', surface: '#FFFFFF', surfaceHi: '#FFE7BF', track: '#F0DFC0', line: '#E2CBA2', fg1: '#2A1F4D', fg2: '#5F5482', fg3: '#A79DBF', accent: '#6C4CF5', onAccent: '#FFFFFF', light: '#C97400', heat: '#E2492B', cool: '#1F7FE0', media: '#8448F0', shutter: '#0E8C75', solar: '#C97400', grid: '#5F5482', battery: '#1E8F4C', ok: '#1E8F4C', warn: '#B87000', crit: '#C42F36', backlight: 0.8 }
+      }
+    }
+  },
+  icons: {
+    bulb: { d: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z' },
+    thermo: { d: 'M14 14.76V5a2 2 0 1 0-4 0v9.76a4 4 0 1 0 4 0zM12 11v6' },
+    play: { d: 'M8 5.5v13l10.5-6.5z', fill: 1 },
+    pause: { d: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z', fill: 1 },
+    next: { d: 'M6 6.5l8 5.5-8 5.5zM17.5 6v12' },
+    prev: { d: 'M18 6.5l-8 5.5 8 5.5zM6.5 6v12' },
+    shutter: { d: 'M3.5 4h17M5 4v12h14V4M5 8h14M5 12h14M12 16v4' },
+    bolt: { d: 'M13 2.5L5 13.5h6l-1 8 8-11h-6z' },
+    home: { d: 'M3.5 11L12 3.5l8.5 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5' },
+    moon: { d: 'M20 14.2A8 8 0 1 1 9.8 4a6.4 6.4 0 0 0 10.2 10.2z' },
+    sun: { d: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4' },
+    kelvin: { d: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 3.5v17M12 7.5h4M12 12h5.5M12 16.5h4' },
+    flame: { d: 'M12 21.5a6.5 6.5 0 0 0 6.5-6.5c0-3.6-2.6-5.4-3.6-8.6-1 1.9-1.9 2.8-3.2 3.1.2-2.1-.3-4.2-1.4-6.9C7 5.5 5.5 9.5 5.5 15a6.5 6.5 0 0 0 6.5 6.5z' },
+    leaf: { d: 'M5 19c0-8 5-13 14-14-1 9-6 14-14 14zM5 19l7-7' },
+    power: { d: 'M12 3.5v8M7.2 6.5a7.5 7.5 0 1 0 9.6 0' },
+    drop: { d: 'M12 3.5s-6 6.6-6 10.8a6 6 0 0 0 12 0c0-4.2-6-10.8-6-10.8z' },
+    vol: { d: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' },
+    solar: { d: 'M4 20l2.5-9h11L20 20zM9.5 11l-1 9M14.5 11l1 9M5.2 15.5h13.6M12 3v2.5M7.5 4.5l1.2 1.8M16.5 4.5l-1.2 1.8' },
+    plug: { d: 'M9 3.5v4.5M15 3.5v4.5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5v4' },
+    battery: { d: 'M3.5 8h15v8h-15zM20.5 10.5v3M6 10.5h5v3H6z' },
+    up: { d: 'M6 14.5l6-6 6 6' },
+    down: { d: 'M6 9.5l6 6 6-6' },
+    stop: { d: 'M7 7h10v10H7z', fill: 1 },
+    back: { d: 'M14.5 5.5L8 12l6.5 6.5' },
+    alert: { d: 'M12 3.5l9.5 17h-19zM12 10v4.5M12 17.5v.5' },
+    cloud: { d: 'M7.5 18.5h9.5a3.75 3.75 0 0 0 .4-7.48 5.25 5.25 0 0 0-10.15.98A3.25 3.25 0 0 0 7.5 18.5z' },
+    cloudsun: { d: 'M8.5 3v1.5M3 8.5h1.5M4.6 4.6l1.1 1.1M12.4 4.6l-1.1 1.1M5.6 11.6a3.6 3.6 0 1 1 6.3-4.2M9.5 20.5h8a3.25 3.25 0 0 0 .3-6.48 4.5 4.5 0 0 0-8.7.9A2.8 2.8 0 0 0 9.5 20.5z' },
+    rain: { d: 'M7.5 14.5h9.5a3.5 3.5 0 0 0 .4-6.98 5 5 0 0 0-9.7.93A3 3 0 0 0 7.5 14.5zM8.5 17.5l-1 2.5M12.5 17.5l-1 2.5M16.5 17.5l-1 2.5' },
+    snow: { d: 'M7.5 14.5h9.5a3.5 3.5 0 0 0 .4-6.98 5 5 0 0 0-9.7.93A3 3 0 0 0 7.5 14.5zM8.5 17.5v2M12 18.5v2M15.5 17.5v2' },
+    lock: { d: 'M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2.5' }
+  },
+  eval: {
+    criteria: [
+      ['Readability at 1.8″', 25], ['Rotary fit', 20], ['Render cost on ESP32-S3', 20],
+      ['Day / night robustness', 10], ['Home fit and premium feel', 15], ['Scalability and upkeep', 10]
+    ],
+    scores: { glass: [2, 3, 1, 2, 4, 2], drive: [4, 5, 4, 4, 3, 4], precision: [5, 4, 5, 5, 3, 5], hearth: [3, 3, 2, 3, 5, 3] }
+  }
+};
+
+DS.measured = "Measured here at 360 px, share of the screen repainted by one detent. Lighting: Glass 9 %, Drive 4 %, Precision 6 %, Hearth 9 %. Shutters: 11, 11, 6, 17 %. Menu step: 10, 18, 9, 82 %. Glass, Drive and Hearth also repaint the full screen for 180–320 ms on every screen change; Precision cuts. Per-pixel cost isn't in these numbers: Glass's alpha layers and gradients make each repainted pixel the most expensive.";</script>
+<script type="text/plain" id="tok-src">{
+  "core": {
+    "space": {
+      "2xs": {
+        "$type": "dimension",
+        "$value": "4px"
+      },
+      "xs": {
+        "$type": "dimension",
+        "$value": "8px"
+      },
+      "s": {
+        "$type": "dimension",
+        "$value": "12px"
+      },
+      "m": {
+        "$type": "dimension",
+        "$value": "16px"
+      },
+      "l": {
+        "$type": "dimension",
+        "$value": "24px"
+      },
+      "xl": {
+        "$type": "dimension",
+        "$value": "32px"
+      },
+      "2xl": {
+        "$type": "dimension",
+        "$value": "48px"
+      }
+    },
+    "radial": {
+      "edge": {
+        "$type": "dimension",
+        "$value": "180px",
+        "$description": "logical px on the 360 grid"
+      },
+      "safe": {
+        "$type": "dimension",
+        "$value": "172px",
+        "$description": "logical px on the 360 grid"
+      },
+      "titleY": {
+        "$type": "dimension",
+        "$value": "92px",
+        "$description": "logical px on the 360 grid"
+      },
+      "heroY": {
+        "$type": "dimension",
+        "$value": "186px",
+        "$description": "logical px on the 360 grid"
+      },
+      "subY": {
+        "$type": "dimension",
+        "$value": "246px",
+        "$description": "logical px on the 360 grid"
+      },
+      "chipY": {
+        "$type": "dimension",
+        "$value": "296px",
+        "$description": "logical px on the 360 grid"
+      },
+      "dotsR": {
+        "$type": "dimension",
+        "$value": "170px",
+        "$description": "logical px on the 360 grid"
+      }
+    },
+    "touch": {
+      "min": {
+        "$type": "dimension",
+        "$value": "64px",
+        "$description": "8.1 mm on a 45.7 mm display"
+      },
+      "chipH": {
+        "$type": "dimension",
+        "$value": "46px"
+      }
+    },
+    "motion": {
+      "tick": {
+        "$type": "duration",
+        "$value": "80ms"
+      },
+      "fast": {
+        "$type": "duration",
+        "$value": "140ms"
+      },
+      "base": {
+        "$type": "duration",
+        "$value": "200ms"
+      },
+      "slow": {
+        "$type": "duration",
+        "$value": "320ms"
+      },
+      "standby": {
+        "$type": "duration",
+        "$value": "600ms"
+      }
+    },
+    "rotary": {
+      "detentsPerRev": {
+        "$type": "number",
+        "$value": 24
+      },
+      "accelMs": {
+        "$type": "duration",
+        "$value": "60ms"
+      },
+      "accelFastMs": {
+        "$type": "duration",
+        "$value": "30ms"
+      },
+      "debounceMs": {
+        "$type": "duration",
+        "$value": "250ms"
+      },
+      "echoLockMs": {
+        "$type": "duration",
+        "$value": "1500ms"
+      },
+      "wakeSwallow": {
+        "$type": "number",
+        "$value": 1
+      }
+    },
+    "press": {
+      "longMs": {
+        "$type": "duration",
+        "$value": "600ms"
+      }
+    },
+    "steps": {
+      "light": {
+        "$type": "number",
+        "$value": 2
+      },
+      "kelvin": {
+        "$type": "number",
+        "$value": 100
+      },
+      "climate": {
+        "$type": "number",
+        "$value": 0.5
+      },
+      "volume": {
+        "$type": "number",
+        "$value": 2
+      },
+      "shutter": {
+        "$type": "number",
+        "$value": 5
+      }
+    }
+  },
+  "glass/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#070A12"
+      },
+      "bg2": {
+        "$type": "color",
+        "$value": "#1B2540"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.09)"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.18)"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.12)"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.22)"
+      },
+      "sheen": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.20)"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#F4F6FA"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#9DA6B8"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#5A6275"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#7CC0FF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#07101F"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFC46B"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF8A5B"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#7FD0FF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#C9A2FF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#8FE3CF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFD45C"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#A3B4CF"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#7BE495"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#7BE495"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFC94D"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF6B6B"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.3
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Inter"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 300,
+          "fontSize": "88px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 156
+      },
+      "w": {
+        "$type": "number",
+        "$value": 16
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 1.75
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "220ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "glass/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#C9D3E3"
+      },
+      "bg2": {
+        "$type": "color",
+        "$value": "#F3F6FB"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.50)"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.85)"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "rgba(16,24,40,0.12)"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.95)"
+      },
+      "sheen": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.65)"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#0D1321"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#4A5468"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#8C95A6"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#0A66F0"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#D98200"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#DB4F22"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#1883D6"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#7B3FF2"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#0E8F73"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#B98300"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#53627C"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#16904E"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#16904E"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#B98300"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#D33A3A"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.85
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Inter"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 300,
+          "fontSize": "88px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 156
+      },
+      "w": {
+        "$type": "number",
+        "$value": 16
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 1.75
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "220ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "drive/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#000000"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#0D0F12"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#181B20"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#1A1E24"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#262B33"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#8A93A1"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#465060"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#001018"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFB547"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF5A36"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFC93D"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#8A93A1"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#3DE08A"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#3DE08A"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFC93D"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF3B3B"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.25
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Barlow Semi Condensed"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 150
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 390
+      },
+      "r": {
+        "$type": "number",
+        "$value": 158
+      },
+      "w": {
+        "$type": "number",
+        "$value": 14
+      },
+      "seg": {
+        "$type": "number",
+        "$value": 40
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "square"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "slide"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "180ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "120ms"
+      }
+    }
+  },
+  "drive/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#101317"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#1B1F25"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#262B33"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#2A3038"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3A414C"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#B3BCC8"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#6A7482"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#001018"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFC060"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF6A47"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFD050"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#B3BCC8"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#4EE895"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#4EE895"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFD050"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF4D4D"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 1
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Barlow Semi Condensed"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 150
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 390
+      },
+      "r": {
+        "$type": "number",
+        "$value": 158
+      },
+      "w": {
+        "$type": "number",
+        "$value": 14
+      },
+      "seg": {
+        "$type": "number",
+        "$value": 40
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "square"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "slide"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "180ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "120ms"
+      }
+    }
+  },
+  "precision/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#050505"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#141414"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#222222"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#2A2A2A"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3A3A3A"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#E9E4DF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#8F8984"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#55504C"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#FF5A1F"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#000000"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#F0A848"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF6A3D"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#58A8F0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#E9E4DF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#E9E4DF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#F0BE48"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#8F8984"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#5CC98C"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#5CC98C"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#F0BE48"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF4D3D"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.15
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "IBM Plex Sans"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "26px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 120
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 420
+      },
+      "r": {
+        "$type": "number",
+        "$value": 146
+      },
+      "w": {
+        "$type": "number",
+        "$value": 4
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "butt"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "sweep"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "160ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "140ms"
+      }
+    }
+  },
+  "precision/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#E9EAEC"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#F6F6F7"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#C8CACD"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#B4B7BB"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#0B0B0C"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#4A4C50"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#8C8F94"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#E04A0E"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#A86400"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#C8401A"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#1C66C4"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#0B0B0C"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#0B0B0C"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#946B00"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#4A4C50"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#1B7F49"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#1B7F49"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#946B00"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#C8301E"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.8
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "IBM Plex Sans"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "26px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 120
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 420
+      },
+      "r": {
+        "$type": "number",
+        "$value": 146
+      },
+      "w": {
+        "$type": "number",
+        "$value": 4
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "butt"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "sweep"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "160ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "140ms"
+      }
+    }
+  },
+  "hearth/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#14100D"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#211B17"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#2E2620"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#30271F"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3D332B"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#F7EEE5"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#B6A698"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#6F6258"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#FFB070"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#1A120B"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFB070"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF8A5C"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#86C9E0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#E3A2C6"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#C9B48F"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFD27A"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#B6A698"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#9CD69C"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#9CD69C"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFD27A"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF7A6B"
+      }
+    },
+    "fillMix": {
+      "$type": "number",
+      "$value": 0.4
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.2
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Manrope"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "fill": {
+        "$type": "boolean",
+        "$value": true
+      },
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 160
+      },
+      "w": {
+        "$type": "number",
+        "$value": 2
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "fade"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "320ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "220ms"
+      }
+    }
+  },
+  "hearth/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#F4EDE4"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#FFF8F0"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#E3D8CB"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#D6C8B8"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#2B2119"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#6E5F52"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#A39485"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#C8611A"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#E8913A"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#E0643A"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#4C9CC0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#C0609A"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#A88A5A"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#E0A72A"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#8A7A6C"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#5AA35A"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#5AA35A"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#C88A10"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#C8452E"
+      }
+    },
+    "fillMix": {
+      "$type": "number",
+      "$value": 0.36
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.75
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Manrope"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "fill": {
+        "$type": "boolean",
+        "$value": true
+      },
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 160
+      },
+      "w": {
+        "$type": "number",
+        "$value": 2
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "fade"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "320ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "220ms"
+      }
+    }
+  },
+  "kids/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#17122E"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#241D45"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#30285A"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#2A2350"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3B3266"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#F3EEFF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#ADA3D1"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#665D8C"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#B49CFF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#17122E"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFC85C"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF8A70"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#7CC4FF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#C3A3FF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#6FE0C8"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFC85C"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#ADA3D1"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#7BE0A0"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#7BE0A0"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFC85C"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF7A80"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.12
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Fredoka"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "32px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "24px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 148
+      },
+      "w": {
+        "$type": "number",
+        "$value": 26
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.4
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "200ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "kids/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#FFF6E8"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#FFE7BF"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#F0DFC0"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#E2CBA2"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#2A1F4D"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#5F5482"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#A79DBF"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#6C4CF5"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#C97400"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#E2492B"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#1F7FE0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#8448F0"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#0E8C75"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#C97400"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#5F5482"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#1E8F4C"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#1E8F4C"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#B87000"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#C42F36"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.8
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Fredoka"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "32px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "24px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 148
+      },
+      "w": {
+        "$type": "number",
+        "$value": 26
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.4
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "200ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "$metadata": {
+    "tokenSetOrder": [
+      "core",
+      "glass/night",
+      "glass/day",
+      "drive/night",
+      "drive/day",
+      "precision/night",
+      "precision/day",
+      "hearth/night",
+      "hearth/day",
+      "kids/night",
+      "kids/day"
+    ]
+  }
+}</script>
+<script type="text/plain" id="yaml-src">
+# Orbit Precision: ESPHome + LVGL starter (light page, standby with weather, knob plumbing)
+# Generated from the Orbit design tokens (Precision, night mode).
+# NOT tested on hardware. Display, touch, encoder and backlight pins are placeholders
+# until the board is confirmed (assumed: 360x360 round IPS, ST77916 QSPI, I2C touch).
+# In Home Assistant allow this device to perform actions:
+#   Settings > Devices & services > ESPHome > this device > Configure.
+
+substitutions:
+  res: "360"
+  light_entity: light.living_room
+  # colour tokens (Precision / night)
+  col_bg: "0x050505"
+  col_track: "0x2A2A2A"
+  col_fg1: "0xE9E4DF"
+  col_fg2: "0x8F8984"
+  col_accent: "0xFF5A1F"
+  col_state_light: "0xF0A848"
+
+esphome:
+  name: orbit-knob
+  friendly_name: Orbit knob
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+api:
+ota:
+  - platform: esphome
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# ---------------------------------------------------------------- hardware (placeholders)
+# display:
+#   - platform: ...            # driver for the confirmed panel; check ESPHome support for ST77916
+#     id: round_display
+#     dimensions: { width: ${res}, height: ${res} }
+#     auto_clear_enabled: false
+#     update_interval: never
+# touchscreen:
+#   - platform: ...            # e.g. the board's I2C touch controller
+#     id: round_touch
+
+output:
+  - platform: ledc
+    id: bl_pwm
+    pin: GPIO47                # placeholder
+light:
+  - platform: monochromatic
+    id: backlight
+    output: bl_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 600ms   # motion/standby
+
+# ---------------------------------------------------------------- fonts (type tokens)
+font:
+  - file: "gfonts://IBM Plex Sans@500"
+    id: f_hero                 # type/hero 92 / 500
+    size: 92
+    glyphs: "0123456789.:-%°K—Of"
+  - file: "gfonts://IBM Plex Sans@400"
+    id: f_unit                 # type/unit 30 / 400
+    size: 30
+    glyphs: "%°CKkW"
+  - file: "gfonts://IBM Plex Sans@500"
+    id: f_label                # type/label 22 / 500, icon glyphs merged in
+    size: 22
+    # extras:
+    #   - file: "fonts/orbit-icons.ttf"   # built from orbit-icons.svg, codepoints U+E000...
+    #     glyphs: ["\U0000E000", "\U0000E001"]
+  - file: "gfonts://IBM Plex Sans@400"
+    id: f_caption              # type/caption 20 / 400
+    size: 20
+
+# ---------------------------------------------------------------- state
+globals:
+  - id: g_page                 # 0 light, 1 climate, 2 media, 3 shutter, 4 energy, 5 nav, 6 standby
+    type: int
+    initial_value: '0'
+  - id: g_bri
+    type: int
+    initial_value: '64'
+  - id: g_echo_lock_until      # rotary/echoLockMs: ignore HA echoes while the user turns
+    type: uint32_t
+    initial_value: '0'
+
+# ---------------------------------------------------------------- inputs
+sensor:
+  - platform: rotary_encoder
+    id: knob
+    pin_a: GPIO8               # placeholder
+    pin_b: GPIO7               # placeholder
+    resolution: 1
+    on_clockwise:
+      - script.execute:
+          id: knob_step
+          dir: 1
+    on_anticlockwise:
+      - script.execute:
+          id: knob_step
+          dir: -1
+
+  - platform: homeassistant
+    id: ha_bri
+    entity_id: ${light_entity}
+    attribute: brightness
+    on_value:
+      - lambda: |-
+          if (millis() < id(g_echo_lock_until)) return;
+          id(g_bri) = (int) roundf(x * 100.0f / 255.0f);
+      - script.execute: render_light
+
+# binary_sensor:               # only if the encoder has a push switch
+#   - platform: gpio
+#     pin: GPIO0               # placeholder
+#     on_click:
+#       - min_length: 30ms
+#         max_length: 590ms
+#         then:
+#           - script.execute: knob_press
+#       - min_length: 600ms     # press/longMs = back
+#         max_length: 5s
+#         then:
+#           - lvgl.page.show: pg_nav
+
+script:
+  - id: knob_step
+    parameters:
+      dir: int
+    then:
+      - if:
+          condition:
+            lambda: 'return id(g_page) == 6;'
+          then:                 # first detent after standby only wakes
+            - light.turn_on: { id: backlight, brightness: 100% }
+            - lvgl.page.show: pg_light
+            - lambda: 'id(g_page) = 0;'
+          else:
+            - lambda: |-
+                static uint32_t last = 0;
+                const uint32_t now = millis();
+                const int mult = (now - last < 30) ? 5 : (now - last < 60) ? 2 : 1;   // rotary/accel
+                last = now;
+                id(g_echo_lock_until) = now + 1500;
+                if (id(g_page) == 0) {
+                  id(g_bri) = std::max(0, std::min(100, id(g_bri) + dir * 2 * mult));  // steps/light
+                }
+                // route other pages here: climate 0.5 °, volume 2 %, shutter 5 %, nav focus
+            - script.execute: render_light
+            - script.execute: send_light
+
+  - id: render_light
+    then:
+      - lvgl.arc.update:
+          id: arc_light
+          value: !lambda 'return id(g_bri);'
+      - lvgl.label.update:
+          id: lbl_light
+          text:
+            format: "%d"
+            args: [ 'id(g_bri)' ]
+
+  - id: send_light               # rotary/debounceMs: send after 250 ms without a detent
+    mode: restart
+    then:
+      - delay: 250ms
+      - homeassistant.action:
+          action: light.turn_on
+          data:
+            entity_id: ${light_entity}
+          data_template:
+            brightness_pct: "{{ bp }}"
+          variables:
+            bp: 'return id(g_bri);'
+
+  - platform: homeassistant          # weather on the standby page
+    id: ha_wx_temp
+    entity_id: weather.home
+    attribute: temperature
+    on_value:
+      - lvgl.label.update:
+          id: lbl_wx_temp
+          text:
+            format: "%.0f°"
+            args: [ 'x' ]
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_wx_cond
+    entity_id: weather.home
+    on_value:
+      - lvgl.label.update:
+          id: lbl_wx_icon
+          # Orbit icon codepoints: sun E00A, cloud E019, cloudsun E01A, rain E01B, snow E01C
+          text: !lambda |-
+            if (x == "sunny" || x == "clear-night") return std::string("\U0000E00A");
+            if (x == "partlycloudy") return std::string("\U0000E01A");
+            if (x == "rainy" || x == "pouring" || x == "lightning-rainy") return std::string("\U0000E01B");
+            if (x == "snowy" || x == "snowy-rainy") return std::string("\U0000E01C");
+            return std::string("\U0000E019");
+
+# Tomorrow's forecast: Home Assistant only returns forecasts from the weather.get_forecasts
+# action, so expose them as template sensors in configuration.yaml and read those here:
+# template:
+#   - triggers:
+#       - trigger: time_pattern
+#         minutes: "/30"
+#     actions:
+#       - action: weather.get_forecasts
+#         target: { entity_id: weather.home }
+#         data: { type: daily }
+#         response_variable: fc
+#     sensor:
+#       - name: Weather tomorrow high
+#         unique_id: weather_tomorrow_high
+#         unit_of_measurement: "°C"
+#         state: "{{ fc['weather.home'].forecast[1].temperature }}"
+
+time:
+  - platform: homeassistant
+    id: ha_time
+    on_time:
+      - seconds: 0               # standby clock updates once a minute
+        then:
+          - lvgl.label.update:
+              id: lbl_clock
+              text: !lambda 'return id(ha_time).now().strftime("%H:%M");'
+
+# ---------------------------------------------------------------- LVGL
+lvgl:
+  displays: [round_display]
+  touchscreens: [round_touch]
+  buffer_size: 25%
+  default_font: f_label
+  # No `encoders:` block on purpose: LVGL's encoder group would turn the knob into
+  # a focus mover. Here turning always adjusts the value on control pages.
+  on_idle:
+    timeout: 30s                 # idle/standbyS
+    then:
+      - lvgl.page.show: pg_standby
+      - lambda: 'id(g_page) = 6;'
+      - light.turn_on: { id: backlight, brightness: 15% }   # backlight token, night
+  style_definitions:
+    - id: st_page
+      bg_color: ${col_bg}
+      bg_opa: COVER
+      border_width: 0
+    - id: st_hero
+      text_font: f_hero
+      text_color: ${col_fg1}
+    - id: st_unit
+      text_font: f_unit
+      text_color: ${col_fg2}
+    - id: st_title
+      text_font: f_label
+      text_color: ${col_fg2}
+  pages:
+    - id: pg_light
+      styles: st_page
+      widgets:
+        # - image: { id: img_ticks, src: ticks_precision_night, align: CENTER }   # static tick ring
+        - arc:
+            id: arc_light
+            align: CENTER
+            width: 292                    # geom/arc r 146
+            height: 292
+            start_angle: 120              # geom a0
+            end_angle: 60                 # geom a1 (420°)
+            min_value: 0
+            max_value: 100
+            value: 64
+            adjustable: false
+            arc_width: 4
+            arc_color: ${col_track}
+            arc_rounded: false
+            indicator:
+              arc_width: 4
+              arc_color: ${col_state_light}
+              arc_rounded: false
+            knob:
+              bg_color: ${col_accent}
+              pad_all: 4
+        - label:
+            id: lbl_title
+            align: TOP_MID
+            y: 80                          # radial/titleY 92 minus half line height
+            styles: st_title
+            text: "Living room"
+        - label:
+            id: lbl_light
+            align: CENTER
+            y: 6                           # radial/heroY 186
+            styles: st_hero
+            text: "64"
+        - label:
+            align_to: { id: lbl_light, align: OUT_RIGHT_BOTTOM, x: 4, y: -14 }
+            styles: st_unit
+            text: "%"
+        - buttonmatrix:
+            id: seg_light
+            align: BOTTOM_MID
+            y: -41                          # radial/chipY 296
+            width: 132
+            height: 46
+            one_checked: true
+            bg_opa: TRANSP
+            border_color: 0x3A3A3A
+            border_width: 1
+            radius: 4
+            items:
+              bg_opa: TRANSP
+              text_color: ${col_fg2}
+              radius: 4
+              checked:
+                bg_color: ${col_accent}
+                bg_opa: COVER
+                text_color: 0x000000
+            rows:
+              - buttons:
+                  - id: seg_bri
+                    text: "Bri"              # replace with icon glyph
+                    control: { checkable: true }
+                  - id: seg_kelvin
+                    text: "K"
+                    control: { checkable: true }
+
+    - id: pg_standby
+      styles: st_page
+      widgets:
+        - label:
+            id: lbl_clock
+            align: CENTER
+            y: -22                         # standby clock row
+            styles: st_hero
+            text_color: ${col_fg1}
+            text: "--:--"
+        - label:
+            id: lbl_wx_icon                # needs the icon glyphs merged into f_label (extras)
+            align: CENTER
+            x: -36
+            y: 82                          # standby weather row (262 on the 360 grid)
+            text_font: f_label
+            text_color: ${col_fg1}
+            text: ""
+        - label:
+            id: lbl_wx_temp
+            align: CENTER
+            x: 10
+            y: 82
+            text_font: f_label
+            text_color: ${col_fg1}
+            text: "--°"
+</script>
+<script>
+{
+const D=DS,K=D.core,RAD=K.radial,IC=D.icons;
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const ST={theme:'precision',mode:'night',res:360,size:'fit',q565:false,bl:false,safe:false,touch:false,grid:false,push:true,idle:30,dist:35,pxmm:96/25.4};
+try{const s=JSON.parse(localStorage.getItem('orbit-hmi')||'null');if(s)Object.assign(ST,s)}catch(e){}
+const save=()=>{try{localStorage.setItem('orbit-hmi',JSON.stringify(ST))}catch(e){}};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rad=d=>d*Math.PI/180;
+const TAU=Math.PI*2;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* colour maths */
+function P(c){if(c[0]==='#'){const n=parseInt(c.slice(1),16);return[n>>16&255,n>>8&255,n&255,1]}const m=c.match(/[\d.]+/g).map(Number);return[m[0],m[1],m[2],m.length>3?m[3]:1]}
+const hex=a=>'#'+a.slice(0,3).map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,'0')).join('').toUpperCase();
+const mix=(a,b,t)=>{const A=P(a),B=P(b);return hex([0,1,2].map(i=>A[i]*t+B[i]*(1-t)))};
+const over=(f,b)=>{const F=P(f),B=P(b);return hex([0,1,2].map(i=>F[i]*F[3]+B[i]*(1-F[3])))};
+const lum=c=>{const a=P(c).slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*a[0]+.7152*a[1]+.0722*a[2]};
+const cr=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+
+/* text and icons */
+const F=(T,k,s=1)=>{const t=T.type[k];return t[1]+' '+Math.round(t[0]*s)+'px "'+T.font.family+'", '+T.font.fallback};
+function setF(c,T,k,s){c.font=F(T,k,s);if('letterSpacing' in c)c.letterSpacing=((T.track&&T.track[k])||0)+'px'}
+const cap=(T,s)=>T.caps?s.toUpperCase():s;
+function tw(R,s,k){setF(R.c,R.T,k);const w=R.c.measureText(cap(R.T,s)).width;if('letterSpacing' in R.c)R.c.letterSpacing='0px';return w}
+function tc(R,s,x,y,k,col,al,sc){const c=R.c,T=R.T;sc=sc||1;setF(c,T,k,sc);c.fillStyle=col;c.textAlign=al||'center';c.textBaseline='alphabetic';c.fillText(cap(T,s),x,y+T.capH*T.type[k][0]*sc/2);if('letterSpacing' in c)c.letterSpacing='0px'}
+function clipT(R,s,k,w){if(tw(R,s,k)<=w)return s;while(s.length>1&&tw(R,s+'…',k)>w)s=s.slice(0,-1);return s.trimEnd()+'…'}
+const PC={};const PP=n=>PC[n]||(PC[n]=new Path2D(IC[n].d));
+function ico(R,n,x,y,sz,col){if(!IC[n])return;const c=R.c,T=R.T;c.save();c.translate(x-sz/2,y-sz/2);c.scale(sz/24,sz/24);if(IC[n].fill){c.fillStyle=col;c.fill(PP(n))}else{c.strokeStyle=col;c.lineWidth=T.icon.w;c.lineCap=T.icon.cap;c.lineJoin=T.icon.join;c.stroke(PP(n))}c.restore()}
+
+/* primitives */
+function dot(c,x,y,r,col){c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=col;c.fill()}
+function ring(c,x,y,r,w,col,dash){c.beginPath();c.arc(x,y,r,0,TAU);c.lineWidth=w;c.strokeStyle=col;if(dash)c.setLineDash(dash);c.stroke();c.setLineDash([])}
+function ark(c,r,a,b,w,col,cp,dash){if(b<=a)return;c.beginPath();c.arc(180,180,r,a,b);c.lineWidth=w;c.strokeStyle=col;c.lineCap=cp||'round';if(dash)c.setLineDash(dash);c.stroke();c.setLineDash([])}
+const pol=(r,a)=>[180+r*Math.cos(a),180+r*Math.sin(a)];
+function rline(c,r1,r2,a,w,col){const p=pol(r1,a),q=pol(r2,a);c.beginPath();c.moveTo(p[0],p[1]);c.lineTo(q[0],q[1]);c.lineWidth=w;c.strokeStyle=col;c.lineCap='butt';c.stroke()}
+const ang=(T,v)=>rad(T.geom.a0+(T.geom.a1-T.geom.a0)*v);
+function shapePath(c,x,y,w,h,shape){const l=x-w/2,t=y-h/2;c.beginPath();if(shape==='chamfer'){const k=9;c.moveTo(l+k,t);c.lineTo(l+w-k,t);c.lineTo(l+w,t+k);c.lineTo(l+w,t+h-k);c.lineTo(l+w-k,t+h);c.lineTo(l+k,t+h);c.lineTo(l,t+h-k);c.lineTo(l,t+k);c.closePath();return}const r=shape==='rect'?4:Math.min(h,w)/2;c.moveTo(l+r,t);c.arcTo(l+w,t,l+w,t+h,r);c.arcTo(l+w,t+h,l,t+h,r);c.arcTo(l,t+h,l,t,r);c.arcTo(l,t,l+w,t,r);c.closePath()}
+function plate(R,x,y,w,h,st,circle){const{c,T,C}=R;const path=()=>{if(circle){c.beginPath();c.arc(x,y,w/2,0,TAU)}else shapePath(c,x,y,w,h,T.shape)};
+  let fill=C.surface,stroke=null,sw=1.5,fg=C.fg1;
+  if(st==='active'){fill=C.accent;fg=C.onAccent}else if(st==='pressed'){fill=C.surfaceHi}else if(st==='disabled'){fill=null;stroke=C.fg3;fg=C.fg3}
+  if(T.id==='precision'&&(st==='default'||st==='focused')){fill=null;stroke=C.line}
+  if(T.id==='precision'&&st==='pressed')stroke=C.fg2;
+  if(T.id==='drive'&&st!=='active'&&st!=='disabled')stroke=C.line;
+  if(T.id==='kids'&&st!=='active'&&st!=='disabled'){stroke=C.line;sw=2}
+  if(st==='focused'){stroke=C.accent;sw=2.5}
+  path();if(fill){c.fillStyle=fill;c.fill()}
+  if(T.id==='glass'&&st!=='disabled'&&st!=='active'){c.save();path();c.clip();const g=c.createLinearGradient(0,y-h/2,0,y);g.addColorStop(0,C.sheen);g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(x-w/2,y-h/2,w,h/2);c.restore();if(!stroke){stroke=C.line;sw=1}}
+  if(stroke){path();c.lineWidth=sw;c.strokeStyle=stroke;if(st==='disabled')c.setLineDash([4,4]);c.stroke();c.setLineDash([])}
+  return fg}
+function hit(R,x,y,r,fn,lab){R.hits.push({x,y,r:Math.max(r,K.touch.min/2),fn,lab})}
+function hitR(R,x,y,w,h,fn,lab){R.hits.push({x,y,w:Math.max(w,K.touch.min),h:Math.max(h,K.touch.min),fn,lab})}
+function chip(R,x,y,w,h,icon,label,st,fn){const fg=plate(R,x,y,w,h,st);const isz=22,lw=label?tw(R,label,'label'):0,tot=(icon?isz:0)+(icon&&label?8:0)+lw;let x0=x-tot/2;if(icon){ico(R,icon,x0+isz/2,y,isz,fg);x0+=isz+8}if(label)tc(R,label,x0,y,'label',fg,'left');if(fn)hitR(R,x,y,w,h,fn,label)}
+function seg(R,x,y,w,h,icons,ai,fns){const{T,C}=R;plate(R,x,y,w,h,'default');const n=icons.length,sw=w/n;icons.forEach((ic,i)=>{const cx=x-w/2+sw*(i+.5);let col=C.fg2;if(i===ai){if(T.segActive==='lift'){plate(R,cx,y,sw-8,h-8,'pressed');col=C.fg1}else col=plate(R,cx,y,sw-8,h-8,'active')}ico(R,ic,cx,y,24,col);if(fns)hitR(R,cx,y,sw,h,fns[i],ic)})}
+function btn(R,x,y,r,icon,st,isz,fn){const fg=plate(R,x,y,r*2,r*2,st,true);ico(R,icon,x,y,isz||r,fg);if(fn)hit(R,x,y,r,fn,icon)}
+function dots(R,n,i,y){const{c,T,C}=R;const gap=T.id==='drive'?18:14,x0=180-(n-1)*gap/2;for(let j=0;j<n;j++){const x=x0+j*gap,on=j===i;if(T.id==='drive'){c.fillStyle=on?C.accent:C.fg3;c.fillRect(x-6,y-1.5,12,3)}else if(T.id==='precision'){c.fillStyle=on?C.accent:C.fg3;const s=on?7:4;c.fillRect(x-s/2,y-s/2,s,s)}else dot(c,x,y,on?4:2.5,on?C.fg1:C.fg3)}}
+function topDots(R,id){const L=domList(R.T.id),i=L.indexOf(id);if(i<0)return;const{c,T,C}=R,n=L.length;for(let j=0;j<n;j++){const a=rad(-90+(j-(n-1)/2)*5.5),on=j===i;if(T.id==='precision'||T.id==='drive')rline(c,RAD.dotsR-3,RAD.dotsR+4,a,on?3:2,on?C.fg1:C.fg3);else{const p=pol(RAD.dotsR,a);dot(c,p[0],p[1],on?3.5:2.2,on?C.fg1:C.fg3)}}}
+function title(R,icon,label,col,y){const{C}=R;col=col||C.fg2;y=y||RAD.titleY;const isz=24,w=tw(R,label,'label'),tot=isz+8+w,x=180-tot/2;ico(R,icon,x+isz/2,y,isz,col);tc(R,label,x+isz+8,y,'label',col,'left')}
+function hero(R,num,unit,st,y){const{c,T,C}=R;y=y||RAD.heroY;if(st==='na'){num='—';unit=''}const col=st==='na'?C.fg3:st==='off'?C.fg2:C.fg1;const hs=T.type.hero[0];setF(c,T,'hero');const wn=c.measureText(num).width;setF(c,T,'unit');const sup=!!unit&&unit[0]==='°',gp=sup?2:5,wu=unit?c.measureText(unit).width+gp:0;const x0=180-(wn+wu)/2,base=y+T.capH*hs/2;setF(c,T,'hero');c.fillStyle=col;c.textAlign='left';c.textBaseline='alphabetic';c.fillText(num,x0,base);if(unit){setF(c,T,'unit');c.fillStyle=st==='on'?C.fg2:col;c.fillText(unit,x0+wn+gp,sup?base-T.capH*hs+T.capH*T.type.unit[0]:base)}if('letterSpacing' in c)c.letterSpacing='0px'}
+function sub(R,items,y,col){const{C}=R;col=col||C.fg2;y=y||RAD.subY;const isz=20,g=6,gap=22;const ws=items.map(it=>isz+g+tw(R,it[1],'caption'));const tot=ws.reduce((a,b)=>a+b,0)+gap*(items.length-1);let x=180-tot/2;items.forEach((it,j)=>{ico(R,it[0],x+isz/2,y,isz,col);tc(R,it[1],x+isz+g,y,'caption',col,'left');x+=ws[j]+gap})}
+function wxRow(R,w,y){const{C}=R,isz=34,tt=w.t+'°',tl=tw(R,tt,'title'),hl=w.hi+'° / '+w.lo+'°',hw=tw(R,hl,'caption'),tot=isz+8+tl+16+hw;let x=180-tot/2;ico(R,w.c,x+isz/2,y,isz,C.fg1);x+=isz+8;tc(R,tt,x,y,'title',C.fg1,'left');x+=tl+16;tc(R,hl,x,y,'caption',C.fg2,'left')}
+function face(c,x,y,r,mood,ink){c.strokeStyle=ink;c.lineCap='round';c.lineWidth=r*.13;const ex=r*.36,ey=r*.16;[-1,1].forEach(s=>{if(mood===0){c.beginPath();c.moveTo(x+s*ex-r*.15,y-ey);c.lineTo(x+s*ex+r*.15,y-ey);c.stroke()}else dot(c,x+s*ex,y-ey,r*.13,ink)});const sm=mood===2?.42:mood===1?.28:.14;c.beginPath();c.arc(x,y+r*.02,r*.42,Math.PI*(.5-sm),Math.PI*(.5+sm));c.stroke()}
+function bg(R,o){o=o||{};const{c,T,C}=R;c.fillStyle=C.bg;c.fillRect(0,0,360,360);if(T.id==='glass'){const g=c.createRadialGradient(110,60,10,180,190,290);g.addColorStop(0,C.bg2);g.addColorStop(1,C.bg);c.fillStyle=g;c.fillRect(0,0,360,360);if(o.lens)lens(R,180,o.ly||176,o.lr||96)}if(T.id==='drive')ring(c,180,180,178,1,C.line)}
+function lens(R,x,y,r){const{c,C}=R;dot(c,x,y,r,C.surface);c.save();c.beginPath();c.arc(x,y,r,0,TAU);c.clip();const g=c.createLinearGradient(0,y-r,0,y+r*.2);g.addColorStop(0,C.sheen);g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(x-r,y-r,2*r,r*1.2);c.restore();ring(c,x,y,r-.75,1.5,C.line)}
+
+/* value indicator: one component, four grammars */
+const IND={
+  glass(R,v,o){const{c,T,C}=R,g=T.geom,a0=rad(g.a0),a1=rad(g.a1),av=ang(T,v);ark(c,g.r,a0,a1,g.w,C.track);if(o.st==='na')return;const col=o.st==='off'?C.fg3:o.col;if(v>.003)ark(c,g.r,a0,av,g.w,col);if(o.mark!=null){const p=pol(g.r,ang(T,o.mark));dot(c,p[0],p[1],3.5,C.fg1)}if(o.st==='off')return;const p=pol(g.r,av),k=11+(o.adj?2:0)+(o.flash||0)*2;dot(c,p[0],p[1]+2,k+1,'rgba(0,0,0,0.28)');dot(c,p[0],p[1],k,o.pend?C.bg:'#FFFFFF');if(o.pend)ring(c,p[0],p[1],k-1,2,col);else dot(c,p[0],p[1],k*.42,col)},
+  drive(R,v,o){const{c,T,C}=R,g=T.geom,N=g.seg,a0=rad(g.a0),a1=rad(g.a1),sp=(a1-a0)/N,gp=rad(1.6),lit=Math.round(v*N),head=lit-1;for(let i=0;i<N;i++){let col=C.track,w=g.w;if(o.st!=='na'&&i<lit)col=o.st==='off'?C.fg3:(i===head?(o.pend?C.fg2:C.fg1):o.col);if(i===head&&o.st==='on')w+=(o.flash||0)*6;ark(c,g.r,a0+i*sp,a0+(i+1)*sp-gp,w,col,'butt')}if(o.mark!=null&&o.st!=='na')rline(c,g.r-g.w/2-12,g.r-g.w/2-3,ang(T,o.mark),3,C.fg1)},
+  precision(R,v,o){const{c,T,C}=R,g=T.geom,a0=rad(g.a0),a1=rad(g.a1),av=ang(T,v),na=o.st==='na',n=30;ark(c,g.r,a0,a1,g.w,C.track,'butt',na?[3,5]:null);for(let i=0;i<=n;i++){const t=i/n,maj=i%5===0;let col=(!na&&o.st!=='off'&&t<=v+1e-6)?C.fg2:C.fg3,r2=g.r+(maj?20:14);if(!na&&o.st==='on'&&o.flash>0&&Math.abs(t-v)<=.5/n){col=C.accent;r2+=3*o.flash}rline(c,g.r+8,r2,ang(T,t),maj?2:1.25,col)}if(na)return;const col=o.st==='off'?C.fg3:o.col;ark(c,g.r,a0,av,g.w,col,'butt');if(o.mark!=null){const p=pol(g.r,ang(T,o.mark));dot(c,p[0],p[1],5,C.bg);ring(c,p[0],p[1],5,2,C.fg1)}if(o.st==='off')return;const p=pol(g.r,av);if(o.pend){dot(c,p[0],p[1],7.5,C.bg);ring(c,p[0],p[1],7.5,2.5,C.accent)}else dot(c,p[0],p[1],o.adj?9:7.5,C.accent)},
+  hearth(R,v,o){const{c,C}=R;if(o.st==='na'){c.setLineDash([4,6]);c.strokeStyle=C.fg3;c.lineWidth=2;c.beginPath();c.moveTo(0,300);c.lineTo(360,300);c.stroke();c.setLineDash([]);return}if(o.st==='off')return;const val=o.hv!=null?o.hv:v,h=val*360,down=o.dir==='down',y0=down?0:360-h,ey=down?h:360-h;c.fillStyle=mix(o.col,C.bg,C.fillMix);c.fillRect(0,y0,360,h);c.strokeStyle=o.col;c.lineWidth=(o.adj?4:2.5)+(o.flash||0)*2;if(o.pend)c.setLineDash([6,6]);c.beginPath();c.moveTo(0,ey);c.lineTo(360,ey);c.stroke();c.setLineDash([]);const mk=o.hmark!==undefined?o.hmark:o.mark;if(mk!=null){const my=down?mk*360:360-mk*360;c.strokeStyle=C.fg2;c.lineWidth=1.5;c.setLineDash([2,5]);c.beginPath();c.moveTo(40,my);c.lineTo(320,my);c.stroke();c.setLineDash([])}}
+};
+IND.kids=function(R,v,o){const{c,T,C}=R,g=T.geom,a0=rad(g.a0),a1=rad(g.a1),av=ang(T,v);ark(c,g.r,a0,a1,g.w,C.track);if(o.st==='na')return;const col=o.st==='off'?C.fg3:o.col;if(o.st!=='off')ark(c,g.r,a0,Math.max(av,a0+.01),g.w,col);if(o.mark!=null){const p=pol(g.r,ang(T,o.mark));dot(c,p[0],p[1],5,C.fg1)}const p=pol(g.r,av),k=19+(o.adj?2:0)+(o.flash||0)*2,night=R.mode==='night';dot(c,p[0],p[1],k,night?C.fg1:'#FFFFFF');ring(c,p[0],p[1],k,4,col,o.pend?[5,4]:null);face(c,p[0],p[1],k,o.st==='off'?0:v<.34?0:v<.67?1:2,night?C.bg:C.fg1)};
+function ind(R,v,o){IND[R.T.id](R,clamp(v,0,1),o)}
+
+/* model and state */
+const DEF={light:{on:true,bri:64,kelvin:3000,mode:'b'},climate:{set:21.5,cur:20.8,hum:48,mode:'heat'},media:{playing:true,vol:34,title:'Slow Tide',artist:'North Harbour Quartet'},shutter:{target:60,actual:60},energy:{view:0,home:1.84,solar:3.2,grid:-1.36,batt:82,today:14.2},weather:{view:0,days:[{t:4,c:'cloudsun',hi:7,lo:1,p:30},{t:6,c:'rain',hi:6,lo:2,p:80},{t:1,c:'snow',hi:2,lo:-3,p:60}]}};
+const M=JSON.parse(JSON.stringify(DEF));
+const SU={focus:1,na:false,lastRot:-1e9,flash:-1e9,pend:-1e9,press:-1e9};
+const U={scr:'light',lastDom:'light',focus:0,na:false,lastRot:-1e9,flash:-1e9,pend:-1e9,press:-1e9,lastIn:performance.now(),lastDet:0,tr:null,peak:0,ring:0,log:[],logDirty:true};
+const DOMS_ALL=['light','climate','media','shutter','weather','energy'],DOMS_KID=['light','shutter','media','weather'];const domList=id=>id==='kids'?DOMS_KID:DOMS_ALL;
+const NAVI=[['light','bulb','Light'],['climate','thermo','Climate'],['media','play','Media'],['shutter','shutter','Shutters'],['weather','cloudsun','Weather'],['energy','bolt','Energy'],['standby','moon','Sleep']];
+const KNAV=[['light','bulb','Light'],['shutter','shutter','Blinds'],['media','play','Music'],['weather','cloudsun','Weather'],['standby','moon','Sleep']];
+const navList=id=>(id||ST.theme)==='kids'?KNAV:NAVI;
+const room=(R,s)=>R.T.id==='kids'?'My room':s;
+const tcol=(C,t)=>t<8?C.cool:t<20?C.light:C.heat;
+function wxLabel(R,i){if(i===0)return'Now';if(i===1)return'Tomorrow';const d=R.static?new Date(2026,11,2):new Date();d.setDate(d.getDate()+i);return d.toLocaleDateString('en-GB',{weekday:'long'})}
+const SNAMES={light:'Lighting',climate:'Temperature',media:'Media',shutter:'Shutters',weather:'Weather',energy:'Energy',nav:'Navigation',standby:'Standby'};
+const navCol=(C,id)=>({light:C.light,climate:C.heat,media:C.media,shutter:C.shutter,energy:C.solar,weather:C.cool,standby:C.accent})[id];
+const navStat=(m,id)=>({light:m.light.on?m.light.bri+'%':'Off',climate:m.climate.mode==='off'?'Off':m.climate.set.toFixed(1)+'°',media:m.media.playing?'Playing':'Paused',shutter:Math.round(m.shutter.target)+'% open',energy:m.energy.home.toFixed(2)+' kW',weather:m.weather.days[0].t+'°, high '+m.weather.days[0].hi+'°',standby:'Screen off'})[id];
+let FDT=16,DV={};
+function dv(R,k,t){if(R.static)return t;if(!(k in DV))DV[k]=t;DV[k]+=(t-DV[k])*(1-Math.exp(-FDT/(R.T.motion.value/3)));if(Math.abs(t-DV[k])<.02)DV[k]=t;return DV[k]}
+const stOf=(R,on)=>R.u.na?'na':on?'on':'off';
+const io=R=>{const u=R.u,n=R.now;return{adj:n-u.lastRot<1200,flash:clamp(1-(n-u.flash)/K.motion.tick,0,1),pend:n<u.pend}};
+
+/* screens */
+const SCR={
+  light(R){const L=R.m.light,C=R.C,k=L.mode==='k',st=stOf(R,L.on);const v=k?(dv(R,'lk',L.kelvin)-2200)/4300:dv(R,'lb',L.on?L.bri:0)/100;const col=k?mix(C.cool,C.light,(L.kelvin-2200)/4300):C.light;
+    bg(R,{lens:1});ind(R,v,Object.assign(io(R),{col,st}));topDots(R,'light');title(R,'bulb',room(R,'Living room'));
+    hero(R,!L.on?'Off':k?String(L.kelvin):String(L.bri),!L.on?'':k?'K':'%',st);
+    seg(R,180,RAD.chipY,132,K.touch.chipH,['sun','kelvin'],k?1:0,[()=>act.mode('b'),()=>act.mode('k')]);hit(R,180,RAD.heroY,70,act.tap)},
+  climate(R){const X=R.m.climate,C=R.C,st=R.u.na?'na':X.mode==='off'?'off':'on';const v=(dv(R,'ct',X.set)-16)/12,col=X.mode==='eco'?C.ok:C.heat;
+    bg(R,{lens:1});ind(R,v,Object.assign(io(R),{col,st,mark:(X.cur-16)/12}));topDots(R,'climate');title(R,'thermo',room(R,'Living room'));hero(R,X.set.toFixed(1),'°C',st);
+    sub(R,[['thermo',X.cur.toFixed(1)+'°'],['drop',X.hum+'%']]);const md=R.T.id==='kids'?['lock','18–23°']:{heat:['flame','Heat'],eco:['leaf','Eco'],off:['power','Off']}[X.mode];chip(R,180,RAD.chipY,R.T.id==='kids'?150:124,K.touch.chipH,md[0],md[1],R.u.na?'disabled':'default',act.cmode);hit(R,180,RAD.heroY,70,act.tap)},
+  media(R){const X=R.m.media,C=R.C,st=stOf(R,1),o=io(R),v=dv(R,'mv',X.vol)/100;bg(R);ind(R,v,Object.assign(o,{col:C.media,st}));topDots(R,'media');
+    if(o.adj&&!R.static){title(R,'vol','Volume');hero(R,String(X.vol),'',st)}
+    else{tc(R,clipT(R,X.title,'title',220),180,112,'title',st==='na'?C.fg3:C.fg1);tc(R,clipT(R,X.artist,'caption',200),180,146,'caption',C.fg2);
+      const dis=st==='na';btn(R,180,212,42,X.playing?'pause':'play',dis?'disabled':R.now-R.u.press<160?'pressed':'active',34,act.tap);btn(R,92,212,30,'prev',dis?'disabled':'default',24,act.prev);btn(R,268,212,30,'next',dis?'disabled':'default',24,act.next)}
+    sub(R,[['vol',st==='na'?'—':String(X.vol)]],RAD.chipY)},
+  shutter(R){const X=R.m.shutter,C=R.C,st=stOf(R,1),mv=Math.abs(X.actual-X.target)>.5,v=dv(R,'st',X.target)/100;bg(R,{lens:1});
+    ind(R,v,Object.assign(io(R),{col:C.shutter,st,mark:mv?X.actual/100:null,dir:'down',hv:1-X.actual/100,hmark:mv?1-X.target/100:null}));topDots(R,'shutter');title(R,'shutter',room(R,'Bedroom'));hero(R,String(Math.round(X.target)),'%',st);
+    if(st!=='na')sub(R,mv?[[X.actual<X.target?'up':'down',Math.round(X.actual)+'%']]:[['sun',X.target>=100?'Open':X.target<=0?'Closed':'Partly open']]);
+    const ds=st==='na'?'disabled':'default';btn(R,146,RAD.chipY,24,'up',ds,24,act.open);btn(R,214,RAD.chipY,24,'down',ds,24,act.close);hit(R,180,RAD.heroY,70,act.tap)},
+  energy(R){if(R.T.id==='kids'){const E=R.m.energy,st=stOf(R,1),pct=Math.round(clamp(E.solar/E.home,0,1)*100);bg(R);ind(R,dv(R,'ek',pct/100),Object.assign(io(R),{col:R.C.solar,st}));title(R,'sun','Sun power');hero(R,String(pct),'%',st);sub(R,[['home','from the sun']]);hit(R,180,RAD.heroY,70,act.tap);return}
+    const E=R.m.energy,C=R.C,st=stOf(R,1),i=E.view;const V=[['home','Home',E.home,'kW',E.home/5,C.fg1],['solar','Solar',E.solar,'kW',E.solar/6,C.solar],['plug','Grid',Math.abs(E.grid),'kW',Math.abs(E.grid)/5,E.grid<0?C.ok:C.grid],['battery','Battery',E.batt,'%',E.batt/100,C.battery]][i];
+    const subs=[[['solar',E.solar.toFixed(1)+' kW'],['plug',E.grid.toFixed(1)+' kW']],[['sun',E.today.toFixed(1)+' kWh today']],[[E.grid<0?'up':'down',E.grid<0?'Export':'Import']],[['bolt','Idle']]][i];
+    bg(R,{lens:1});ind(R,dv(R,'e'+i,V[4]),Object.assign(io(R),{col:V[5],st}));topDots(R,'energy');title(R,V[0],V[1]);hero(R,V[3]==='%'?String(V[2]):V[2].toFixed(2),V[3],st);if(st!=='na')sub(R,subs);dots(R,4,i,RAD.chipY);hit(R,180,RAD.heroY,70,act.tap)},
+  nav(R){NAVR[R.T.id](R)},
+  weather(R){const W=R.m.weather,C=R.C,st=stOf(R,1),i=W.view,d=W.days[i],kid=R.T.id==='kids';const v=dv(R,'w'+i,(d.t+10)/45);bg(R,{lens:1});ind(R,v,Object.assign(io(R),{col:tcol(C,d.t),st}));topDots(R,'weather');
+    if(kid){ico(R,d.c,180,100,58,st==='na'?C.fg3:C.fg1);hero(R,String(d.t),'°',st,196)}else{title(R,d.c,wxLabel(R,i));hero(R,String(d.t),'°',st)}
+    if(st!=='na')sub(R,[['up',d.hi+'°'],['down',d.lo+'°'],['drop',d.p+'%']],kid?256:RAD.subY);
+    if(kid)tc(R,wxLabel(R,i),180,RAD.chipY+2,'label',C.fg2);else dots(R,3,i,RAD.chipY);hit(R,180,RAD.heroY,70,act.tap)},
+  standby(R){const{c,T,C}=R,night=R.mode==='night';const d=R.static?new Date(2026,11,2,7,42):new Date();const hh=String(d.getHours()).padStart(2,'0'),mm=String(d.getMinutes()).padStart(2,'0'),mi=d.getMinutes(),w=R.m.weather.days[0];bg(R);
+    if(T.id==='drive')for(let i=0;i<60;i++)ark(c,170,rad(-90+i*6+.8),rad(-90+i*6+5.2),4,i===mi?C.accent:i<mi?C.fg3:C.track,'butt');
+    if(T.id==='precision')for(let i=0;i<60;i++)rline(c,158,i%5?165:170,rad(-90+i*6),i===mi?3:1.25,i===mi?C.accent:i<mi?C.fg2:C.fg3);
+    if(T.id==='hearth'){c.fillStyle=mix(tcol(C,w.t),C.bg,C.fillMix*.55);c.fillRect(0,296,360,64)}
+    if(T.id==='glass')ring(c,180,180,150,1,C.line);
+    if(T.id==='kids'){if(night){ico(R,'moon',180,98,44,C.fg2);tc(R,hh+':'+mm,180,186,'hero',C.fg2);sub(R,[[w.c,w.t+'°']],262,C.fg3)}else{ico(R,w.c,180,94,64,C.fg1);tc(R,hh+':'+mm,180,190,'hero',C.fg1);sub(R,[['up',w.hi+'°'],['down',w.lo+'°'],['drop',w.p+'%']],264)}hit(R,180,180,120,act.tap);return}
+    tc(R,hh+':'+mm,180,night?168:158,'hero',night?C.fg2:C.fg1);
+    if(night)sub(R,[[w.c,w.t+'°']],242,C.fg3);
+    else{tc(R,d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}),180,216,'caption',C.fg2);wxRow(R,w,262)}
+    hit(R,180,180,120,act.tap)}
+};
+const NAVR={
+  glass(R){const{c,C,u}=R,NL=navList(R.T.id),f=dv(R,'nf',u.focus);bg(R,{lens:1,ly:180,lr:72});NL.forEach((it,i)=>{const p=pol(122,rad(-90+i*360/NL.length)),q=clamp(1-Math.abs(i-f),0,1),r=28+q*8;plate(R,p[0],p[1],r*2,r*2,q>.5?'pressed':'default',true);if(q>.5)ring(c,p[0],p[1],r,2,C.accent);ico(R,it[1],p[0],p[1],22+q*6,q>.5?C.fg1:C.fg2);hit(R,p[0],p[1],r,()=>act.navTo(i),it[2])});const it=NL[u.focus];tc(R,it[2],180,170,'title',C.fg1);tc(R,navStat(R.m,it[0]),180,204,'caption',C.fg2);hit(R,180,180,60,act.tap)},
+  drive(R){const{c,C,u}=R,NL=navList(R.T.id),f=dv(R,'nf',u.focus);bg(R);c.fillStyle=C.surface;shapePath(c,180,180,272,72,'chamfer');c.fill();c.fillStyle=C.accent;c.fillRect(44,152,4,56);
+    NL.forEach((it,i)=>{const d=i-f,ad=Math.abs(d);if(ad>2.4)return;const y=180+d*74,s=1-Math.min(ad,2)*.22,col=ad<.5?C.fg1:ad<1.5?C.fg2:C.fg3;ico(R,it[1],86,y,30*s,ad<.5?C.accent:col);const foc=ad<.5;tc(R,it[2],116,foc?y-11:y,'title',col,'left',s);if(foc)tc(R,navStat(R.m,it[0]),116,y+19,'caption',C.fg2,'left')});
+    const a0=rad(-28),a1=rad(28),t=f/(NL.length-1),am=a0+(a1-a0)*t;ark(c,169,a0,a1,3,C.track,'butt');ark(c,169,am-rad(4),am+rad(4),5,C.accent,'butt');
+    hit(R,180,180,56,act.tap);if(u.focus>0)hitR(R,180,106,200,64,()=>act.navTo(u.focus-1),'prev');if(u.focus<NL.length-1)hitR(R,180,254,200,64,()=>act.navTo(u.focus+1),'next')},
+  precision(R){const{c,C,u}=R,NL=navList(R.T.id),stp=360/NL.length,f=dv(R,'nf',u.focus);bg(R);for(let i=0;i<60;i++)rline(c,166,i%10===0?172:169,rad(i*6),1,C.fg3);const fa=rad(-90+f*stp);ark(c,159,fa-rad(18),fa+rad(18),4,C.accent,'butt');
+    NL.forEach((it,i)=>{const p=pol(122,rad(-90+i*stp)),on=i===u.focus;if(on){c.lineWidth=2;c.strokeStyle=C.accent;shapePath(c,p[0],p[1],58,58,'rect');c.stroke()}ico(R,it[1],p[0],p[1],28,on?C.fg1:C.fg2);hit(R,p[0],p[1],30,()=>act.navTo(i),it[2])});
+    const it=NL[u.focus];tc(R,it[2],180,170,'title',C.fg1);tc(R,navStat(R.m,it[0]),180,204,'caption',C.fg2);hit(R,180,180,56,act.tap)},
+  hearth(R){const{c,C,u}=R,NL=navList(R.T.id),it=NL[u.focus],col=navCol(C,it[0]);c.fillStyle=mix(col,C.bg,C.fillMix+.1);c.fillRect(0,0,360,360);ico(R,it[1],180,138,76,C.fg1);tc(R,it[2],180,222,'title',C.fg1);tc(R,navStat(R.m,it[0]),180,258,'caption',C.fg2);dots(R,NL.length,u.focus,RAD.chipY+6);hit(R,180,170,90,act.tap)},
+  kids(R){const{c,C,u}=R,NL=navList('kids'),n=NL.length,f=dv(R,'nf',u.focus),night=R.mode==='night';bg(R);NL.forEach((it,i)=>{const p=pol(116,rad(-90+i*360/n)),q=clamp(1-Math.abs(i-f),0,1),r=30+q*10,col=navCol(C,it[0]);dot(c,p[0],p[1],r,q>.5?col:C.surface);if(q<=.5)ring(c,p[0],p[1],r,2,C.line);ico(R,it[1],p[0],p[1],26+q*8,q>.5?(night?C.bg:'#FFFFFF'):C.fg2);hit(R,p[0],p[1],r,()=>act.navTo(i),it[2])});tc(R,NL[u.focus][2],180,180,'title',C.fg1);hit(R,180,180,56,act.tap)}
+};
+
+function draw(ctx,res,T,mode,scr,m,u,now,stat,fn){const C=T.modes[mode];const R={c:ctx,T,C,m,u,now,static:stat,hits:[],mode};ctx.setTransform(res/360,0,0,res/360,0,0);ctx.clearRect(0,0,360,360);ctx.save();ctx.beginPath();ctx.arc(180,180,180,0,TAU);ctx.clip();if(fn)fn(R);else SCR[scr](R);ctx.restore();return R}
+function overlays(R){const c=R.c,a='rgba(255,79,0,0.95)';c.save();
+  if(ST.grid){for(let i=0;i<12;i++)rline(c,0,180,rad(i*30),1,'rgba(255,79,0,.4)');[RAD.safe,146,96].forEach(r=>ring(c,180,180,r,1,'rgba(255,79,0,.55)',[2,4]));[RAD.titleY,RAD.heroY,RAD.subY,RAD.chipY].forEach(y=>{c.beginPath();c.moveTo(0,y);c.lineTo(360,y);c.lineWidth=1;c.strokeStyle='rgba(0,150,255,.55)';c.stroke()})}
+  if(ST.safe){c.fillStyle='rgba(255,79,0,.2)';c.beginPath();c.arc(180,180,180,0,TAU);c.arc(180,180,RAD.safe,0,TAU,true);c.fill();ring(c,180,180,RAD.safe,1.5,a,[5,4])}
+  if(ST.touch)R.hits.forEach(h=>{c.fillStyle='rgba(0,160,255,.16)';c.strokeStyle='rgba(0,160,255,.9)';c.lineWidth=1.5;c.beginPath();if(h.w)c.rect(h.x-h.w/2,h.y-h.h/2,h.w,h.h);else c.arc(h.x,h.y,h.r,0,TAU);c.fill();c.stroke()});
+  c.restore()}
+
+/* actions */
+const TIM={};
+function addLog(inp,out,kind){U.log.unshift({t:new Date().toLocaleTimeString('en-GB'),inp,out,kind});U.log.length=Math.min(U.log.length,14);U.logDirty=true}
+function fmtCall(svc,data){return svc+'  '+Object.entries(data).map(e=>e[0]+': '+e[1]).join(', ')}
+function call(key,svc,data){clearTimeout(TIM[key]);TIM[key]=setTimeout(()=>{addLog('after '+K.rotary.debounceMs+' ms quiet',fmtCall(svc,data),'ha');U.pend=performance.now()+450},K.rotary.debounceMs)}
+function callNow(src,svc,data){addLog(src,fmtCall(svc,data),'ha');U.pend=performance.now()+450}
+function rotLog(n,x){const l=U.log[0],now=performance.now(),out=SNAMES[U.scr]+(x?' · '+x:'');if(l&&l.kind==='rot'&&now-l.n<600&&l.scr===U.scr){l.sum+=n;l.det++;l.n=now;l.inp='Turn '+(l.sum>0?'+':'')+l.sum+' ('+l.det+' detents)';l.out=out;U.logDirty=true;return}U.log.unshift({t:new Date().toLocaleTimeString('en-GB'),kind:'rot',sum:n,det:1,n:now,scr:U.scr,inp:'Turn '+(n>0?'+':'')+n,out});U.log.length=Math.min(U.log.length,14);U.logDirty=true}
+function touchIn(){const n=performance.now();if(n-U.lastIn>700)U.peak=0;U.lastIn=n;return n}
+const snapC=document.createElement('canvas'),tmpC=document.createElement('canvas'),cleanC=document.createElement('canvas');
+function startTr(kind,dir){const T=D.themes[ST.theme];kind=kind||T.motion.screen;if(kind==='sweep'){U.tr=null;return}snapC.width=cleanC.width;snapC.height=cleanC.height;snapC.getContext('2d').drawImage(cleanC,0,0);U.tr={t0:performance.now(),kind,dir:dir||1,dur:T.motion.screenMs}}
+function sweep(s){const z={weather:{w0:0,w1:0,w2:0},light:{lb:0,lk:2200},climate:{ct:16},media:{mv:0},shutter:{st:0},energy:{e0:0,e1:0,e2:0,e3:0}}[s];if(z)Object.assign(DV,z)}
+function go(scr,dir){if(scr===U.scr)return;startTr(null,dir);if(D.themes[ST.theme].motion.screen==='sweep')sweep(scr);U.scr=scr;if(DOMS_ALL.includes(scr))U.lastDom=scr;syncJump()}
+function wake(){go(U.lastDom||'light',1)}
+function navTo(i){i=clamp(i,0,navList().length-1);if(i===U.focus)return;if(ST.theme==='hearth')startTr('fade');U.focus=i}
+function rotate(d){const now=touchIn(),gap=now-U.lastDet;U.lastDet=now;let m=gap<K.rotary.accelFastMs?5:gap<K.rotary.accelMs?2:1;U.ring+=d*15;knurl.style.transform='rotate('+U.ring+'deg)';U.flash=now;
+  if(U.scr==='standby'){addLog('Turn','Wake; first detent swallowed','ui');wake();return}
+  if(U.na&&U.scr!=='nav'){addLog('Turn','Ignored: entity unavailable','ui');return}
+  U.lastRot=now;const s=U.scr,KL=ST.theme==='kids'?D.themes.kids.limits:null,kn=ST.mode==='night';if(KL)m=1;
+  let limMsg='';const lim=(raw,lo,hi)=>{const v=clamp(raw,lo,hi);if(KL&&v!==raw)limMsg='parent limit '+lo+'–'+hi;return v};
+  if(s==='light'){const L=M.light;if(L.mode==='k'){if(!L.on)return;L.kelvin=clamp(L.kelvin+d*K.steps.kelvin*m,2200,6500);call('lk','light.turn_on',{entity_id:'light.living_room',color_temp_kelvin:L.kelvin})}else{const st=KL?KL.steps.light:K.steps.light,lo=KL?KL.bri[0]:0,hi=KL?(kn?KL.night.bri:KL.bri[1]):100;if(!L.on&&d>0){L.on=true;L.bri=KL?lo-st:0}L.bri=lim(L.bri+d*st*m,lo,hi);if(!KL&&L.bri===0)L.on=false;call('lb','light.turn_on',{entity_id:'light.living_room',brightness_pct:L.bri})}}
+  else if(s==='climate'){const X=M.climate;if(X.mode==='off'){addLog('Turn','Ignored: heating is off','ui');return}const r2=KL?KL.set:[16,28];X.set=lim(Math.round((X.set+d*K.steps.climate*Math.min(m,2))*2)/2,r2[0],r2[1]);call('ct','climate.set_temperature',{entity_id:'climate.living_room',temperature:X.set.toFixed(1)})}
+  else if(s==='media'){const X=M.media,st=KL?KL.steps.volume:K.steps.volume,hi=KL?(kn?KL.night.vol:KL.vol[1]):100;X.vol=lim(X.vol+d*st*m,0,hi);call('mv','media_player.volume_set',{entity_id:'media_player.kitchen',volume_level:(X.vol/100).toFixed(2)})}
+  else if(s==='shutter'){const X=M.shutter;X.target=clamp(X.target+d*(KL?KL.steps.shutter:K.steps.shutter)*Math.min(m,2),0,100);call('st','cover.set_cover_position',{entity_id:'cover.bedroom',position:X.target})}
+  else if(s==='energy'){if(KL)return;const E=M.energy;E.view=clamp(E.view+d,0,3)}
+  else if(s==='weather'){M.weather.view=clamp(M.weather.view+d,0,2)}
+  else if(s==='nav')navTo(U.focus+d);
+  rotLog(d*m,limMsg)}
+function press(src){src=src||'Press';const now=touchIn();U.press=now;const s=U.scr;
+  if(s==='standby'){addLog(src,'Wake','ui');wake();return}
+  if(s==='nav'){const it=navList()[U.focus];addLog(src,'Open '+it[2],'ui');go(it[0]);return}
+  if(U.na){addLog(src,'Ignored: entity unavailable','ui');return}
+  if(s==='light'){const L=M.light;L.on=!L.on;if(L.on&&L.bri===0)L.bri=40;callNow(src,'light.toggle',{entity_id:'light.living_room'})}
+  else if(s==='climate'){const X=M.climate;X.mode=X.mode==='off'?'heat':'off';callNow(src,'climate.set_hvac_mode',{entity_id:'climate.living_room',hvac_mode:X.mode})}
+  else if(s==='media'){M.media.playing=!M.media.playing;callNow(src,'media_player.media_play_pause',{entity_id:'media_player.kitchen'})}
+  else if(s==='shutter'){const X=M.shutter;if(Math.abs(X.actual-X.target)>.5){X.target=Math.round(X.actual);callNow(src,'cover.stop_cover',{entity_id:'cover.bedroom'})}else{X.target=X.target>0?0:100;callNow(src,X.target?'cover.open_cover':'cover.close_cover',{entity_id:'cover.bedroom'})}}
+  else if(s==='energy'){M.energy.view=(M.energy.view+1)%4;addLog(src,'Next energy view','ui')}
+  else if(s==='weather'){M.weather.view=(M.weather.view+1)%3;addLog(src,'Next forecast day','ui')}}
+function longPress(src){src=src||'Hold';touchIn();const s=U.scr;if(s==='standby'){addLog(src,'Wake','ui');wake()}else if(s==='nav'){addLog(src,'Standby','ui');go('standby')}else{U.focus=Math.max(0,navList().findIndex(n=>n[0]===s));addLog(src,'Back to menu','ui');go('nav',-1)}}
+function swipe(dx,dy){touchIn();const s=U.scr;if(s==='standby'){addLog('Swipe','Wake','ui');wake();return}if(Math.abs(dy)>Math.abs(dx)){if(dy>0&&s!=='nav')longPress('Swipe down');return}const d=dx<0?1:-1;if(s==='nav'){navTo(U.focus+d);return}const L=domList(ST.theme),i=L.indexOf(s);if(i<0)return;const j=clamp(i+d,0,L.length-1);if(j!==i){addLog('Swipe',(d>0?'Next: ':'Previous: ')+SNAMES[L[j]],'ui');go(L[j],d)}}
+const act={
+  tap:()=>press('Tap'),
+  mode:k=>{touchIn();if(M.light.mode!==k){M.light.mode=k;addLog('Tap',k==='k'?'Turning now sets warmth':'Turning now sets brightness','ui')}},
+  cmode:()=>{touchIn();if(U.na)return;if(ST.theme==='kids'){addLog('Tap','Locked: ask a grown-up (18–23 °C)','ui');return}const X=M.climate,nx={heat:'eco',eco:'off',off:'heat'}[X.mode];X.mode=nx;if(nx==='eco')callNow('Tap','climate.set_preset_mode',{entity_id:'climate.living_room',preset_mode:'eco'});else callNow('Tap','climate.set_hvac_mode',{entity_id:'climate.living_room',hvac_mode:nx})},
+  prev:()=>{touchIn();callNow('Tap','media_player.media_previous_track',{entity_id:'media_player.kitchen'})},
+  next:()=>{touchIn();callNow('Tap','media_player.media_next_track',{entity_id:'media_player.kitchen'})},
+  open:()=>{touchIn();M.shutter.target=100;callNow('Tap','cover.open_cover',{entity_id:'cover.bedroom'})},
+  close:()=>{touchIn();M.shutter.target=0;callNow('Tap','cover.close_cover',{entity_id:'cover.bedroom'})},
+  navTo:i=>{touchIn();U.focus=i;press('Tap')}
+};
+
+/* main loop */
+const cv=$('#cv'),knurl=$('#knurl'),dev=$('#dev'),stage=$('#stage');
+const ctx=cv.getContext('2d',{willReadFrequently:true});
+let HITS=[],prevPx=null,tiles=null,lastT=performance.now(),eT=0,statT=0,lastDirty=0,changed=0,chgT=performance.now(),chgRate=0,lastBL='';
+function compose(res,now){const tr=U.tr,p=clamp((now-tr.t0)/tr.dur,0,1),e=1-(1-p)**3;tmpC.width=res;tmpC.height=res;tmpC.getContext('2d').drawImage(cv,0,0);ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,res,res);
+  if(snapC.width!==res){ctx.drawImage(tmpC,0,0);U.tr=null;return}
+  if(tr.kind==='slide'){ctx.drawImage(snapC,-tr.dir*e*res,0);ctx.drawImage(tmpC,tr.dir*(1-e)*res,0)}
+  else if(tr.kind==='scale'){ctx.drawImage(snapC,0,0);ctx.globalAlpha=e;const s=.92+.08*e,o=res*(1-s)/2;ctx.drawImage(tmpC,o,o,res*s,res*s);ctx.globalAlpha=1}
+  else{ctx.drawImage(snapC,0,0);ctx.globalAlpha=e;ctx.drawImage(tmpC,0,0);ctx.globalAlpha=1}
+  if(p>=1)U.tr=null}
+function tick(now){const S=M.shutter;if(Math.abs(S.actual-S.target)>.01){const sp=10*FDT/1000;S.actual+=clamp(S.target-S.actual,-sp,sp)}
+  if(now-eT>4000){eT=now;const E=M.energy;E.solar=+clamp(E.solar+(Math.random()-.5)*.2,2.4,3.8).toFixed(2);E.home=+clamp(E.home+(Math.random()-.5)*.16,1.2,2.6).toFixed(2);E.grid=+(E.home-E.solar).toFixed(2)}
+  if(ST.idle>0&&U.scr!=='standby'&&now-U.lastIn>ST.idle*1000){go('standby');addLog('Idle '+ST.idle+' s','Standby; backlight '+Math.round(D.themes[ST.theme].modes[ST.mode].backlight*100)+' %','ui')}}
+function frame(now){FDT=Math.min(64,now-lastT);lastT=now;tick(now);const T=D.themes[ST.theme],res=ST.res;
+  if(cv.width!==res){cv.width=res;cv.height=res;prevPx=null}
+  if(!$('#v-simulator').classList.contains('on')){requestAnimationFrame(frame);return}
+  const R=draw(ctx,res,T,ST.mode,U.scr,M,U,now,false);HITS=R.hits;
+  if(U.tr)compose(res,now);
+  const img=ctx.getImageData(0,0,res,res),d=img.data;
+  if(ST.q565){for(let i=0;i<d.length;i+=4){d[i]&=0xF8;d[i+1]&=0xFC;d[i+2]&=0xF8}ctx.putImageData(img,0,0)}
+  const a=new Uint32Array(d.buffer);
+  if(prevPx&&prevPx.length===a.length){const TS=8,tn=Math.ceil(res/TS);if(!tiles||tiles.length!==tn*tn)tiles=new Uint8Array(tn*tn);else tiles.fill(0);let cnt=0;for(let y=0;y<res;y++){const o=y*res,ty=(y/TS|0)*tn;for(let x=0;x<res;x++){if(a[o+x]!==prevPx[o+x]){const ti=ty+(x/TS|0);if(!tiles[ti]){tiles[ti]=1;cnt++}x=((x/TS|0)+1)*TS-1}}}lastDirty=Math.min(1,cnt*TS*TS/(res*res));if(lastDirty>0)changed++;U.peak=Math.max(U.peak,lastDirty)}
+  prevPx=a.slice();
+  cleanC.width=res;cleanC.height=res;cleanC.getContext('2d').drawImage(cv,0,0);
+  ctx.setTransform(res/360,0,0,res/360,0,0);overlays(R);
+  if(now-chgT>1000){chgRate=changed*1000/(now-chgT);changed=0;chgT=now}
+  if(now-statT>200){statT=now;stats(T)}
+  requestAnimationFrame(frame)}
+function stats(T){const res=ST.res,ms=a=>(a*res*res*2/20e6*1000).toFixed(1)+' ms';const rows=[['This frame',lastDirty,(lastDirty*100).toFixed(0)+' %'],['Peak, last input',U.peak,(U.peak*100).toFixed(0)+' %'],['Flush of that peak',U.peak,ms(U.peak)],['Changed frames / s',Math.min(chgRate/60,1),chgRate.toFixed(0)]];
+  $('#meters').innerHTML=rows.map(r=>'<div class="meter"><span>'+r[0]+'</span><i><b style="width:'+(r[1]*100).toFixed(1)+'%"></b></i><span>'+r[2]+'</span></div>').join('');
+  const bl=ST.bl?'brightness('+(0.3+0.7*T.modes[ST.mode].backlight*(U.scr==='standby'?.5:1)).toFixed(2)+')':'';if(bl!==lastBL){cv.style.filter=bl;lastBL=bl}
+  if(U.logDirty){U.logDirty=false;$('#log').innerHTML=U.log.map(l=>'<li class="'+(l.kind==='ha'?'ha':'')+'"><em>'+esc(l.t)+'</em> '+esc(l.inp)+' → <b>'+esc(l.out)+'</b></li>').join('')||'<li><em>Turn the ring to begin.</em></li>'}}
+
+/* input wiring */
+function tapAt(x,y){for(let i=HITS.length-1;i>=0;i--){const h=HITS[i];const ok=h.w?Math.abs(x-h.x)<=h.w/2&&Math.abs(y-h.y)<=h.h/2:Math.hypot(x-h.x,y-h.y)<=h.r;if(ok){h.fn();return}}}
+let pd=null;
+cv.addEventListener('pointerdown',e=>{e.stopPropagation();cv.setPointerCapture(e.pointerId);pd={x:e.clientX,y:e.clientY,moved:false,long:false};pd.timer=setTimeout(()=>{if(pd&&!pd.moved){pd.long=true;longPress('Long touch')}},K.press.longMs)});
+cv.addEventListener('pointermove',e=>{if(pd&&Math.hypot(e.clientX-pd.x,e.clientY-pd.y)>8){pd.moved=true;clearTimeout(pd.timer)}});
+cv.addEventListener('pointerup',e=>{if(!pd)return;clearTimeout(pd.timer);const p=pd;pd=null;if(p.long)return;const r=cv.getBoundingClientRect(),k=r.width/360,dx=(e.clientX-p.x)/k,dy=(e.clientY-p.y)/k;if(Math.hypot(dx,dy)>40)swipe(dx,dy);else tapAt((e.clientX-r.left)/k,(e.clientY-r.top)/k)});
+cv.addEventListener('pointercancel',()=>{if(pd)clearTimeout(pd.timer);pd=null});
+let rd=null;const angOf=e=>{const r=dev.getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI};
+dev.addEventListener('pointerdown',e=>{if(e.target===cv)return;dev.setPointerCapture(e.pointerId);rd={a:angOf(e),acc:0};e.preventDefault()});
+dev.addEventListener('pointermove',e=>{if(!rd)return;const a=angOf(e);let da=a-rd.a;if(da>180)da-=360;if(da<-180)da+=360;rd.a=a;rd.acc+=da;while(rd.acc>=15){rd.acc-=15;rotate(1)}while(rd.acc<=-15){rd.acc+=15;rotate(-1)}});
+['pointerup','pointercancel'].forEach(t=>dev.addEventListener(t,()=>{rd=null}));
+let wacc=0;dev.addEventListener('wheel',e=>{e.preventDefault();wacc+=e.deltaY;while(wacc>=40){wacc-=40;rotate(1)}while(wacc<=-40){wacc+=40;rotate(-1)}},{passive:false});
+$('#b-cw').onclick=()=>rotate(1);$('#b-ccw').onclick=()=>rotate(-1);
+let pt=null;const pb=$('#b-press');
+pb.addEventListener('pointerdown',()=>{if(!ST.push)return;pb.classList.add('down');pt={long:false,t:setTimeout(()=>{pt.long=true;longPress('Hold')},K.press.longMs)}});
+const pUp=()=>{pb.classList.remove('down');if(!pt)return;clearTimeout(pt.t);if(!pt.long)press('Press');pt=null};
+pb.addEventListener('pointerup',pUp);pb.addEventListener('pointerleave',()=>{if(pt){clearTimeout(pt.t);pt=null;pb.classList.remove('down')}});
+let kt=null;
+document.addEventListener('keydown',e=>{if(!$('#v-simulator').classList.contains('on'))return;const tg=e.target.tagName;if(tg==='INPUT'||tg==='SELECT'||tg==='TEXTAREA')return;if(tg==='BUTTON'&&(e.key==='Enter'||e.key===' '))return;
+  if(e.key==='ArrowRight'||e.key==='ArrowUp'){e.preventDefault();rotate(1)}else if(e.key==='ArrowLeft'||e.key==='ArrowDown'){e.preventDefault();rotate(-1)}
+  else if((e.key==='Enter'||e.key===' ')&&!e.repeat&&ST.push){e.preventDefault();kt={long:false,t:setTimeout(()=>{kt.long=true;longPress('Hold Enter')},K.press.longMs)}}
+  else if(e.key==='Escape'||e.key==='Backspace'){e.preventDefault();longPress('Esc')}});
+document.addEventListener('keyup',e=>{if((e.key==='Enter'||e.key===' ')&&kt){clearTimeout(kt.t);if(!kt.long)press('Enter');kt=null}});
+const SCRS=['light','climate','media','shutter','weather','energy','nav','standby'];
+$('#jump').innerHTML=SCRS.map(s=>'<button class="btn" data-s="'+s+'">'+SNAMES[s]+'</button>').join('');
+$('#jump').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;touchIn();go(b.dataset.s)});
+function syncJump(){$$('#jump button').forEach(b=>b.setAttribute('aria-current',b.dataset.s===U.scr))}
+
+/* controls */
+function segCtl(id,key){const el=$(id);el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ST[key]=b.dataset.v;save();apply()})}
+segCtl('#c-theme','theme');segCtl('#c-mode','mode');segCtl('#c-size','size');
+[['#c-q565','q565'],['#c-bl','bl'],['#c-safe','safe'],['#c-touch','touch'],['#c-grid','grid'],['#c-push','push'],['#c-na','na']].forEach(([id,k])=>{$(id).addEventListener('change',e=>{if(k==='na')U.na=e.target.checked;else ST[k]=e.target.checked;save();apply()})});
+$('#c-res').addEventListener('change',e=>{const v=e.target.value;if(v==='custom'){$('#c-resc').hidden=false;$('#c-resc').value=ST.res;$('#c-resc').focus()}else{ST.res=+v;$('#c-resc').hidden=true;save();apply()}});
+$('#c-resc').addEventListener('change',e=>{ST.res=clamp(Math.round((+e.target.value||360)/2)*2,120,800);e.target.value=ST.res;save();apply()});
+$('#c-idle').addEventListener('change',e=>{ST.idle=+e.target.value;save()});
+$('#c-dist').addEventListener('change',e=>{ST.dist=+e.target.value;save();renderTokens()});
+$('#c-pxmm').addEventListener('input',e=>{ST.pxmm=+e.target.value;save();sizeDevice()});
+function sizeDevice(){const res=ST.res;let dd;if(ST.size==='phys')dd=D.meta.diameterMM*ST.pxmm;else if(ST.size==='1x')dd=res;else if(ST.size==='2x')dd=res*2;else dd=Math.max(180,Math.min(400,(stage.clientWidth||400)*.7));document.documentElement.style.setProperty('--dd',dd.toFixed(1)+'px');$('#calib').hidden=ST.size!=='phys';$('#c-pxmm').value=ST.pxmm;$('#cardbar').style.width=(85.6*ST.pxmm).toFixed(0)+'px';cv.classList.toggle('pix',dd>=res)}
+let dirtyStatic=true;
+function apply(){[['#c-theme','theme'],['#c-mode','mode'],['#c-size','size']].forEach(([id,k])=>$$(id+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===ST[k])));
+  const known=['240','320','360','412','466','480'].includes(String(ST.res));$('#c-res').value=known?String(ST.res):'custom';$('#c-resc').hidden=known;if(!known)$('#c-resc').value=ST.res;
+  $('#c-q565').checked=ST.q565;$('#c-bl').checked=ST.bl;$('#c-safe').checked=ST.safe;$('#c-touch').checked=ST.touch;$('#c-grid').checked=ST.grid;$('#c-push').checked=ST.push;$('#c-na').checked=U.na;$('#c-idle').value=String(ST.idle);$('#c-dist').value=String(ST.dist);
+  U.focus=Math.min(U.focus,navList().length-1);pb.disabled=!ST.push;pb.title=ST.push?'':'No push switch: tap the screen centre instead';
+  lastBL='x';sizeDevice();syncJump();dirtyStatic=true;renderStatic()}
+
+/* static views */
+function mini(cnv,themeId,fn,scr,u){const res=ST.res;cnv.width=res;cnv.height=res;draw(cnv.getContext('2d'),res,D.themes[themeId],ST.mode,scr,DEF,u||SU,0,true,fn)}
+const GAL=[
+  ['Value indicator','Default','arc: main, indicator and knob parts',R=>{bg(R);ind(R,.64,{col:R.C.light,st:'on'});hero(R,'64','%','on')}],
+  ['Value indicator','Adjusting','knob grows; detent flash 80 ms',R=>{bg(R);ind(R,.64,{col:R.C.light,st:'on',adj:1,flash:1});hero(R,'64','%','on')}],
+  ['Value indicator','Pending','sent, Home Assistant not yet echoed',R=>{bg(R);ind(R,.64,{col:R.C.light,st:'on',pend:1});hero(R,'64','%','on')}],
+  ['Value indicator','Off','entity off: track only',R=>{bg(R);ind(R,.64,{col:R.C.light,st:'off'});hero(R,'Off','','off')}],
+  ['Value indicator','Unavailable','no value, no pointer, alert title',R=>{bg(R);ind(R,.64,{col:R.C.light,st:'na'});title(R,'alert','Unavailable',R.C.crit);hero(R,'','','na')}],
+  ['Value indicator','Setpoint + measured','second marker shows the room',R=>{bg(R);ind(R,(21.5-16)/12,{col:R.C.heat,st:'on',mark:(20.8-16)/12});hero(R,'21.5','°C','on')}],
+  ['Segmented control','Brightness','buttonmatrix, one_checked',R=>{bg(R);seg(R,180,180,132,46,['sun','kelvin'],0)}],
+  ['Segmented control','Warmth','checked state = accent',R=>{bg(R);seg(R,180,180,132,46,['sun','kelvin'],1)}],
+  ['Chip','Default','button + label',R=>{bg(R);chip(R,180,180,140,46,'flame','Heat','default')}],
+  ['Chip','Focused','state: focused',R=>{bg(R);chip(R,180,180,140,46,'flame','Heat','focused')}],
+  ['Chip','Pressed','state: pressed',R=>{bg(R);chip(R,180,180,140,46,'flame','Heat','pressed')}],
+  ['Chip','Active','state: checked',R=>{bg(R);chip(R,180,180,140,46,'flame','Heat','active')}],
+  ['Chip','Disabled','state: disabled',R=>{bg(R);chip(R,180,180,140,46,'flame','Heat','disabled')}],
+  ['Icon button','Primary','button, radius circle, checked',R=>{bg(R);btn(R,180,180,44,'play','active',34)}],
+  ['Icon button','Secondary','button, radius circle',R=>{bg(R);btn(R,180,180,34,'next','default',26)}],
+  ['Icon button','Pressed','state: pressed',R=>{bg(R);btn(R,180,180,34,'next','pressed',26)}],
+  ['Icon button','Disabled','state: disabled',R=>{bg(R);btn(R,180,180,34,'next','disabled',26)}],
+  ['Title','Icon + entity','label, icon glyph merged into font',R=>{bg(R);title(R,'bulb','Living room',null,180)}],
+  ['Readout row','Secondary values','two caption labels',R=>{bg(R);sub(R,[['thermo','20.8°'],['drop','48%']],180)}],
+  ['Page dots','3 of 4','obj, 4 to 7 px',R=>{bg(R);dots(R,4,2,180)}],
+  ['Domain dots','Media','outer rim, one dot per domain',R=>{bg(R);topDots(R,'media')}],
+  ['Weather readout','High, low, rain','three caption labels with icons',R=>{bg(R);sub(R,[['up','7°'],['down','1°'],['drop','30%']],180)}],
+  ['Navigation','Focus: Climate','pattern differs per direction',R=>{SCR.nav(Object.assign({},R,{u:Object.assign({},SU,{focus:1})}))}],
+  ['Standby','Clock','updates once a minute',R=>SCR.standby(R)]
+];
+function renderStatic(){const v=location.hash.slice(1)||'simulator';if(!dirtyStatic&&renderStatic.v===v+ST.theme+ST.mode+ST.res)return;renderStatic.v=v+ST.theme+ST.mode+ST.res;
+  if(v==='components'){const g=$('#gal');const IV={glass:'arc + pre-rendered knob image; lens is an alpha image',drive:'40 arc objects or a 41-frame image strip',precision:'arc: main, indicator and knob parts',hearth:'full-width obj, height = value',kids:'arc, width 26, rounded; knob = 3 face images'};g.innerHTML=GAL.map((x,i)=>'<figure><canvas data-i="'+i+'"></canvas><figcaption><b>'+x[0]+'</b> · '+x[1]+'<span>'+(i===0?IV[ST.theme]:x[2])+'</span></figcaption></figure>').join('');$$('#gal canvas').forEach(c=>mini(c,ST.theme,GAL[+c.dataset.i][3]));
+    $('#icons').innerHTML=Object.keys(IC).map(n=>'<div><canvas data-n="'+n+'"></canvas>'+n+'</div>').join('');$$('#icons canvas').forEach(c=>mini(c,ST.theme,R=>{bg(R);ico(R,c.dataset.n,180,180,170,R.C.fg1)}))}
+  if(v==='compare'){const th=Object.values(D.themes);let h='<div></div>'+th.map(t=>'<div class="h">'+t.name+'<span>'+t.label+'</span></div>').join('');SCRS.forEach(s=>{h+='<div class="r">'+SNAMES[s]+'</div>'+th.map(t=>'<canvas data-t="'+t.id+'" data-s="'+s+'" aria-label="'+t.name+' '+SNAMES[s]+'"></canvas>').join('')});$('#cmp').innerHTML=h;$$('#cmp canvas').forEach(c=>mini(c,c.dataset.t,null,c.dataset.s))}
+  if(v==='tokens')renderTokens();
+  if(v==='evaluation')renderEval();
+  if(v==='handoff')renderHandoff();
+  dirtyStatic=false}
+
+/* tokens */
+const ROLES=[['bg','Background'],['surface','Raised surface'],['surfaceHi','Pressed surface'],['track','Indicator track'],['line','Hairline, outline'],['fg1','Primary text','t'],['fg2','Secondary text','t'],['fg3','Disabled, tertiary'],['accent','Pointer, focus, active','g'],['onAccent','Text on accent','a'],['light','State: light','g'],['heat','State: heating','g'],['cool','State: cooling','g'],['media','State: media','g'],['shutter','State: shutters','g'],['solar','State: solar','g'],['grid','State: grid','g'],['battery','State: battery','g'],['ok','Feedback: ok','g'],['warn','Feedback: warning','g'],['crit','Feedback: critical','t']];
+function cell(C,k,need){const v=C[k],res=v.startsWith('rgba')?over(v,C.bg):v;let r='';if(need){const base=need==='a'?C.accent:C.bg,x=cr(res,base),min=need==='g'?3:4.5;r=' <span class="'+(x>=min?'pass':'fail')+'">'+x.toFixed(1)+':1</span>'}return'<span class="sw" style="background:'+res+'"></span><span class="v">'+v.replace('rgba','').replace(/\s/g,'')+'</span>'+r}
+function renderTokens(){const T=D.themes[ST.theme];$('#tok-title').textContent=T.name+' tokens';
+  $('#t-col').innerHTML='<thead><tr><th>Token</th><th>Role</th><th>Day</th><th>Night</th></tr></thead><tbody>'+ROLES.map(r=>'<tr><td><code>color/'+r[0]+'</code></td><td>'+r[1]+'</td><td>'+cell(T.modes.day,r[0],r[2])+'</td><td>'+cell(T.modes.night,r[0],r[2])+'</td></tr>').join('')+'<tr><td><code>backlight</code></td><td>Panel brightness</td><td class="v">'+Math.round(T.modes.day.backlight*100)+' %</td><td class="v">'+Math.round(T.modes.night.backlight*100)+' %</td></tr></tbody>';
+  const mmpx=D.meta.diameterMM/360,res=ST.res,dist=ST.dist*10;
+  $('#t-type').innerHTML='<thead><tr><th>Token</th><th class="n">Size</th><th class="n">Cap px</th><th class="n">Cap mm</th><th class="n">Angle</th></tr></thead><tbody>'+Object.entries(T.type).map(([k,[s,w]])=>{const capL=s*T.capH,mm=capL*mmpx,px=capL*res/360,am=2*Math.atan(mm/2/dist)*180/Math.PI*60,ok=am>=20?'pass':am>=16?'':'fail';return'<tr><td><code>type/'+k+'</code> <span style="color:var(--mute)">'+w+'</span></td><td class="n">'+s+'</td><td class="n'+(px<10?' fail':'')+'">'+px.toFixed(1)+'</td><td class="n">'+mm.toFixed(2)+'</td><td class="n '+ok+'">'+am.toFixed(1)+'′</td></tr>'}).join('')+'</tbody>';
+  const g=T.geom,mm=v=>(v*mmpx).toFixed(1)+' mm';const rows=[['radial/safe',RAD.safe+' (inner edge of the 8 px rim)'],['geom/arc',g.fill?'level fill, no arc':'r '+g.r+', width '+g.w+', '+(g.a1-g.a0)+'° sweep'],['radial/rows','title '+RAD.titleY+', hero '+RAD.heroY+', readout '+RAD.subY+', controls '+RAD.chipY],['space','4 · 8 · 12 · 16 · 24 · 32 · 48'],['touch/min',K.touch.min+' px = '+mm(K.touch.min)],['touch/chip-h',K.touch.chipH+' px, hit area grows to '+K.touch.min],['shape',T.shape],['icon/stroke',T.icon.w+' on a 24 grid, '+T.icon.cap+' caps'],['motion/tick',K.motion.tick+' ms detent flash'],['motion/value',T.motion.value+' ms tween'],['motion/screen',T.motion.screen+', '+T.motion.screenMs+' ms'],['rotary/detents',K.rotary.detentsPerRev+' per turn; ×2 under '+K.rotary.accelMs+' ms, ×5 under '+K.rotary.accelFastMs+' ms'],['rotary/debounce',K.rotary.debounceMs+' ms before sending; echo lock '+K.rotary.echoLockMs+' ms'],['press/long',K.press.longMs+' ms = back; no double press'],['steps','light 2 %, warmth 100 K, setpoint 0.5 °, volume 2 %, shutter 5 %'],['idle','standby after '+K.idle.standbyS+' s; first detent only wakes']];if(T.limits){const l=T.limits;rows.push(['limits/brightness',l.bri[0]+'–'+l.bri[1]+' %, after bedtime ≤ '+l.night.bri+' %'],['limits/setpoint',l.set[0]+'–'+l.set[1]+' °C, chip locked'],['limits/volume','≤ '+l.vol[1]+' %, after bedtime ≤ '+l.night.vol+' %'],['limits/steps','light '+l.steps.light+' %, volume '+l.steps.volume+' %, blinds '+l.steps.shutter+' %, no acceleration'],['limits/hidden','temperature and energy not in the menu; energy shows sun power'])}
+  $('#t-geo').innerHTML='<tbody>'+rows.map(r=>'<tr><td><code>'+r[0]+'</code></td><td>'+r[1]+'</td></tr>').join('')+'</tbody>'}
+const TOK=$('#tok-src').textContent.trim();$('#tok-pre').textContent=TOK;
+const YAML=$('#yaml-src').textContent.replace(/^\n+|\s+$/g,'');
+function copy(btn,txt,stat){btn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(txt);$(stat).textContent='Copied.'}catch(e){$(stat).textContent='Copy was blocked here; select the text below instead.'}})}
+copy($('#copy-tok'),TOK,'#copy-tok-s');copy($('#copy-yaml'),YAML,'#copy-yaml-s');
+
+/* evaluation */
+function renderEval(){const E=D.eval,ids=['glass','drive','precision','hearth'],tot=id=>E.scores[id].reduce((a,s,i)=>a+s*E.criteria[i][1],0)/5;
+  $('#t-score').innerHTML='<thead><tr><th>Criterion</th><th class="n">Weight</th>'+ids.map(i=>'<th class="n">'+D.themes[i].name+'</th>').join('')+'</tr></thead><tbody>'+E.criteria.map((c,ci)=>'<tr><td>'+c[0]+'</td><td class="n">'+c[1]+' %</td>'+ids.map(i=>'<td class="n">'+E.scores[i][ci]+'/5</td>').join('')+'</tr>').join('')+'</tbody>';
+  const best=ids.reduce((a,b)=>tot(a)>=tot(b)?a:b);$('#bars').innerHTML=ids.slice().sort((a,b)=>tot(b)-tot(a)).map(i=>'<div class="bar'+(i===best?' best':'')+'"><span>'+D.themes[i].name+'</span><i><b style="width:'+tot(i)+'%"></b></i><span>'+tot(i).toFixed(0)+'</span></div>').join('');
+  if(D.measured)$('#measured').textContent=D.measured}
+
+/* handoff */
+function renderHandoff(){
+  $('#t-fig').innerHTML='<thead><tr><th>Component set</th><th>Variant properties</th></tr></thead><tbody>'+[['ValueArc','Value 0–100 / 10 · State: Default, Adjusting, Pending, Off, Unavailable · Marker: none, measured'],['Hero','Content: Number, Text · Unit: %, °C, K, kW, none · State'],['Segmented','Items: 2, 3 · Active: 1, 2, 3'],['Chip','Icon: yes, no · State: Default, Focused, Pressed, Active, Disabled'],['IconButton','Size: S 48, M 60, L 84 · State'],['Title','Icon swap · Text'],['ReadoutRow','Items: 1, 2'],['NavDial','Focus: 1–6'],['PageDots','Count: 2–6 · Active'],['Screen','Domain: 7 · Theme mode via variables']].map(r=>'<tr><td><b>'+r[0]+'</b></td><td>'+r[1]+'</td></tr>').join('')+'</tbody>';
+  $('#t-lv').innerHTML='<thead><tr><th>Component</th><th>LVGL / ESPHome</th><th>Styling</th><th>Cost note</th></tr></thead><tbody>'+[['Value indicator','arc','main: arc_width 4, track colour · indicator: domain colour · knob: accent, pad 4','one arc; small invalidated area per detent'],['Tick scale','image','pre-rendered PNG per theme mode','static, never redraws'],['Hero value','label','f_hero, glyphs limited to digits . % ° K and Off','update text only on change'],['Unit','label','align_to hero, OUT_RIGHT_BOTTOM','static'],['Title','label','icon glyph merged into f_label with font extras','static'],['Segmented','buttonmatrix','one_checked; checked: accent bg, onAccent text','2 buttons'],['Chip','button + label','pressed, checked, focused, disabled state styles','radius 4, border 1.5'],['Icon button','button + label','radius CIRCLE, icon font','—'],['Readout row','2 labels','caption font, fg2','updates on HA state only'],['Dots','obj × n','6 × 6, radius 0','static per page'],['Navigation','6 buttons + arc','focus moves an arc segment, start/end angles','arc segment only'],['Standby','page + label + image','clock label, minute-tick image','one label per minute'],['Screen change','lvgl.page.show','no animation','one full redraw']].map(r=>'<tr>'+r.map((x,i)=>i===1?'<td><code>'+x+'</code></td>':'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody>';
+  $('#yaml').textContent=YAML}
+
+/* routing */
+function route(){let v=location.hash.slice(1);if(!['simulator','components','compare','tokens','evaluation','handoff'].includes(v))v='simulator';$$('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));$$('#tabs a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});dirtyStatic=true;renderStatic();if(v==='simulator')sizeDevice()}
+window.addEventListener('hashchange',route);
+let rz;new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(sizeDevice,80)}).observe(stage);
+U.na=false;document.getElementById('opts').open=window.innerWidth>700;apply();route();addLog('Ready','Turn the ring, press, or swipe the screen','ui');
+const fams=Object.values(D.themes).flatMap(t=>Object.values(t.type).map(x=>x[1]+' 20px "'+t.font.family+'"'));
+if(document.fonts&&document.fonts.load)Promise.all([...new Set(fams)].map(f=>document.fonts.load(f).catch(()=>0))).then(()=>{dirtyStatic=true;renderStatic();for(const k in PC)delete PC[k]});
+window.__orbit={U,M,ST,rotate,press,longPress,go,DV};
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

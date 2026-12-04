@@ -10,3 +10,6 @@ __pycache__/
 .release-pipeline/
 /release/public/build-metadata.json
 /release/public/sbom.cdx.json
+
+# USB lab configuration, flash backups and run evidence
+/.hil/

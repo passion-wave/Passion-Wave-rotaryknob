@@ -26,22 +26,34 @@ from .const import (
     CONF_BRIDGE_REGISTRATION_UNIQUE_ID,
     CONF_MA_CONFIG_ENTRY_ID,
     CONF_MEDIA_PLAYER,
+    CONF_ORBIT_PROFILE,
+    CONF_PRODUCT_NAME,
     CONF_S3_CONFIG_ENTRY_ID,
     CONF_S3_HOST,
     DOMAIN,
     ESPHOME_API_PORT,
     LIGHT_ENTITY_ORIGINAL_NAMES,
     LIGHT_SLOT_KEYS,
+    LIBRARY_EXCLUSION_KEYS,
     LIBRARY_FILTER_KEYS,
+    LIBRARY_MODE_KEYS,
     LIBRARY_SELECTION_LIMIT,
+    MEDIA_ALLOW_ALL_EXCEPT,
+    MEDIA_ALLOW_SELECTED,
     MEDIA_ENTITY_ORIGINAL_NAME,
-    SHOW_ALL,
+    ORBIT_PROFILE_ORIGINAL_NAME,
     S3_PROJECT_NAME,
     canonical_original_name,
     original_name_matches,
 )
-from .identity import s3_product_unique_id
-from .media import normalize_library_page
+from .entity import entity_by_original_name
+from .identity import (
+    logical_product_title,
+    normalized_product_name,
+    processor_titles,
+    s3_product_unique_id,
+)
+from .media import configured_media_uris, normalize_library_page
 from .pairing import (
     DiscoveredEndpoint,
     PairingError,
@@ -55,7 +67,10 @@ from .pairing import (
 
 
 def _connection_schema(
-    hass: HomeAssistant, defaults: dict[str, Any] | None = None
+    hass: HomeAssistant,
+    defaults: dict[str, Any] | None = None,
+    *,
+    owner_entry_id: str | None = None,
 ) -> vol.Schema:
     values = defaults or {}
 
@@ -76,11 +91,54 @@ def _connection_schema(
             return str(friendly_name)
         return entry.name or entry.original_name or entry.entity_id
 
+    def entry_host(entry: config_entries.ConfigEntry | None) -> str:
+        if entry is None:
+            return "host unbekannt / unknown"
+        return str(
+            getattr(entry, "data", {}).get("host") or "host unbekannt / unknown"
+        )
+
+    def identity_suffix(value: str | None) -> str:
+        compact = "".join(
+            character for character in str(value or "") if character.isalnum()
+        )
+        return compact[-6:].upper() if compact else "UNKNOWN"
+
+    def endpoint_label(
+        role: str,
+        name: str,
+        identity: str | None,
+        host: str,
+    ) -> str:
+        return f"{role} — {name} — ID {identity_suffix(identity)} — {host}"
+
     registration_options: list[selector.SelectOptionDict] = [
-        {"value": entry.entity_id, "label": entity_label(entry)}
+        {
+            "value": entry.entity_id,
+            "label": endpoint_label(
+                "BRIDGE / ESP32",
+                entity_label(entry),
+                getattr(
+                    hass.config_entries.async_get_entry(entry.config_entry_id),
+                    "unique_id",
+                    None,
+                )
+                or getattr(entry, "unique_id", None),
+                entry_host(
+                    hass.config_entries.async_get_entry(entry.config_entry_id)
+                ),
+            ),
+        }
         for entry in registry.entities.values()
         if entry.platform == "esphome"
         and entry.original_name == BRIDGE_REGISTRATION_ORIGINAL_NAME
+        and _assignment_owner(
+            hass,
+            CONF_BRIDGE_REGISTRATION_ENTITY,
+            entry.entity_id,
+            owner_entry_id=owner_entry_id,
+        )
+        is None
     ]
     s3_entry_ids = {
         entry.config_entry_id
@@ -92,9 +150,24 @@ def _connection_schema(
         and entry.config_entry_id
     }
     s3_entry_options: list[selector.SelectOptionDict] = [
-        {"value": entry.entry_id, "label": entry.title}
+        {
+            "value": entry.entry_id,
+            "label": endpoint_label(
+                "DISPLAY / S3",
+                entry.title,
+                getattr(entry, "unique_id", None),
+                entry_host(entry),
+            ),
+        }
         for entry in hass.config_entries.async_entries("esphome")
         if entry.entry_id in s3_entry_ids
+        and _assignment_owner(
+            hass,
+            CONF_S3_CONFIG_ENTRY_ID,
+            entry.entry_id,
+            owner_entry_id=owner_entry_id,
+        )
+        is None
     ]
     ma_entry_options: list[selector.SelectOptionDict] = [
         {"value": entry.entry_id, "label": entry.title}
@@ -108,6 +181,12 @@ def _connection_schema(
 
     return vol.Schema(
         {
+            vol.Required(
+                CONF_PRODUCT_NAME,
+                default=values.get(CONF_PRODUCT_NAME, "RotaryKnob"),
+            ): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
             required(
                 CONF_S3_CONFIG_ENTRY_ID, s3_entry_options
             ): selector.SelectSelector(
@@ -210,14 +289,20 @@ def _library_schema(
     defaults: dict[str, Any] | None = None,
 ) -> vol.Schema:
     values = defaults or {}
-
-    def field(media_type: str) -> tuple[vol.Marker, selector.SelectSelector]:
-        key = LIBRARY_FILTER_KEYS[media_type]
-        configured = values.get(key, [SHOW_ALL])
-        selected = [configured] if isinstance(configured, str) else list(configured)
-        options: list[selector.SelectOptionDict] = [
-            {"value": SHOW_ALL, "label": "Alle automatisch / All automatically"}
-        ]
+    fields = {}
+    modes = [
+        {"value": MEDIA_ALLOW_SELECTED, "label": "Nichts erlauben außer den Freigaben / Allow only approvals"},
+        {"value": MEDIA_ALLOW_ALL_EXCEPT, "label": "Alles erlauben außer den Ausnahmen / Allow all except exclusions"},
+    ]
+    for media_type in LIBRARY_FILTER_KEYS:
+        mode_key = LIBRARY_MODE_KEYS[media_type]
+        mode = values.get(mode_key)
+        if mode not in (MEDIA_ALLOW_SELECTED, MEDIA_ALLOW_ALL_EXCEPT):
+            mode = MEDIA_ALLOW_SELECTED
+        fields[vol.Optional(mode_key, default=mode)] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=modes, mode=selector.SelectSelectorMode.DROPDOWN)
+        )
+        options: list[selector.SelectOptionDict] = []
         known: set[str] = set()
         for item in catalogs.get(media_type, []):
             uri = item["uri"]
@@ -225,34 +310,27 @@ def _library_schema(
                 continue
             known.add(uri)
             options.append({"value": uri, "label": item["name"]})
-        for uri in selected:
-            if uri != SHOW_ALL and uri not in known:
-                options.append(
-                    {
-                        "value": uri,
-                        "label": f"Nicht mehr verfügbar · {uri}",
-                    }
-                )
-        return (
-            vol.Optional(key, default=selected),
-            selector.SelectSelector(
+        for key in (LIBRARY_FILTER_KEYS[media_type], LIBRARY_EXCLUSION_KEYS[media_type]):
+            selected = configured_media_uris(values.get(key))
+            unavailable = [
+                {"value": uri, "label": f"Nicht mehr verfügbar · {uri}"}
+                for uri in selected if uri not in known
+            ]
+            fields[vol.Optional(key, default=selected)] = selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=options,
+                    options=[*options, *unavailable],
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     sort=False,
                 )
-            ),
-        )
-
-    return vol.Schema(dict(field(media_type) for media_type in LIBRARY_FILTER_KEYS))
+            )
+    return vol.Schema(fields)
 
 
 def _normalize_visibility(user_input: dict[str, Any]) -> dict[str, Any]:
-    """Collapse mixed all/individual selections to the stable sentinel."""
-    for key in LIBRARY_FILTER_KEYS.values():
-        selected = list(dict.fromkeys(user_input.get(key, [])))
-        user_input[key] = [SHOW_ALL] if SHOW_ALL in selected else selected
+    """Keep both lists when the owner switches a category's approval mode."""
+    for key in (*LIBRARY_FILTER_KEYS.values(), *LIBRARY_EXCLUSION_KEYS.values()):
+        user_input[key] = configured_media_uris(user_input.get(key))
     return user_input
 
 
@@ -268,6 +346,93 @@ def _registration_entry(
     ):
         return None
     return entry
+
+
+def _assignment_owner(
+    hass: HomeAssistant,
+    key: str,
+    value: str,
+    *,
+    owner_entry_id: str | None,
+) -> str | None:
+    """Return a different PassionWave entry already owning one processor."""
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.entry_id == owner_entry_id:
+            continue
+        configured = entry.options.get(key, entry.data.get(key))
+        if configured == value:
+            return entry.entry_id
+
+    if key != CONF_BRIDGE_REGISTRATION_ENTITY:
+        return None
+    state = hass.states.get(value)
+    registered_owner = str(state.state).strip() if state is not None else ""
+    if not registered_owner or registered_owner in {"unknown", "unavailable"}:
+        return None
+    entry = hass.config_entries.async_get_entry(registered_owner)
+    if (
+        entry is not None
+        and entry.domain == DOMAIN
+        and entry.entry_id != owner_entry_id
+    ):
+        return entry.entry_id
+    return None
+
+
+def _assignment_error(
+    hass: HomeAssistant,
+    data: dict[str, Any],
+    *,
+    owner_entry_id: str | None,
+) -> str | None:
+    """Reject cross-product assignments before any registration is written."""
+    if _assignment_owner(
+        hass,
+        CONF_S3_CONFIG_ENTRY_ID,
+        data[CONF_S3_CONFIG_ENTRY_ID],
+        owner_entry_id=owner_entry_id,
+    ):
+        return "s3_already_owned"
+    if _assignment_owner(
+        hass,
+        CONF_BRIDGE_REGISTRATION_ENTITY,
+        data[CONF_BRIDGE_REGISTRATION_ENTITY],
+        owner_entry_id=owner_entry_id,
+    ):
+        return "bridge_already_owned"
+    return None
+
+
+def _confirmation_labels(
+    hass: HomeAssistant,
+    data: dict[str, Any],
+    *,
+    owner_entry_id: str | None,
+) -> dict[str, str]:
+    """Build explicit processor identities for the final confirmation screen."""
+    schema = _connection_schema(hass, data, owner_entry_id=owner_entry_id)
+    labels: dict[str, str] = {}
+    display_title, bridge_title = processor_titles(data[CONF_PRODUCT_NAME])
+    for marker, field in schema.schema.items():
+        key = marker.schema
+        if key not in {CONF_S3_CONFIG_ENTRY_ID, CONF_BRIDGE_REGISTRATION_ENTITY}:
+            continue
+        selected = data[key]
+        option = next(
+            (
+                item
+                for item in field.config["options"]
+                if item["value"] == selected
+            ),
+            None,
+        )
+        is_display = key == CONF_S3_CONFIG_ENTRY_ID
+        assigned_title = display_title if is_display else bridge_title
+        endpoint = option["label"] if option else selected
+        labels["display" if is_display else "bridge"] = (
+            f"{assigned_title} ← {endpoint}"
+        )
+    return labels
 
 
 def _s3_config_entry_is_valid(hass: HomeAssistant, entry_id: str) -> bool:
@@ -416,8 +581,10 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "endpoint_unavailable"
             else:
                 try:
-                    await async_secure_pair_endpoint(self.hass, s3, S3_PROJECT_NAME)
-                    await async_secure_pair_endpoint(
+                    s3_entry = await async_secure_pair_endpoint(
+                        self.hass, s3, S3_PROJECT_NAME
+                    )
+                    bridge_entry = await async_secure_pair_endpoint(
                         self.hass, bridge, BRIDGE_PROJECT_NAME
                     )
                 except ProvisioningWindowClosed:
@@ -425,24 +592,35 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except PairingError:
                     errors["base"] = "pairing_failed"
                 else:
-                    # ESPHome entity setup follows config-entry creation. Allow
-                    # it a short bounded interval before showing the typed
-                    # PassionWave connection selectors.
+                    # Wait for the selected processors to register their entities.
                     for _ in range(20):
-                        if any(
+                        display_ready = _s3_config_entry_is_valid(
+                            self.hass, s3_entry.entry_id
+                        )
+                        bridge_ready = any(
                             entry.platform == "esphome"
+                            and entry.config_entry_id == bridge_entry.entry_id
                             and entry.original_name == BRIDGE_REGISTRATION_ORIGINAL_NAME
                             for entry in er.async_get(self.hass).entities.values()
-                        ):
+                        )
+                        if display_ready and bridge_ready:
                             return await self.async_step_connection()
                         await asyncio.sleep(0.5)
                     return self.async_abort(reason="pairing_complete")
 
         def choices(project_name: str) -> list[selector.SelectOptionDict]:
+            role = (
+                "DISPLAY / S3"
+                if project_name == S3_PROJECT_NAME
+                else "BRIDGE / ESP32"
+            )
             return [
                 {
                     "value": endpoint.host,
-                    "label": f"{endpoint.friendly_name} · {endpoint.host}",
+                    "label": (
+                        f"{role} — {endpoint.friendly_name} — "
+                        f"MAC {endpoint.mac_address[-8:].upper()} — {endpoint.host}"
+                    ),
                 }
                 for endpoint in self._discovered_endpoints.values()
                 if endpoint.project_name == project_name
@@ -486,16 +664,28 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Create one PassionWave entry per physical dual-MCU system."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            try:
+                user_input[CONF_PRODUCT_NAME] = normalized_product_name(
+                    user_input.get(CONF_PRODUCT_NAME, "RotaryKnob")
+                )
+            except ValueError:
+                errors["base"] = "invalid_product_name"
             registry = er.async_get(self.hass)
             registration = _registration_entry(
                 registry, user_input[CONF_BRIDGE_REGISTRATION_ENTITY]
             )
-            if not _s3_config_entry_is_valid(
+            if errors:
+                pass
+            elif not _s3_config_entry_is_valid(
                 self.hass, user_input[CONF_S3_CONFIG_ENTRY_ID]
             ):
                 errors["base"] = "invalid_s3_device"
             elif registration is None:
                 errors["base"] = "invalid_bridge_registration_entity"
+            elif assignment_error := _assignment_error(
+                self.hass, user_input, owner_entry_id=None
+            ):
+                errors["base"] = assignment_error
             else:
                 product_unique_id = s3_product_unique_id(
                     self.hass, user_input[CONF_S3_CONFIG_ENTRY_ID]
@@ -516,11 +706,11 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 s3_entry = self.hass.config_entries.async_get_entry(
                     user_input[CONF_S3_CONFIG_ENTRY_ID]
                 )
-                self._entry_title = (
-                    s3_entry.title if s3_entry else registration.entity_id
+                self._entry_title = logical_product_title(
+                    user_input[CONF_PRODUCT_NAME]
                 )
                 self._pending_data = user_input
-                return await self.async_step_lights()
+                return await self.async_step_confirm()
 
         return self.async_show_form(
             step_id="connection",
@@ -528,19 +718,40 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Require an explicit final check of both physical processors."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if assignment_error := _assignment_error(
+                self.hass, self._pending_data, owner_entry_id=None
+            ):
+                errors["base"] = assignment_error
+            else:
+                return await self.async_step_lights()
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=_confirmation_labels(
+                self.hass, self._pending_data, owner_entry_id=None
+            ),
+        )
+
     async def async_step_lights(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Assign the four customer-facing light positions."""
         if user_input is not None:
-            return self.async_create_entry(
-                title=self._entry_title,
-                data={
-                    **self._pending_data,
-                    **user_input,
-                    **{key: [SHOW_ALL] for key in LIBRARY_FILTER_KEYS.values()},
-                },
-            )
+            self._pending_data.update(user_input)
+            try:
+                self._catalogs = await _async_load_catalogs(
+                    self, self._pending_data[CONF_MA_CONFIG_ENTRY_ID]
+                )
+            except HomeAssistantError:
+                self._library_error = True
+            return await self.async_step_library()
         return self.async_show_form(
             step_id="lights",
             data_schema=_lights_schema(
@@ -587,6 +798,13 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
         self._pending_data: dict[str, Any] = {}
         self._catalogs: dict[str, list[dict[str, str]]] = {}
         self._library_error = False
+        self._orbit_profile: str | None = None
+
+    def _orbit_profile_entity(self, s3_id: str | None) -> str | None:
+        if not s3_id:
+            return None
+        return entity_by_original_name(self.hass, s3_id, ORBIT_PROFILE_ORIGINAL_NAME)
+
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -594,33 +812,90 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
         """Show the typed target selectors."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            try:
+                user_input[CONF_PRODUCT_NAME] = normalized_product_name(
+                    user_input.get(CONF_PRODUCT_NAME, "RotaryKnob")
+                )
+            except ValueError:
+                errors["base"] = "invalid_product_name"
             registration = _registration_entry(
                 er.async_get(self.hass),
                 user_input[CONF_BRIDGE_REGISTRATION_ENTITY],
             )
-            if not _s3_config_entry_is_valid(
+            if errors:
+                pass
+            elif not _s3_config_entry_is_valid(
                 self.hass, user_input[CONF_S3_CONFIG_ENTRY_ID]
             ):
                 errors["base"] = "invalid_s3_device"
             elif registration is None:
                 errors["base"] = "invalid_bridge_registration_entity"
+            elif assignment_error := _assignment_error(
+                self.hass, user_input, owner_entry_id=self._entry.entry_id
+            ):
+                errors["base"] = assignment_error
             else:
                 user_input[CONF_BRIDGE_REGISTRATION_UNIQUE_ID] = registration.unique_id
                 self._pending_data = user_input
-                return await self.async_step_lights()
+                return await self.async_step_confirm()
         defaults = {**self._entry.data, **self._entry.options}
         return self.async_show_form(
             step_id="init",
-            data_schema=_connection_schema(self.hass, user_input or defaults),
+            data_schema=_connection_schema(
+                self.hass,
+                user_input or defaults,
+                owner_entry_id=self._entry.entry_id,
+            ),
             errors=errors,
+        )
+
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm that the edited entry still owns both selected processors."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if assignment_error := _assignment_error(
+                self.hass,
+                self._pending_data,
+                owner_entry_id=self._entry.entry_id,
+            ):
+                errors["base"] = assignment_error
+            else:
+                return await self.async_step_lights()
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=_confirmation_labels(
+                self.hass,
+                self._pending_data,
+                owner_entry_id=self._entry.entry_id,
+            ),
         )
 
     async def async_step_lights(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Update the four light positions before optional media filters."""
+        """Update the four light positions before media approvals."""
         defaults = {**self._entry.data, **self._entry.options}
+        s3_id = self._pending_data.get(CONF_S3_CONFIG_ENTRY_ID)
+        entity_id = self._orbit_profile_entity(s3_id)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        schema = _lights_schema(self.hass, defaults)
+        orbit_options = state.attributes.get("options", ()) if state else ()
+        if state is not None and state.state in orbit_options:
+            schema = schema.extend(
+                {
+                    vol.Optional(CONF_ORBIT_PROFILE, default=state.state):
+                        selector.SelectSelector(selector.SelectSelectorConfig(
+                            options=list(orbit_options),
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )),
+                }
+            )
         if user_input is not None:
+            self._orbit_profile = user_input.pop(CONF_ORBIT_PROFILE, None)
             self._pending_data.update(user_input)
             try:
                 self._catalogs = await _async_load_catalogs(
@@ -631,7 +906,7 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
             return await self.async_step_library()
         return self.async_show_form(
             step_id="lights",
-            data_schema=_lights_schema(self.hass, defaults),
+            data_schema=schema,
         )
 
     async def async_step_library(
@@ -639,6 +914,33 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Update the visible Music Assistant entries."""
         defaults = {**self._entry.data, **self._entry.options}
+        if self._pending_data.get(CONF_MA_CONFIG_ENTRY_ID) != defaults.get(CONF_MA_CONFIG_ENTRY_ID):
+            defaults = {}
+        if user_input is not None and self._orbit_profile is not None:
+            entity_id = self._orbit_profile_entity(
+                self._pending_data.get(CONF_S3_CONFIG_ENTRY_ID)
+            )
+            state = self.hass.states.get(entity_id) if entity_id else None
+            try:
+                if (
+                    state is None
+                    or state.state in ("unknown", "unavailable")
+                    or self._orbit_profile not in state.attributes.get("options", ())
+                ):
+                    raise HomeAssistantError("The Orbit profile selector is unavailable")
+                if state.state != self._orbit_profile:
+                    await self.hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {"entity_id": entity_id, "option": self._orbit_profile},
+                        blocking=True,
+                    )
+            except HomeAssistantError:
+                return self.async_show_form(
+                    step_id="library",
+                    data_schema=_library_schema(self._catalogs, {**defaults, **user_input}),
+                    errors={"base": "orbit_profile_unavailable"},
+                )
         if user_input is not None:
             return self.async_create_entry(
                 title="",

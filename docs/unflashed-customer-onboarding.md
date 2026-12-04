@@ -57,12 +57,14 @@ Factory-Builds.
    derselben ESP32-Ausrichtung wieder verbinden. Danach den separaten
    Bridge-WLAN-Button öffnen, denselben Port wählen, bis zu zehn Sekunden auf
    Improv warten und dasselbe WLAN setzen. Ein zweiter Flash ist nicht nötig.
-7. PassionWave über HACS installieren und Home Assistant neu starten.
-8. Für eine eindeutige Zuordnung nur diesen neuen RotaryKnob einschalten. Im Bereich „Entdeckt“ nur
-   `PassionWave RotaryKnob` öffnen; technische ESPHome-Einrichtungen werden
+7. PassionWave in Home Assistant ab 2026.11 über **Einstellungen → Marketplace** installieren und einen gegebenenfalls angezeigten Neustart ausführen. Die Integration kann bereits vor dem USB-Flash installiert werden.
+8. Für eine eindeutige Zuordnung nur diesen neuen RotaryKnob einschalten. Unter **Geräte & Dienste → Integration hinzufügen** PassionWave öffnen. Eine vorhandene Kachel `PassionWave RotaryKnob` unter **Entdeckt** führt zur selben Einrichtung. Die technischen ESPHome-Einrichtungen werden
    von PassionWave übernommen und ausgeblendet.
-9. PassionWave innerhalb von 20 Minuten hinzufügen und S3 sowie Bridge
-   desselben RotaryKnob auswählen.
+9. PassionWave innerhalb von 20 Minuten hinzufügen, einmal den Standort-/
+   Produktnamen eingeben, zum Beispiel `Wohnzimmer`, und S3 sowie Bridge
+   desselben RotaryKnob anhand von Rolle, MAC/ID und Host auswählen. Die
+   Bestätigungsseite muss exakt `Wohnzimmer_rotaryknob_Display` und
+   `Wohnzimmer_rotaryknob_Bridge` zeigen.
    PassionWave erzeugt je Controller einen individuellen Encryption-Key,
    provisioniert ihn und hält beide ESPHome-Transporte hinter einer logischen
    PassionWave-Komponente. Der Kunde sieht und kopiert keinen Schlüssel.

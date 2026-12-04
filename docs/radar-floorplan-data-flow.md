@@ -39,8 +39,11 @@ gemeinsame Diagnosepunkt.
 
 1. Das Home-Assistant-Radar-Paket aktualisiert die Radardaten im Fünf-Minuten-
    Raster.
-2. Der Renderer erzeugt atomar drei 320×320-JPEGs:
-   `rain_radar_z0.jpg`, `rain_radar_z1.jpg` und `rain_radar_z2.jpg`.
+2. Der Renderer kombiniert das Radarbild mit der lokalen Natural-Earth-Karte.
+   Wenn die Rain-Warner-Kamera keine transparente Aufnahme liefert, lädt er
+   ein aktuelles Bright-Sky-Messraster und projiziert es auf die Karte. Er
+   erzeugt atomar die drei 320×320-JPEGs `rain_radar_z0.jpg`,
+   `rain_radar_z1.jpg` und `rain_radar_z2.jpg`.
 3. `sensor.scrollwheel_rain_radar_image_path` veröffentlicht den relativen
    Mittelzoom-Pfad mit Revisionsparameter.
 4. Pyscript ergänzt die von Home Assistant erkannte interne Basis-URL und
@@ -53,6 +56,13 @@ gemeinsame Diagnosepunkt.
    und `END` mit Länge und CRC-32 über UART.
 8. Der S3 bestätigt den Transfer, dekodiert das JPEG und aktualisiert das
    LVGL-Bild.
+
+Die lokale Grundkarte basiert auf [Natural Earth 5.1.2](https://github.com/nvkelso/natural-earth-vector/releases/tag/v5.1.2).
+Die Daten sind [gemeinfrei](https://www.naturalearthdata.com/about/terms-of-use/).
+Das Paket enthält die komprimierte Grundkarte neben dem Renderer. Mit
+`python3 tools/generate-radar-basemap.py GEOJSON_DIR home_assistant/scrollwheel_radar_basemap.json.gz`
+lässt sich das Artefakt aus den Originaldateien für Grenzen, Küsten, Seen und Orte
+neu erzeugen. Das Skript nennt die vier erwarteten Dateinamen.
 
 ## Floorplan
 

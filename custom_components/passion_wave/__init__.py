@@ -56,6 +56,7 @@ from .const import (
     CONF_BRIDGE_REGISTRATION_UNIQUE_ID,
     CONF_MA_CONFIG_ENTRY_ID,
     CONF_MEDIA_PLAYER,
+    CONF_PRODUCT_NAME,
     CONF_S3_CONFIG_ENTRY_ID,
     DEFAULT_PAGE_SIZE,
     DOMAIN,
@@ -65,26 +66,31 @@ from .const import (
     LIGHT_LABEL_ORIGINAL_NAMES,
     LIGHT_SLOT_KEYS,
     is_configured_light_entity,
+    LIBRARY_EXCLUSION_KEYS,
     LIBRARY_FILTER_KEYS,
+    LIBRARY_MODE_KEYS,
     LIBRARY_SELECTION_LIMIT,
     MAX_LIBRARY_PAGE_SIZE,
     MAX_TRACK_PAGE_SIZE,
+    MEDIA_ALLOW_ALL_EXCEPT,
     MEDIA_ENTITY_ORIGINAL_NAME,
     MEDIA_LABEL_ORIGINAL_NAME,
     canonical_original_name,
     original_name_matches,
     SERVICE_GET_LIBRARY,
     SERVICE_GET_PLAYLIST_TRACKS,
-    SHOW_ALL,
     SUPPORTED_LIBRARY_TYPES,
 )
 from .entity import entity_by_original_name
 from .media import (
+    MediaApproval,
     bounded_page,
-    filter_library_page,
+    configured_media_uris,
+    empty_media_page,
+    filtered_library_page,
     normalize_browse_page,
-    normalize_library_page,
 )
+from .identity import logical_product_title, processor_titles
 
 type PassionWaveConfigEntry = config_entries.ConfigEntry[dict[str, Any]]
 
@@ -126,6 +132,34 @@ def _hide_native_entities(
             )
 
 
+def _apply_processor_titles(
+    hass: HomeAssistant, entry: PassionWaveConfigEntry
+) -> None:
+    """Name both technical ESPHome entries from one customer product label."""
+    product_name = _entry_value(entry, CONF_PRODUCT_NAME)
+    if not product_name:
+        return
+    display_title, bridge_title = processor_titles(product_name)
+    product_title = logical_product_title(product_name)
+    s3_entry = hass.config_entries.async_get_entry(
+        _entry_value(entry, CONF_S3_CONFIG_ENTRY_ID)
+    )
+    registration = er.async_get(hass).async_get(
+        _entry_value(entry, CONF_BRIDGE_REGISTRATION_ENTITY)
+    )
+    bridge_entry = (
+        hass.config_entries.async_get_entry(registration.config_entry_id)
+        if registration is not None and registration.config_entry_id
+        else None
+    )
+    if s3_entry is not None and s3_entry.title != display_title:
+        hass.config_entries.async_update_entry(s3_entry, title=display_title)
+    if bridge_entry is not None and bridge_entry.title != bridge_title:
+        hass.config_entries.async_update_entry(bridge_entry, title=bridge_title)
+    if entry.title != product_title:
+        hass.config_entries.async_update_entry(entry, title=product_title)
+
+
 _LIBRARY_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -147,6 +181,12 @@ _TRACK_SCHEMA = vol.Schema(
 
 def _entry_value(entry: PassionWaveConfigEntry, key: str) -> Any:
     return entry.options.get(key, entry.data.get(key))
+
+
+def _media_approval(entry: PassionWaveConfigEntry, media_type: str) -> MediaApproval:
+    allow_all = _entry_value(entry, LIBRARY_MODE_KEYS[media_type]) == MEDIA_ALLOW_ALL_EXCEPT
+    keys = LIBRARY_EXCLUSION_KEYS if allow_all else LIBRARY_FILTER_KEYS
+    return MediaApproval(allow_all, frozenset(configured_media_uris(_entry_value(entry, keys[media_type]))))
 
 
 def _get_loaded_entry(hass: HomeAssistant, entry_id: str) -> PassionWaveConfigEntry:
@@ -357,36 +397,32 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         offset, limit = bounded_page(
             call.data[ATTR_OFFSET], call.data[ATTR_LIMIT], MAX_LIBRARY_PAGE_SIZE
         )
-        configured = _entry_value(entry, LIBRARY_FILTER_KEYS[media_type])
-        if isinstance(configured, str):
-            configured = [configured]
-        allowed = (
-            None if configured is None or SHOW_ALL in configured else tuple(configured)
+        ma_entry_id = _entry_value(entry, CONF_MA_CONFIG_ENTRY_ID)
+        approval = _media_approval(entry, media_type)
+
+        async def fetch(source_offset: int, source_limit: int) -> ServiceResponse:
+            return await hass.services.async_call(
+                "music_assistant",
+                "get_library",
+                {
+                    "config_entry_id": ma_entry_id,
+                    "media_type": media_type,
+                    "offset": source_offset,
+                    "limit": source_limit,
+                },
+                blocking=True,
+                return_response=True,
+            )
+
+        result = await filtered_library_page(
+            fetch, approval, media_type, offset, limit, LIBRARY_SELECTION_LIMIT,
         )
-        if allowed == ():
-            return {
-                "offset": offset,
-                "limit": limit,
-                "returned": 0,
-                "total": 0,
-                "has_more": False,
-                "items": [],
-            }
-        response = await hass.services.async_call(
-            "music_assistant",
-            "get_library",
-            {
-                "config_entry_id": _entry_value(entry, CONF_MA_CONFIG_ENTRY_ID),
-                "media_type": media_type,
-                "offset": 0 if allowed is not None else offset,
-                "limit": LIBRARY_SELECTION_LIMIT if allowed is not None else limit,
-            },
-            blocking=True,
-            return_response=True,
-        )
-        if allowed is not None:
-            return filter_library_page(response, media_type, offset, limit, allowed)
-        return normalize_library_page(response, media_type, offset, limit)
+        if (
+            approval != _media_approval(entry, media_type)
+            or ma_entry_id != _entry_value(entry, CONF_MA_CONFIG_ENTRY_ID)
+        ):
+            return empty_media_page(offset, limit)
+        return result
 
     async def async_get_playlist_tracks(call: ServiceCall) -> ServiceResponse:
         entry = _get_loaded_entry(hass, call.data[ATTR_CONFIG_ENTRY_ID])
@@ -394,17 +430,25 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         offset, limit = bounded_page(
             call.data[ATTR_OFFSET], call.data[ATTR_LIMIT], MAX_TRACK_PAGE_SIZE
         )
+        playlist_id = call.data[ATTR_PLAYLIST_ID]
+        if not _media_approval(entry, "playlist").allows(playlist_id):
+            return empty_media_page(offset, limit)
         response = await hass.services.async_call(
             "media_player",
             "browse_media",
             {
                 "entity_id": entity_id,
                 "media_content_type": "playlist",
-                "media_content_id": call.data[ATTR_PLAYLIST_ID],
+                "media_content_id": playlist_id,
             },
             blocking=True,
             return_response=True,
         )
+        if (
+            entity_id != _entry_value(entry, CONF_MEDIA_PLAYER)
+            or not _media_approval(entry, "playlist").allows(playlist_id)
+        ):
+            return empty_media_page(offset, limit)
         return normalize_browse_page(response, entity_id, offset, limit)
 
     hass.services.async_register(
@@ -546,12 +590,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
         "sequence": 0,
         "lock": asyncio.Lock(),
     }
+    _apply_processor_titles(hass, entry)
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
         manufacturer="PassionWave",
         model="RotaryKnob Dual MCU",
-        name="PassionWave RotaryKnob",
+        name=entry.title,
         sw_version=INTEGRATION_VERSION,
     )
     _hide_native_entities(hass, entry)

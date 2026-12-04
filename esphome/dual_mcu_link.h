@@ -86,6 +86,9 @@ enum class MessageType : uint8_t {
   VERSION_STATE = 57,
   MEDIA_PRESENTATION_BEGIN = 58,
   MEDIA_PRESENTATION_COMMIT = 59,
+  ORBIT_TARGETS = 60,
+  ORBIT_KELVIN_SET = 61,
+  ORBIT_FORECAST = 62,
 };
 
 enum class HAAction : uint8_t {
@@ -102,6 +105,7 @@ enum class HAAction : uint8_t {
   SCENE_ACTIVATE = 14,
   SELECT_OPTION = 15,
   LIGHT_DETAIL_ACTIVATE = 16,
+  LIGHT_KELVIN = 17,
 };
 
 enum class MediaTextField : uint8_t {
@@ -459,6 +463,17 @@ class Link {
                       static_cast<uint8_t>(entity_length + value_length + 3));
   }
 
+  bool send_light_kelvin(uint16_t target, const char *entity_id) {
+    if (entity_id == nullptr) return false;
+    const size_t length = std::strlen(entity_id);
+    if (length == 0 || length > MAX_PAYLOAD - 2) return false;
+    uint8_t payload[MAX_PAYLOAD]{};
+    payload[0] = target & 0xFF;
+    payload[1] = target >> 8;
+    std::memcpy(payload + 2, entity_id, length);
+    return this->send(MessageType::ORBIT_KELVIN_SET, payload, length + 2);
+  }
+
   // Dedicated low-latency volume path. The configured bridge target remains
   // authoritative, while the sequence correlates local paint, UART receipt,
   // HA state confirmation, and the final S3 render.
@@ -469,13 +484,34 @@ class Link {
     return this->send(MessageType::VOLUME_SET, payload, sizeof(payload));
   }
 
-  bool send_media_library_play(uint8_t kind, uint16_t index) {
-    const uint8_t payload[] = {
+  bool send_media_library_play(uint8_t kind, uint16_t index, uint16_t request = 0) {
+    const uint8_t payload[5] = {
       kind,
       static_cast<uint8_t>(index & 0xFF),
-      static_cast<uint8_t>((index >> 8) & 0xFF),
+      static_cast<uint8_t>(index >> 8),
+      static_cast<uint8_t>(request & 0xFF),
+      static_cast<uint8_t>(request >> 8),
     };
-    return this->send(MessageType::MEDIA_LIBRARY_PLAY, payload, sizeof(payload));
+    return this->send(MessageType::MEDIA_LIBRARY_PLAY, payload, request ? 5 : 3);
+  }
+
+  bool send_media_library_play_result(uint8_t kind, uint16_t index, uint8_t result,
+                                      uint16_t request) {
+    const uint8_t payload[6] = {
+      kind,
+      static_cast<uint8_t>(index & 0xFF),
+      static_cast<uint8_t>(index >> 8),
+      result,
+      static_cast<uint8_t>(request & 0xFF),
+      static_cast<uint8_t>(request >> 8),
+    };
+    return this->send(MessageType::MEDIA_LIBRARY_PLAY_RESULT, payload, request ? 6 : 4);
+  }
+
+  static uint16_t media_play_request(const Frame &frame, uint8_t legacy_length) {
+    if (frame.length != legacy_length + 2) return 0;
+    return static_cast<uint16_t>(frame.payload[legacy_length]) |
+           (static_cast<uint16_t>(frame.payload[legacy_length + 1]) << 8);
   }
 
   // Request a paginated library operation on the network MCU.

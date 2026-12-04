@@ -7,7 +7,7 @@ substitutions:
   name: "passion-wave-rotary-test-s3"
   friendly_name: "Passion Wave RotaryKnob Test S3"
   project_name: "passion-wave.rotaryknob-test-s3"
-  project_version: "3.0.1-beta.10"
+  project_version: "4.0.0-beta.4"
   firmware_update_manifest_url: "https://www.passion-wave.com/firmware/rotaryknob/s3/manifest.json"
   ui_next_enabled: "true"
   dual_mcu_ha_bridge_enabled: "true"
@@ -34,6 +34,8 @@ esphome:
   platformio_options:
     lib_deps: !remove
   includes:
+    - <esp_heap_caps.h>
+    - <esphome/components/runtime_image/jpeg_decoder.h>
     - dual_mcu_link.h
     - dual_mcu_radar_proxy.h
     - dual_mcu_library_proxy.h
@@ -872,6 +874,7 @@ button:
           id(media_selection_pending_kind) =
             static_cast<int>(dual_mcu::LibraryKind::PLAYLIST_PAGE);
           id(media_selection_pending_index) = probe_index;
+          id(media_selection_request_id) = 0;
           id(media_selection_bridge_accepted) = false;
           id(media_selection_loading_text) = "Playlist-Korrelationstest";
           const bool sent = dual_mcu::link.send_media_library_play(
@@ -1131,9 +1134,11 @@ interval:
                 restored_media_target == "media_player.passion_wave_media") {
               id(media_target_entity_text).publish_state("${ha_player}");
             }
+            #ifndef PW_USB_HIL
             dual_mcu::link.setup(id(inter_mcu_uart));
-            const uint8_t role[] = {'S', '3'};
+            const uint8_t role[] = {'S', '3', '4'};
             dual_mcu::link.send(dual_mcu::MessageType::HELLO, role, sizeof(role));
+            #endif
             id(dual_mcu_link_initialized) = true;
             id(dual_mcu_s3_library_fallback_active) = false;
           }
@@ -1162,7 +1167,7 @@ interval:
                 if (id(dual_mcu_s3_status).state != "ESP32 verbunden; EC1 bleibt aktiv")
                   id(dual_mcu_s3_status).publish_state("ESP32 verbunden; EC1 bleibt aktiv");
                 {
-                  const uint8_t role[] = {'S', '3'};
+                  const uint8_t role[] = {'S', '3', '4'};
                   dual_mcu::link.send(dual_mcu::MessageType::HELLO, role, sizeof(role));
                 }
                 dual_mcu::link.send(dual_mcu::MessageType::SNAPSHOT_REQUEST);
@@ -1172,6 +1177,19 @@ interval:
                 id(dual_mcu_last_esp32_heartbeat_ms) = millis();
                 if (!id(dual_mcu_esp32_link_connected).state)
                   id(dual_mcu_esp32_link_connected).publish_state(true);
+                break;
+              case dual_mcu::MessageType::ORBIT_TARGETS:
+                if (frame.length == 29) {
+                  auto &targets = id(orbit_ha_targets);
+                  std::copy_n(frame.payload.begin(), targets.size(), targets.begin());
+                  id(orbit_ha_targets_ready) = true;
+                }
+                break;
+              case dual_mcu::MessageType::ORBIT_FORECAST:
+                if (frame.length == 3) {
+                  auto &forecast = id(orbit_ha_forecast);
+                  std::copy_n(frame.payload.begin(), forecast.size(), forecast.begin());
+                }
                 break;
               case dual_mcu::MessageType::VERSION_STATE:
                 if (frame.length >= 2) {
@@ -1350,6 +1368,8 @@ interval:
                   id(dual_mcu_ha_bridge_light_details) =
                     ready && frame.length >= 2 &&
                     (frame.payload[1] & 0x02) != 0;
+                  id(dual_mcu_media_selection_request_ids) =
+                    ready && frame.length >= 2 && (frame.payload[1] & 0x08) != 0;
                   const bool atomic_media =
                     ready && frame.length >= 2 &&
                     (frame.payload[1] & 0x04) != 0;
@@ -1433,6 +1453,7 @@ interval:
                   id(dual_mcu_runtime_session) = runtime.session;
                   id(dual_mcu_runtime_sequence) = runtime.sequence;
                   const int confirmed_pct = runtime.media.volume_pct;
+                  id(orbit_confirmed_volume) = confirmed_pct;
                   // Protect the locally rendered target from a runtime
                   // snapshot that was already in flight when the encoder
                   // detent arrived. media_sync_remote runs asynchronously,
@@ -1745,12 +1766,13 @@ interval:
                 }
                 break;
               case dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT:
-                if (frame.length == 4) {
+                if (frame.length == 4 || frame.length == 6) {
                   const uint8_t kind = frame.payload[0];
                   const uint16_t index = static_cast<uint16_t>(frame.payload[1]) |
                                          (static_cast<uint16_t>(frame.payload[2]) << 8);
                   const uint8_t result = frame.payload[3];
-                  if (id(music_latency_probe_pending) &&
+                  const uint16_t request = dual_mcu::Link::media_play_request(frame, 4);
+                  if (request == 0 && id(music_latency_probe_pending) &&
                       (kind == static_cast<uint8_t>(
                          dual_mcu::LibraryKind::PLAYLISTS) ||
                        kind == static_cast<uint8_t>(
@@ -1779,7 +1801,8 @@ interval:
                   const bool matches_pending =
                     id(media_selection_loading) &&
                     id(media_selection_pending_kind) == kind &&
-                    id(media_selection_pending_index) == index;
+                    id(media_selection_pending_index) == index &&
+                    id(media_selection_request_id) == request;
                   id(dual_mcu_media_selection_status).publish_state(
                     std::string(result == 0 ? "Gestartet" : result == 0x7F ? "Angenommen" : "Fehler") +
                     " kind=" + std::to_string(kind) +
@@ -1789,7 +1812,7 @@ interval:
                   if (matches_pending && result == 0x7F) {
                     id(media_selection_started_ms) = millis();
                     id(media_selection_bridge_accepted) = true;
-                    id(media_selection_accept_settle).execute();
+                    if (request == 0) id(media_selection_accept_settle).execute();
                   } else if (matches_pending) {
                     id(media_selection_loading) = false;
                     id(media_selection_started_ms) = 0;
@@ -2034,6 +2057,7 @@ interval:
                 if (id(dual_mcu_ha_bridge_ready) && id(dual_mcu_ha_bridge_weather)) {
                   dual_mcu::WeatherState weather;
                   if (!dual_mcu::Link::decode_weather_state(frame, &weather)) break;
+                  id(orbit_weather_valid) = weather.temperature_valid;
                   if (weather.temperature_valid) {
                     id(weather_temperature) = weather.temperature_tenths / 10.0f;
                   }
@@ -2090,6 +2114,7 @@ interval:
                 if (id(dual_mcu_ha_bridge_ready) && (frame.length == 42)) {
                   dual_mcu::ForecastState forecast;
                   if (!dual_mcu::Link::decode_weather_forecast(frame, &forecast)) break;
+                  id(orbit_forecast_valid) = forecast.daily_valid_mask;
                   auto set_daily = [&](size_t index, float minimum, float maximum,
                                        const char *condition) {
                     switch (index) {
@@ -2244,7 +2269,13 @@ interval:
                 dual_mcu::library_client.remote_error(frame);
                 break;
               case dual_mcu::MessageType::LIBRARY_CHANGED:
-                if (frame.length == 1 && frame.payload[0] >= 2 && frame.payload[0] <= 5) {
+                if (frame.length == 1 && frame.payload[0] == 0) {
+                  dual_mcu::library_client.invalidate();
+                  id(dual_mcu_library_bridge_mask) = 0;
+                  id(dual_mcu_library_desired_mask) = 0x0E;
+                  id(dual_mcu_library_last_request_ms) = 0;
+                  id(clear_media_catalog).execute();
+                } else if (frame.length == 1 && frame.payload[0] >= 2 && frame.payload[0] <= 5) {
                   const uint8_t changed_kind = frame.payload[0];
                   id(dual_mcu_library_desired_mask) |=
                     static_cast<uint8_t>(1U << (changed_kind - 1));
@@ -2301,7 +2332,7 @@ interval:
 
           dual_mcu::library_client.tick();
           dual_mcu::LibraryKind completed_kind;
-          std::vector<dual_mcu::LibraryEntry> completed_entries;
+          dual_mcu::LibraryEntriesView completed_entries;
           dual_mcu::LibraryPageInfo completed_page;
           if (dual_mcu::library_client.take_completed(
                 &completed_kind, &completed_entries, &completed_page)) {
@@ -2329,10 +2360,10 @@ interval:
               id(ma_playlists_item_ids_cache).clear();
               id(ma_playlists_types_cache).clear();
               for (const auto &entry : completed_entries) {
-                id(ma_playlists_names_cache).push_back(entry.name);
-                id(ma_playlists_uris_cache).push_back(entry.uri);
-                id(ma_playlists_item_ids_cache).push_back(entry.item_id);
-                id(ma_playlists_types_cache).push_back(entry.media_type);
+                id(ma_playlists_names_cache).emplace_back(entry.name);
+                id(ma_playlists_uris_cache).emplace_back(entry.uri);
+                id(ma_playlists_item_ids_cache).emplace_back(entry.item_id);
+                id(ma_playlists_types_cache).emplace_back(entry.media_type);
               }
               id(playlist_loaded_count) = completed_entries.size();
               id(playlist_total_available) = id(playlist_loaded_count);
@@ -2349,9 +2380,9 @@ interval:
               id(ma_radios_uris_cache).clear();
               id(ma_radios_types_cache).clear();
               for (const auto &entry : completed_entries) {
-                id(ma_radios_names_cache).push_back(entry.name);
-                id(ma_radios_uris_cache).push_back(entry.uri);
-                id(ma_radios_types_cache).push_back(entry.media_type);
+                id(ma_radios_names_cache).emplace_back(entry.name);
+                id(ma_radios_uris_cache).emplace_back(entry.uri);
+                id(ma_radios_types_cache).emplace_back(entry.media_type);
               }
               if (id(selected_radio_index) >= static_cast<int>(completed_entries.size()))
                 id(selected_radio_index) = std::max(0, static_cast<int>(completed_entries.size()) - 1);
@@ -2360,9 +2391,9 @@ interval:
               id(ma_podcasts_uris_cache).clear();
               id(ma_podcasts_types_cache).clear();
               for (const auto &entry : completed_entries) {
-                id(ma_podcasts_names_cache).push_back(entry.name);
-                id(ma_podcasts_uris_cache).push_back(entry.uri);
-                id(ma_podcasts_types_cache).push_back(entry.media_type);
+                id(ma_podcasts_names_cache).emplace_back(entry.name);
+                id(ma_podcasts_uris_cache).emplace_back(entry.uri);
+                id(ma_podcasts_types_cache).emplace_back(entry.media_type);
               }
               if (id(selected_podcast_index) >= static_cast<int>(completed_entries.size()))
                 id(selected_podcast_index) = std::max(0, static_cast<int>(completed_entries.size()) - 1);
@@ -2385,10 +2416,10 @@ interval:
                 id(ma_playlists_types_cache).resize(page_offset);
               }
               for (const auto &entry : completed_entries) {
-                id(ma_playlists_names_cache).push_back(entry.name);
-                id(ma_playlists_uris_cache).push_back(entry.uri);
-                id(ma_playlists_item_ids_cache).push_back(entry.item_id);
-                id(ma_playlists_types_cache).push_back(entry.media_type);
+                id(ma_playlists_names_cache).emplace_back(entry.name);
+                id(ma_playlists_uris_cache).emplace_back(entry.uri);
+                id(ma_playlists_item_ids_cache).emplace_back(entry.item_id);
+                id(ma_playlists_types_cache).emplace_back(entry.media_type);
               }
               id(playlist_loaded_count) =
                 static_cast<int>(id(ma_playlists_names_cache).size());
@@ -2457,9 +2488,9 @@ interval:
                 id(ma_track_uris_cache).resize(page_offset);
               }
               for (const auto &entry : completed_entries) {
-                id(ma_track_titles_cache).push_back(entry.name);
-                id(ma_track_artists_cache).push_back(entry.item_id);
-                id(ma_track_uris_cache).push_back(entry.uri);
+                id(ma_track_titles_cache).emplace_back(entry.name);
+                id(ma_track_artists_cache).emplace_back(entry.item_id);
+                id(ma_track_uris_cache).emplace_back(entry.uri);
               }
               id(track_loaded_count) = id(ma_track_titles_cache).size();
               id(track_total_available) = completed_page.total;
@@ -2596,6 +2627,7 @@ interval:
             }
             dual_mcu::asset_decode_done = false;
             dual_mcu::asset_decode_success = false;
+            dual_mcu::asset_decode_media_fullscreen_success = false;
             dual_mcu::asset_decode_running = true;
             const BaseType_t created = xTaskCreatePinnedToCore(
               [](void *) {
@@ -2604,7 +2636,15 @@ interval:
                 const auto kind =
                   static_cast<dual_mcu::AssetKind>(dual_mcu::asset_decode_kind);
                 bool decoded = false;
-                if (kind == dual_mcu::AssetKind::RADAR) {
+                const bool jpeg_asset = kind == dual_mcu::AssetKind::RADAR ||
+                  kind == dual_mcu::AssetKind::MEDIA_COVER || kind == dual_mcu::AssetKind::PHOTO;
+                // ESPHome's JPEG decoder uses throwing new in internal RAM.
+                // Check after allocating the worker stack and give other tasks headroom.
+                constexpr size_t jpeg_minimum_heap = sizeof(runtime_image::JpegDecoder) + 4096;
+                if (jpeg_asset && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) <
+                    jpeg_minimum_heap) {
+                  ESP_LOGW("asset_decode", "JPEG deferred: fragmented internal heap");
+                } else if (kind == dual_mcu::AssetKind::RADAR) {
                   if (dual_mcu::asset_decode_radar_target == 0) {
                     id(rain_radar_image).release();
                     if (!bytes.empty() &&
@@ -2635,6 +2675,18 @@ interval:
                       decoded = consumed >= 0 && id(media_page_cover_image).end_decode() &&
                                 id(media_page_cover_image).get_width() > 0;
                     }
+                    // One Bridge/UART transfer contains the complete JPEG.
+                    // Decode that same immutable byte buffer into the static
+                    // 368px overscan surface as well, instead of downloading
+                    // the identical cover a second time for fullscreen.
+                    id(media_cover_image).release();
+                    if (!bytes.empty() && id(media_cover_image).begin_decode(bytes.size())) {
+                      const int consumed = id(media_cover_image).feed_data(
+                        const_cast<uint8_t *>(bytes.data()), bytes.size());
+                      dual_mcu::asset_decode_media_fullscreen_success =
+                        consumed >= 0 && id(media_cover_image).end_decode() &&
+                        id(media_cover_image).get_width() > 0;
+                    }
                   } else {
                     id(media_cover_image).release();
                     if (!bytes.empty() && id(media_cover_image).begin_decode(bytes.size())) {
@@ -2643,6 +2695,7 @@ interval:
                       decoded = consumed >= 0 && id(media_cover_image).end_decode() &&
                                 id(media_cover_image).get_width() > 0;
                     }
+                    dual_mcu::asset_decode_media_fullscreen_success = decoded;
                   }
                 } else if (kind == dual_mcu::AssetKind::PHOTO) {
                   id(photo_slideshow_image).release();
@@ -2700,6 +2753,12 @@ interval:
                   id(media_page_cover_ready) = true;
                   id(media_page_cover_loaded_url) = id(media_cover_url_cache);
                   id(media_cover_update_pending) = false;
+                  if (dual_mcu::asset_decode_media_fullscreen_success) {
+                    lv_image_cache_drop(
+                      id(media_cover_image).get_lv_image_dsc());
+                    id(media_cover_ready) = true;
+                    id(media_full_cover_loaded_url) = id(media_cover_url_cache);
+                  }
                 } else {
                   lv_image_cache_drop(
                     id(media_cover_image).get_lv_image_dsc());
@@ -2824,6 +2883,10 @@ interval:
           if (!link_up || (id(dual_mcu_ha_bridge_ready) &&
               millis() - id(dual_mcu_ha_bridge_last_state_ms) > 1600)) {
             id(dual_mcu_ha_bridge_ready) = false;
+            id(orbit_ha_targets_ready) = false;
+            id(orbit_forecast_valid) = 0;
+            id(orbit_weather_valid) = false;
+            id(orbit_ha_forecast).fill(255);
             id(dual_mcu_ha_bridge_extended_media) = false;
             id(dual_mcu_ha_bridge_media_selection) = false;
             id(dual_mcu_ha_bridge_weather) = false;

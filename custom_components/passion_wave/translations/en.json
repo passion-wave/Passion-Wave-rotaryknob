@@ -13,11 +13,16 @@
         "title": "Set up PassionWave RotaryKnob",
         "description": "Assign this RotaryKnob display and bridge plus Music Assistant. Every assignment can be changed later from Configure on the PassionWave entry.",
         "data": {
+          "product_name": "Product name / location (for example Living room)",
           "s3_config_entry_id": "Display / S3",
           "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
           "music_assistant_config_entry_id": "Music Assistant instance",
           "media_player": "Playback device"
         }
+      },
+      "confirm": {
+        "title": "Confirm processor assignment",
+        "description": "Check both identities on the product before PassionWave connects them.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBoth processors must belong to the same RotaryKnob."
       },
       "lights": {
         "title": "Arrange lights on the RotaryKnob",
@@ -30,12 +35,18 @@
         }
       },
       "library": {
-        "title": "Configure visible media",
-        "description": "All entries are shown automatically by default. Remove “All automatically” and select individual entries to limit the display. An empty selection hides that category.",
+        "title": "Configure approved media",
+        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings.",
         "data": {
-          "visible_playlists": "Visible playlists",
-          "visible_radios": "Visible radio stations",
-          "visible_podcasts": "Visible podcasts"
+          "playlist_approval_mode": "Playlist approval mode",
+          "visible_playlists": "Approved playlists",
+          "excluded_playlists": "Excluded playlists",
+          "radio_approval_mode": "Radio approval mode",
+          "visible_radios": "Approved radio stations",
+          "excluded_radios": "Excluded radio stations",
+          "podcast_approval_mode": "Podcast approval mode",
+          "visible_podcasts": "Approved podcasts",
+          "excluded_podcasts": "Excluded podcasts"
         }
       }
     },
@@ -46,7 +57,10 @@
       "pairing_failed": "Secure pairing could not be completed. Verify that both processors are online and try again.",
       "invalid_s3_device": "The selected display does not provide the required PassionWave target entities.",
       "invalid_bridge_registration_entity": "The selected entity is not the PassionWave registration entity of an ESPHome bridge.",
-      "library_unavailable": "The Music Assistant library could not be loaded. You can continue with “All automatically” and open the selection again later."
+      "invalid_product_name": "Enter a product name with no more than 32 characters.",
+      "s3_already_owned": "This display is already assigned to another PassionWave RotaryKnob.",
+      "bridge_already_owned": "This Bridge is already assigned to another PassionWave RotaryKnob and will not be overwritten.",
+      "library_unavailable": "The Music Assistant library could not be loaded. Save your selection and reopen this step later."
     },
     "abort": {
       "already_configured": "This PassionWave RotaryKnob is already configured.",
@@ -56,20 +70,29 @@
   },
   "options": {
     "error": {
+      "orbit_profile_unavailable": "The Orbit profile is unavailable. Try again when the display is connected.",
       "invalid_s3_device": "The selected display does not provide the required PassionWave target entities.",
       "invalid_bridge_registration_entity": "The selected entity is not the PassionWave registration entity of an ESPHome bridge.",
-      "library_unavailable": "The Music Assistant library could not be loaded. You can continue with “All automatically” and open the selection again later."
+      "invalid_product_name": "Enter a product name with no more than 32 characters.",
+      "s3_already_owned": "This display is already assigned to another PassionWave RotaryKnob.",
+      "bridge_already_owned": "This Bridge is already assigned to another PassionWave RotaryKnob and will not be overwritten.",
+      "library_unavailable": "The Music Assistant library could not be loaded. Save your selection and reopen this step later."
     },
     "step": {
       "init": {
         "title": "Configure PassionWave",
-        "description": "Change this RotaryKnob assignment. The next step contains its four light positions, followed by optional media filters.",
+        "description": "Change this RotaryKnob assignment. The next step contains its four light positions, followed by media approvals.",
         "data": {
+          "product_name": "Product name / location (for example Living room)",
           "s3_config_entry_id": "Display / S3",
           "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
           "music_assistant_config_entry_id": "Music Assistant instance",
           "media_player": "Playback device"
         }
+      },
+      "confirm": {
+        "title": "Confirm changed processor assignment",
+        "description": "Check both identities on the product before PassionWave saves the change.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBoth processors must belong to the same RotaryKnob."
       },
       "lights": {
         "title": "Change light positions",
@@ -78,16 +101,23 @@
           "light_slot_1": "Light position 1",
           "light_slot_2": "Light position 2",
           "light_slot_3": "Light position 3",
+          "orbit_profile": "Orbit display profile",
           "light_slot_4": "Light position 4"
         }
       },
       "library": {
-        "title": "Configure visible media",
-        "description": "“All automatically” follows the complete Music Assistant library. Without it, only selected entries are shown; an empty selection hides the category.",
+        "title": "Configure approved media",
+        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings.",
         "data": {
-          "visible_playlists": "Visible playlists",
-          "visible_radios": "Visible radio stations",
-          "visible_podcasts": "Visible podcasts"
+          "playlist_approval_mode": "Playlist approval mode",
+          "visible_playlists": "Approved playlists",
+          "excluded_playlists": "Excluded playlists",
+          "radio_approval_mode": "Radio approval mode",
+          "visible_radios": "Approved radio stations",
+          "excluded_radios": "Excluded radio stations",
+          "podcast_approval_mode": "Podcast approval mode",
+          "visible_podcasts": "Approved podcasts",
+          "excluded_podcasts": "Excluded podcasts"
         }
       }
     }

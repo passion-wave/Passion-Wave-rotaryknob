@@ -1,0 +1,135 @@
+# USB-only development image. This profile is outside the release build matrix.
+packages:
+  display_firmware: !include factory-s3.yaml
+
+substitutions:
+  name: passion-wave-hil-s3
+  friendly_name: Passion Wave USB Lab
+  project_name: passion-wave.hil-s3
+  factory_onboarding_guard: "false"
+  responsive_power_policy_enabled: "false"
+  dual_mcu_ha_bridge_enabled: "false"
+  battery_deep_sleep_after_inactivity_ms: "4294967295"
+
+esphome:
+  name_add_mac_suffix: false
+  build_path: build/passion_wave_hil_s3
+  includes:
+    - hil/pw_hil.h
+  platformio_options:
+    build_flags:
+      - -DPW_USB_HIL=1
+  on_boot:
+    - priority: -150
+      then:
+        - lambda: |-
+            pw_hil::lab.begin();
+            id(demo_mode_enabled) = true;
+            id(display_keep_awake) = true;
+            id(enable_demo_mode).execute();
+
+# Keep the application's Wi-Fi component available to its normal conditions.
+# Hardware and credentials stay offline. Bridge setup is gated at compile time.
+wifi:
+  ssid: "passion-wave-hil-offline"
+  enable_on_boot: false
+  reboot_timeout: 0s
+  ap: !remove
+captive_portal: !remove
+provisioning: !remove
+improv_serial: !remove
+dashboard_import: !remove
+
+logger:
+  baud_rate: 0
+  level: WARN
+  on_message:
+    level: WARN
+    then:
+      - lambda: pw_hil::lab.log(message);
+
+interval:
+  - interval: 5ms
+    then:
+      - lambda: |-
+          pw_hil::lab.poll(id(my_touchscreen), [](char op, int a) {
+            if (op == 'F') {
+              // Give the normal clock consumer a reproducible wall time.
+              // Bench uptime and latency still use the ESP monotonic timer.
+              const timeval fixture_time{1767350880, 0};
+              settimeofday(&fixture_time, nullptr);
+              id(ui_last_activity_ms) = millis();
+              id(media_title_cache) = "Rotary Waves";
+              id(orbit_photo_standby).publish_state(false);
+              if (id(media_picker_visible)) id(hide_media_picker_popup).execute();
+              ui_next::framework.close_modal();
+              auto call = id(orbit_profile_control).make_call();
+              call.set_index(a / 10);
+              call.perform();
+              id(wake_display).execute();
+              id(orbit_show_page).execute(a % 10, 1);
+            }
+            if (op == 'A') {
+              if (a == 0) {
+                id(show_timer_page).execute();
+              } else if (a == 1) {
+                id(show_media_cover_page).execute();
+              } else {
+                id(orbit_photo_standby).publish_state(true);
+                id(show_weather_screensaver).execute();
+              }
+            }
+            if (op == 'L') {
+              id(media_title_cache) = "Über den Dächern der Stadt – eine ungewöhnlich lange Aufnahme";
+            }
+            if (op == 'M' && (a == 0 || a == 2)) {
+              auto fill = [a](auto &list, const char *name) {
+                list.clear();
+                if (a == 2) return;
+                for (int i = 1; i <= 27; ++i) list.emplace_back(std::string(name) + " " + std::to_string(i));
+              };
+              fill(id(ma_playlists_names_cache), "Lieblingsplaylist");
+              fill(id(ma_radios_names_cache), "Radiosender");
+              fill(id(ma_podcasts_names_cache), "Podcastfolge");
+              fill(id(ma_track_titles_cache), "Über den Dächern der Stadt – ein sehr langer Titel");
+              fill(id(ma_track_artists_cache), "Passion Wave");
+              fill(id(ma_track_uris_cache), "hil-track");
+              id(chosen_playlist_name) = a == 0 ? "Lieblingsplaylist" : "";
+              id(selected_playlist_index) = id(selected_radio_index) = id(selected_podcast_index) =
+                id(selected_track_index) = 0;
+              id(playlist_has_more) = id(track_has_more) = false;
+              if (id(media_picker_visible)) id(refresh_media_picker_popup).execute();
+            } else if (op == 'M' && a == 4) {
+              id(demo_data_seeded) = false;
+              id(enable_demo_mode).execute();
+            } else if (op == 'M' && id(media_selection_loading)) {
+              if (a == 1) {
+                id(media_selection_bridge_accepted) = true;
+                id(media_selection_accept_settle).execute();
+              } else if (a == 3) {
+                id(media_selection_started_ms) = millis() - 15000;
+              }
+            }
+          }, [](char *out, size_t size) {
+            snprintf(out, size,
+              "\"page\":%d,\"orbit\":%d,\"profile\":%d,\"focus\":%d,"
+              "\"day\":%d,\"brightness\":%d,\"volume\":%d,\"backlight\":%d,"
+              "\"sleeping\":%s,\"modal\":%s,\"pcnt_ready\":%s,"
+              "\"timer_running\":%s,\"alarm_enabled\":%s,\"playing\":%s,"
+              "\"photo_index\":%d,\"radar_zoom\":%d,\"kelvin\":%s,"
+              "\"avatar\":%d,\"picker_tab\":%d,\"picker_window\":%d,\"picker_pending\":%d",
+              id(current_page), int(orbit::display.page()), orbit::display.profile().index,
+              orbit::display.profile_target(), orbit::display.day(),
+              id(light_brightness_pct), int(lroundf(id(display_volume_level) * 100.0f)),
+              orbit::display.backlight(id(current_page) == 7),
+              id(display_sleeping) ? "true" : "false",
+              id(media_picker_visible) || ui_next::framework.modal_open() ? "true" : "false",
+              ec1_pcnt::encoder.ready() ? "true" : "false",
+              id(timer_running) ? "true" : "false",
+              id(alarm_enabled) ? "true" : "false",
+              orbit::display.playing() ? "true" : "false",
+              id(photo_slideshow_index), id(rain_radar_zoom_level),
+              orbit::display.kelvin_selected() ? "true" : "false", orbit::display.avatar(),
+              id(media_picker_tab), id(media_picker_window_start),
+              id(media_selection_loading) ? id(media_selection_pending_index) : -1);
+          });

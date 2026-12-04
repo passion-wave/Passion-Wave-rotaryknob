@@ -8,7 +8,7 @@ Deployment status for the current integration, both ECU firmwares and public art
 are qualified by `tools/qualify-release.sh`. Installation is delivered through
 the single logical PassionWave firmware entity in Home Assistant, which updates
 Bridge first and S3 second. See `release-runbook.md` for the complete release,
-HACS and live-device rollout gates. Physical display acceptance and the
+Marketplace and live-device rollout gates. Physical display acceptance and the
 long-duration power measurement remain explicitly separate from automated
 evidence.
 

@@ -1,9 +1,12 @@
+packages:
+  orbit_controls: !include orbit/controls.yaml
+
 substitutions:
   name: "passion-wave-rotaryknob"
   friendly_name: "Passion Wave RotaryKnob"
   device_description: "ESP32S3-1.8-inch JC3636K518C"
   project_name: "passion-wave.rotaryknob"
-  project_version: "3.0.1-beta.10"
+  project_version: "4.0.0-beta.4"
   ui_next_enabled: "false"
   dual_mcu_ha_bridge_enabled: "true"
   # V3 has no direct S3 application-network fallback. The classic ESP32 owns
@@ -74,6 +77,9 @@ esphome:
     - responsive_power_policy.h
     - scrollwheel_dynamic_targets.h
     - squareline_font_bridge.h
+    - orbit_model.h
+    - orbit/orbit_assets.h
+    - orbit_ui.h
     - ui_next_framework.h
     - round_Temp/fonts/ui_font_Number.c
   platformio_options:
@@ -338,6 +344,48 @@ deep_sleep:
         allow_other_uses: true
 
 globals:
+  - id: orbit_ha_targets
+    type: std::array<uint8_t, 29>
+    initial_value: 'std::array<uint8_t, 29>{}'
+  - id: orbit_ha_targets_ready
+    type: bool
+    initial_value: 'false'
+  - id: orbit_ha_forecast
+    type: std::array<uint8_t, 3>
+    initial_value: 'std::array<uint8_t, 3>{255, 255, 255}'
+  - id: orbit_weather_valid
+    type: bool
+    initial_value: 'false'
+  - id: orbit_forecast_valid
+    type: int
+    initial_value: '0'
+  - id: orbit_light_slot
+    type: int
+    initial_value: '-1'
+  - id: orbit_light_entity
+    type: std::string
+    initial_value: '""'
+  - id: orbit_kelvin_value
+    type: int
+    initial_value: '0'
+  - id: orbit_kelvin_pending
+    type: bool
+    initial_value: 'false'
+  - id: orbit_kelvin_deadline
+    type: uint32_t
+    initial_value: '0'
+  - id: orbit_confirmed_volume
+    type: int
+    initial_value: '-1'
+  - id: orbit_opt_light_on
+    type: bool
+    initial_value: 'false'
+  - id: orbit_opt_light_active
+    type: bool
+    initial_value: 'false'
+  - id: orbit_profile_brightness_pending
+    type: bool
+    initial_value: 'true'
   # Milestone-2 single-flight asset queue. It is dormant in the production
   # profile and lets the dual-MCU overlay avoid direct S3 HTTP.
   - id: dual_mcu_asset_pending_kind
@@ -645,10 +693,10 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'true'
-  - id: media_picker_last_observed_scroll_y
+  - id: media_picker_scroll_anchor
     type: int
     restore_value: no
-    initial_value: '0'
+    initial_value: '-1'
   - id: media_picker_more_requested
     type: bool
     restore_value: no
@@ -685,6 +733,14 @@ globals:
     type: int
     restore_value: no
     initial_value: '-1'
+  - id: media_selection_request_id
+    type: uint16_t
+    restore_value: false
+    initial_value: '0'
+  - id: dual_mcu_media_selection_request_ids
+    type: bool
+    restore_value: false
+    initial_value: 'false'
   - id: media_selection_bridge_accepted
     type: bool
     restore_value: no
@@ -1612,6 +1668,10 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  - id: touch_swipe_started_in_picker
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: touch_swipe_started_sleeping
     type: bool
     restore_value: no
@@ -1638,9 +1698,10 @@ touchscreen:
         id(touch_swipe_direction) = 0;
         id(touch_swipe_handled) = false;
         id(touch_swipe_started_sleeping) = id(display_sleeping);
+        id(touch_swipe_started_in_picker) = id(media_picker_visible);
         if (id(ui_next_enabled) && !id(display_sleeping) &&
             id(current_page) >= 20 && id(current_page) <= 24 &&
-            !id(media_picker_visible)) {
+            !id(media_picker_visible) && !orbit::display.visible()) {
           ui_next::framework.handle_navigation_touch(touch.x, touch.y);
         }
         if (id(display_charge_dimmed)) {
@@ -1682,7 +1743,7 @@ touchscreen:
           - lvgl.widget.redraw:
           - light.turn_on: display_backlight
     - lambda: |-
-        if (id(touch_swipe_handled) ||
+        if (id(touch_swipe_handled) || id(touch_swipe_started_in_picker) ||
             id(touch_swipe_started_sleeping) ||
             id(touch_swipe_start_ms) == 0) {
           id(touch_swipe_start_ms) = 0;
@@ -1703,6 +1764,17 @@ touchscreen:
           id(touch_swipe_direction) = dy > 0 ? 3 : 4;
           id(handle_fast_touch_swipe).execute();
         }
+        if (!recognized_swipe && orbit::display.visible() && !id(media_picker_visible) &&
+            !ui_next::framework.modal_open()) {
+          const bool held = dt >= 600 && abs_dx <= 16 && abs_dy <= 16;
+          if (held || (abs_dx < 40 && abs_dy < 40)) {
+            const auto action = held ? orbit::Input::Back :
+              orbit::display.tap(id(touch_swipe_last_x), id(touch_swipe_last_y));
+            id(orbit_touch).execute(static_cast<int>(action));
+          }
+          id(touch_swipe_start_ms) = 0;
+          return;
+        }
         if (!recognized_swipe && id(ui_next_enabled) &&
             id(current_page) >= 20 && id(current_page) <= 24 &&
             !id(media_picker_visible) &&
@@ -1716,6 +1788,8 @@ light:
     id: display_backlight
     name: "Backlight"
     output: backlight_pwm
+    # Orbit backlight percentages are expressed as PWM duty cycle.
+    gamma_correct: 1.0
     default_transition_length:
       milliseconds: 30
     initial_state:
@@ -1723,6 +1797,131 @@ light:
     restore_mode: ALWAYS_ON
 
 font:
+  - file: "orbit/fonts/glass-300.ttf"
+    id: orbit_glass_hero
+    size: 88
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/glass-400.ttf"
+    id: orbit_glass_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/glass-500.ttf"
+    id: orbit_glass_title
+    size: 28
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/glass-500.ttf"
+    id: orbit_glass_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/glass-400.ttf"
+    id: orbit_glass_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/drive-600.ttf"
+    id: orbit_drive_hero
+    size: 104
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/drive-500.ttf"
+    id: orbit_drive_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/drive-600.ttf"
+    id: orbit_drive_title
+    size: 30
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/drive-600.ttf"
+    id: orbit_drive_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/drive-500.ttf"
+    id: orbit_drive_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/precision-500.ttf"
+    id: orbit_precision_hero
+    size: 92
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/precision-400.ttf"
+    id: orbit_precision_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/precision-500.ttf"
+    id: orbit_precision_title
+    size: 26
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/precision-500.ttf"
+    id: orbit_precision_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/precision-400.ttf"
+    id: orbit_precision_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/hearth-600.ttf"
+    id: orbit_hearth_hero
+    size: 92
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/hearth-500.ttf"
+    id: orbit_hearth_unit
+    size: 30
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/hearth-600.ttf"
+    id: orbit_hearth_title
+    size: 28
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/hearth-600.ttf"
+    id: orbit_hearth_label
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/hearth-500.ttf"
+    id: orbit_hearth_caption
+    size: 20
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/kids-600.ttf"
+    id: orbit_kids_hero
+    size: 104
+    bpp: 4
+    glyphs: " 0123456789:.-—AusUS%"
+  - file: "orbit/fonts/kids-500.ttf"
+    id: orbit_kids_unit
+    size: 32
+    bpp: 4
+    glyphs: "%°CKkW "
+  - file: "orbit/fonts/kids-600.ttf"
+    id: orbit_kids_title
+    size: 30
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/kids-600.ttf"
+    id: orbit_kids_label
+    size: 24
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
+  - file: "orbit/fonts/kids-500.ttf"
+    id: orbit_kids_caption
+    size: 22
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~äöüÄÖÜß°·–—’…éèêáàçñ"
   - file: "gfonts://Poiret One"
     id: clock_font_20
     size: 28
@@ -1910,6 +2109,7 @@ font:
       - "\U0000E405"  # music_note
       - "\U0000E425"  # timer
       - "\U0000E5D3"  # more_horiz
+      - "\U0000E5CD"  # close
       - "\U0000E88A"  # home
       - "\U0000E798"  # water_drop / humidity
       - "\U0000EFD8"  # air / wind
@@ -1977,6 +2177,43 @@ font:
       - "\U0000E042"  # replay
 
 image:
+  # LVGL scales the avatars in both views. The interleaved ARGB8888
+  # source keeps the alpha channel valid in the transformed draw path.
+  - platform: file
+    file: ../assets/orbit/avatars/boy-blond.png
+    id: orbit_boy_blond
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ../assets/orbit/avatars/boy-brown.png
+    id: orbit_boy_brown
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ../assets/orbit/avatars/girl-blond.png
+    id: orbit_girl_blond
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ../assets/orbit/avatars/girl-brown.png
+    id: orbit_girl_brown
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: "orbit/glass-sheen.png"
+    id: orbit_glass_sheen
+    type: GRAYSCALE
+    transparency: alpha_channel
+  - platform: file
+    file: "orbit/glass-night.png"
+    id: orbit_glass_wall_night
+    type: RGB565
+    dither: FLOYDSTEINBERG
+  - platform: file
+    file: "orbit/glass-day.png"
+    id: orbit_glass_wall_day
+    type: RGB565
+    dither: FLOYDSTEINBERG
   # The weather screensaver images are compiled into the S3 firmware. This
   # keeps state changes instantaneous and avoids a runtime network download.
   - platform: file
@@ -2775,6 +3012,13 @@ script:
             configured = static_player;
           }
 
+          if (id(media_effective_entity_id) != configured) {
+            id(media_pending_volume_sync) = false;
+            id(media_volume_confirmation_pending) = false;
+            id(volume_override_active) = false;
+            id(orbit_confirmed_volume) = -1;
+            id(orbit_ha_targets_ready) = false;
+          }
           id(media_effective_entity_id) = configured;
           id(media_static_fallback_active) = configured == static_player;
 
@@ -3190,15 +3434,10 @@ script:
       - script.execute: refresh_media_ui_if_needed
       - script.execute: refresh_settings_ui
       - script.execute: refresh_rain_radar_ui
-  - id: disable_demo_mode
+  - id: clear_media_catalog
     mode: restart
     then:
       - lambda: |-
-          if (!id(demo_mode_active)) {
-            return;
-          }
-          id(demo_mode_active) = false;
-          id(demo_data_seeded) = false;
           id(ma_playlists_names_cache).clear();
           id(ma_playlists_uris_cache).clear();
           id(ma_playlists_item_ids_cache).clear();
@@ -3229,6 +3468,41 @@ script:
           id(chosen_playlist_uri).clear();
           id(chosen_playlist_item_id).clear();
           id(chosen_track_uri).clear();
+          if (++id(playlist_track_generation) == 0) ++id(playlist_track_generation);
+          id(selected_playlist_index) = 0;
+          id(selected_track_index) = 0;
+          id(selected_radio_index) = 0;
+          id(selected_podcast_index) = 0;
+          id(media_autoplay_first_track_pending) = false;
+          id(media_selection_loading) = false;
+          id(media_selection_started_ms) = 0;
+          id(media_selection_pending_kind) = -1;
+          id(media_selection_pending_index) = -1;
+          id(media_selection_bridge_accepted) = false;
+          id(media_selection_feedback_text).clear();
+          id(media_picker_active_row) = -1;
+          id(media_picker_window_start) = 0;
+          id(media_picker_more_requested) = false;
+          id(media_picker_selection_valid) = false;
+          id(media_picker_scroll_anchor) = -1;
+          id(media_picker_scroll_reset_requested) = true;
+          id(media_picker_fast_refresh_requested) = false;
+          if (id(media_picker_visible)) {
+            if (id(media_picker_tab) == 0) id(media_picker_tab) = 1;
+            id(control_mode) = 2;
+          }
+          id(media_ui_dirty) = true;
+      - script.execute: refresh_media_picker_popup
+  - id: disable_demo_mode
+    mode: restart
+    then:
+      - lambda: |-
+          if (!id(demo_mode_active)) {
+            return;
+          }
+          id(demo_mode_active) = false;
+          id(demo_data_seeded) = false;
+          id(clear_media_catalog).execute();
           id(current_media_label).clear();
           id(music_state_cache) = "idle";
           id(media_title_cache).clear();
@@ -4074,7 +4348,9 @@ script:
                 } else {
                   snprintf(headline, sizeof(headline), "Kein Regen erwartet");
                 }
-                lv_label_set_text(rain_radar_title_label, headline);
+                const bool offline = id(demo_mode_active) ||
+                  (!id(wifi_connected) && !id(dual_mcu_ha_bridge_ready));
+                lv_label_set_text(rain_radar_title_label, offline ? "Regenradar" : headline);
 
                 char direction[64];
                 if (id(rain_radar_direction_valid)) {
@@ -4092,7 +4368,7 @@ script:
                 } else {
                   snprintf(direction, sizeof(direction), "Richtung nicht verfügbar");
                 }
-                lv_label_set_text(rain_radar_status_label, direction);
+                lv_label_set_text(rain_radar_status_label, offline ? "" : direction);
                 static const char *ranges[] = {"264 km", "132 km", "66 km"};
                 lv_label_set_text(
                   rain_radar_zoom_label,
@@ -4109,6 +4385,7 @@ script:
                   lv_obj_add_flag(rain_radar_fallback_label, LV_OBJ_FLAG_HIDDEN);
                 } else {
                   lv_obj_add_flag(rain_radar_image_widget, LV_OBJ_FLAG_HIDDEN);
+                  lv_label_set_text(rain_radar_fallback_label, id(rain_radar_status_text).c_str());
                   lv_obj_clear_flag(rain_radar_fallback_label, LV_OBJ_FLAG_HIDDEN);
                 }
                 if (weather_radar_popup != nullptr && !lv_obj_has_flag(weather_radar_popup, LV_OBJ_FLAG_HIDDEN)) {
@@ -4289,6 +4566,17 @@ script:
                 lv_obj_set_style_text_color(timer_start_icon_label, lv_color_hex(id(timer_running) ? 0xF59E0B : 0x111827), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_bg_color(timer_reset_button, lv_color_hex(id(timer_finished) ? 0xF59E0B : 0x1F2937), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_text_color(timer_reset_icon_label, lv_color_hex(id(timer_finished) ? 0x111827 : 0xCBD5E1), LV_PART_MAIN | LV_STATE_DEFAULT);
+                if (orbit::display.built()) {
+                  const auto &color = orbit::display.palette();
+                  const bool editing = !id(timer_running) && !id(timer_finished);
+                  lv_obj_set_style_text_color(timer_time_label, lv_color_hex(
+                    (editing && id(timer_edit_field) == 0 ? color.accent : color.fg1).rgb), LV_PART_MAIN);
+                  lv_obj_set_style_text_color(timer_seconds_label, lv_color_hex(
+                    (editing && id(timer_edit_field) == 1 ? color.accent : color.fg1).rgb), LV_PART_MAIN);
+                  lv_obj_set_style_text_color(timer_colon_label, lv_color_hex(color.fg2.rgb), LV_PART_MAIN);
+                  orbit::display.style_control(timer_start_button, !id(timer_running));
+                  orbit::display.style_control(timer_reset_button, id(timer_finished));
+                }
                 if (id(timer_ring_arc) != nullptr) {
                   int value = 0;
                   if (id(timer_finished)) {
@@ -4453,6 +4741,11 @@ script:
                 lv_obj_set_style_text_color(alarm_hour_label, lv_color_hex(hour_active ? 0xFFFFFF : 0xCBD5E1), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_bg_color(alarm_minute_button, lv_color_hex(!hour_active ? 0xEC4899 : 0x1F2937), LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_set_style_text_color(alarm_minute_label, lv_color_hex(!hour_active ? 0xFFFFFF : 0xCBD5E1), LV_PART_MAIN | LV_STATE_DEFAULT);
+                if (orbit::display.built()) {
+                  orbit::display.style_control(alarm_toggle_button, id(alarm_enabled) || id(alarm_alert_active));
+                  orbit::display.style_control(alarm_hour_button, hour_active);
+                  orbit::display.style_control(alarm_minute_button, !hour_active);
+                }
   - id: alarm_toggle
     mode: restart
     then:
@@ -4672,7 +4965,8 @@ script:
                 id(ui_last_activity_ms) = millis();
             - light.turn_on:
                 id: display_backlight
-                brightness: 70%
+                brightness: !lambda |-
+                    return orbit::display.built() ? orbit::display.backlight() / 100.0f : 0.70f;
   - id: wake_display
     mode: restart
     then:
@@ -4691,7 +4985,11 @@ script:
             - lvgl.widget.redraw:
       - light.turn_on:
           id: display_backlight
-          brightness: 70%
+          brightness: !lambda |-
+            return orbit::display.built() ? orbit::display.backlight() / 100.0f : 0.70f;
+      - lambda: |-
+          if (orbit::display.visible() && orbit::display.page() == orbit::Page::Standby)
+            id(orbit_show_page).execute(static_cast<int>(orbit::display.last_primary()), 1);
       - script.execute: refresh_control_time
       - script.execute: refresh_light_ui_if_needed
       - script.execute: refresh_media_ui_if_needed
@@ -4838,6 +5136,8 @@ script:
     then:
       - lambda: |-
           id(ui_last_activity_ms) = millis();
+          if (orbit::display.built())
+            ui_next::framework.show_legacy(ui_next::View::TIME);
           id(extra_menu_visible) = false;
           id(extra_menu_hide_at_ms) = 0;
       - lvgl.page.show:
@@ -4849,6 +5149,8 @@ script:
     then:
       - lambda: |-
           id(ui_last_activity_ms) = millis();
+          if (orbit::display.built())
+            ui_next::framework.show_legacy(ui_next::View::TIME);
           id(extra_menu_visible) = false;
           id(extra_menu_hide_at_ms) = 0;
       - lvgl.page.show:
@@ -5196,6 +5498,13 @@ script:
   - id: show_weather_screensaver
     mode: restart
     then:
+      - if:
+          condition:
+            lambda: 'return orbit::display.built() && !id(orbit_photo_standby).state;'
+          then:
+            - lambda: |-
+                id(orbit_show_page).execute(static_cast<int>(orbit::Page::Standby), 1);
+            - script.stop: show_weather_screensaver
       - script.stop: boost_screensaver_brightness
       - lambda: |-
           const int source_page = id(current_page);
@@ -5264,6 +5573,14 @@ script:
   - id: return_from_screensaver
     mode: restart
     then:
+      - if:
+          condition:
+            lambda: |-
+              return orbit::display.visible() && orbit::display.page() == orbit::Page::Standby;
+          then:
+            - lambda: |-
+                id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
+            - script.stop: return_from_screensaver
       - script.stop: boost_screensaver_brightness
       - lambda: 'id(ui_last_activity_ms) = millis();'
       - lambda: 'id(screensaver_brightness_boost_until_ms) = 0;'
@@ -5377,7 +5694,8 @@ script:
     mode: restart
     then:
       - lambda: |-
-          if (id(touch_swipe_handled) || id(touch_swipe_started_sleeping) || id(display_sleeping)) {
+          if (id(touch_swipe_handled) || id(touch_swipe_started_in_picker) ||
+              id(touch_swipe_started_sleeping) || id(display_sleeping)) {
             return;
           }
 
@@ -5398,6 +5716,21 @@ script:
             id(play_haptic_feedback).execute();
           };
 
+          if (orbit::display.visible() && !ui_next::framework.modal_open()) {
+            mark_handled();
+            const auto active = orbit::display.page();
+            if (active == orbit::Page::Standby || direction == 3) {
+              id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
+            } else if (direction == 1 || direction == 2) {
+              const int step = direction == 1 ? 1 : -1;
+              if (active == orbit::Page::Menu || active == orbit::Page::Profiles ||
+                  active == orbit::Page::Avatars)
+                orbit::display.focus(step);
+              else
+                id(orbit_show_page).execute(static_cast<int>(orbit::display.swipe_target(step)), step);
+            }
+            return;
+          }
           if (page == 7) {
             mark_handled();
             id(return_from_screensaver).execute();
@@ -6004,7 +6337,7 @@ script:
           const int month_index = now.month >= 1 && now.month <= 12 ? now.month - 1 : 0;
 
           lv_label_set_text_fmt(weather_time_label, "%02d:%02d", now.hour, now.minute);
-          lv_label_set_text_fmt(weather_date_label, "%s %02d.%s", weekdays[weekday_index], now.day_of_month, months[month_index]);
+          lv_label_set_text_fmt(weather_date_label, "%s %02d. %s", weekdays[weekday_index], now.day_of_month, months[month_index]);
 
           if (id(weather_day_now_arc) != nullptr) {
             constexpr int day_start_minutes = 6 * 60;
@@ -6097,7 +6430,12 @@ script:
           set_battery_label(screensaver_battery_label);
           set_charge_icon(light_charge_icon_label);
           set_charge_icon(media_charge_icon_label);
-          set_charge_icon(settings_charge_icon_label);
+          if (orbit::display.built()) {
+            if (settings_charge_icon_label != nullptr)
+              lv_obj_add_flag(settings_charge_icon_label, LV_OBJ_FLAG_HIDDEN);
+          } else {
+            set_charge_icon(settings_charge_icon_label);
+          }
           set_charge_icon(media_cover_charge_icon_label);
           set_charge_icon(weather_charge_icon_label);
           set_charge_icon(screensaver_charge_icon_label);
@@ -6487,7 +6825,7 @@ script:
             const char *months[] = {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"};
             const int weekday_index = now.day_of_week >= 1 && now.day_of_week <= 7 ? now.day_of_week - 1 : 0;
             const int month_index = now.month >= 1 && now.month <= 12 ? now.month - 1 : 0;
-            lv_label_set_text_fmt(screensaver_date_label, "%s %02d.%s", weekdays[weekday_index], now.day_of_month, months[month_index]);
+            lv_label_set_text_fmt(screensaver_date_label, "%s %02d. %s", weekdays[weekday_index], now.day_of_month, months[month_index]);
           } else {
             lv_label_set_text(screensaver_date_label, "--");
           }
@@ -7531,7 +7869,8 @@ script:
             - lambda: |-
                 const bool sent = dual_mcu::link.send_media_library_play(
                   static_cast<uint8_t>(dual_mcu::LibraryKind::PLAYLIST_TRACKS),
-                  static_cast<uint16_t>(id(selected_track_index)));
+                  static_cast<uint16_t>(id(selected_track_index)),
+                  id(media_selection_loading) ? id(media_selection_request_id) : 0);
                 if (!sent) {
                   id(media_selection_loading) = false;
                   id(media_selection_feedback_text) = "ESP32 nicht erreichbar";
@@ -7557,22 +7896,11 @@ script:
       # player. Keep margin for HA jitter, but do not trap the UI for four
       # seconds if the optional final callback is lost.
       - delay: 2500ms
-      - lambda: |-
-          if (!id(media_selection_loading) || !id(media_selection_bridge_accepted)) return;
-          id(media_selection_loading) = false;
-          id(media_selection_started_ms) = 0;
-          id(media_selection_pending_kind) = -1;
-          id(media_selection_pending_index) = -1;
-          id(media_selection_bridge_accepted) = false;
-          id(media_picker_visible) = false;
-          id(touch_swipe_nav_suppress_until_ms) = millis() + 350;
-          id(control_mode) = 1;
-          if (media_picker_popup != nullptr) lv_obj_add_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
-          if (id(ui_next_enabled) && ui_next::framework.built()) {
-            ui_next::framework.set_navigation_visible(true);
-          }
-          id(media_ui_dirty) = true;
-      - script.execute: refresh_media_ui_if_needed
+      - if:
+          condition:
+            lambda: 'return id(media_selection_loading) && id(media_selection_bridge_accepted);'
+          then:
+            - script.execute: hide_media_picker_popup
   - id: prepare_media_picker_layout
     mode: single
     then:
@@ -7602,13 +7930,26 @@ script:
           };
           for (int i = 0; i < 16; i++) {
             lv_obj_set_pos(buttons[i], 0, i * 44);
-            lv_obj_set_size(buttons[i], 226, 40);
-            lv_obj_set_style_radius(buttons[i], 14, LV_PART_MAIN);
+            lv_obj_set_size(buttons[i], 226, 42);
             lv_obj_set_style_border_width(buttons[i], 0, LV_PART_MAIN);
-            lv_obj_set_pos(labels[i], 12, 11);
-            lv_obj_set_size(labels[i], 202, 18);
-            lv_label_set_long_mode(labels[i], LV_LABEL_LONG_CLIP);
+            lv_obj_set_style_shadow_width(buttons[i], 0, LV_PART_MAIN);
+            lv_obj_set_width(labels[i], 203);
+            lv_obj_set_height(labels[i], 18);
+            lv_label_set_long_mode(labels[i], LV_LABEL_LONG_DOT);
+            lv_obj_align(labels[i], LV_ALIGN_LEFT_MID, 11, 0);
+            auto *artist = lv_label_create(buttons[i]);
+            lv_obj_set_width(artist, 203);
+            lv_obj_set_height(artist, 16);
+            lv_obj_set_style_text_font(artist, id(roboto_12)->get_lv_font(), LV_PART_MAIN);
+            lv_label_set_long_mode(artist, LV_LABEL_LONG_DOT);
+            lv_obj_align(artist, LV_ALIGN_BOTTOM_LEFT, 11, -3);
+            lv_obj_add_flag(artist, LV_OBJ_FLAG_HIDDEN);
           }
+          lv_obj_clear_flag(media_picker_popup, LV_OBJ_FLAG_SCROLLABLE);
+          lv_obj_clear_flag(media_picker_panel, LV_OBJ_FLAG_SCROLLABLE);
+          lv_obj_add_flag(media_picker_panel, LV_OBJ_FLAG_CLICKABLE);
+          lv_obj_set_style_text_align(media_picker_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+          lv_label_set_long_mode(media_picker_status_label, LV_LABEL_LONG_DOT);
           id(media_picker_layout_initialized) = true;
   - id: ui_next_open_media_picker
     mode: restart
@@ -7626,6 +7967,7 @@ script:
   - id: show_media_picker_popup
     mode: restart
     then:
+      - script.execute: prepare_media_picker_layout
       - lambda: |-
           id(ui_last_activity_ms) = millis();
           id(media_last_activity_ms) = millis();
@@ -7640,7 +7982,7 @@ script:
           }
           id(media_picker_window_start) = 0;
           id(media_picker_scroll_reset_requested) = true;
-          id(media_picker_last_observed_scroll_y) = 0;
+          id(media_picker_scroll_anchor) = -1;
           id(media_picker_more_requested) = false;
           id(media_picker_selection_valid) = false;
           id(media_picker_fast_refresh_requested) = false;
@@ -7651,49 +7993,12 @@ script:
           if (id(ui_next_enabled) && ui_next::framework.built()) {
             ui_next::framework.set_navigation_visible(false);
           }
-          // The picker originated on legacy page_2. Reparent it once to the
-          // top layer so UI Next remains the visible background.
-          if (media_picker_popup != nullptr && lv_obj_get_parent(media_picker_popup) != lv_layer_top()) {
-            lv_obj_set_parent(media_picker_popup, lv_layer_top());
-          }
-          if (media_picker_list != nullptr) {
-            lv_obj_set_scroll_dir(media_picker_list, LV_DIR_VER);
-            lv_obj_set_scrollbar_mode(media_picker_list, LV_SCROLLBAR_MODE_AUTO);
-            lv_obj_add_flag(media_picker_list, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_clear_flag(media_picker_list, LV_OBJ_FLAG_SCROLL_CHAIN);
-          }
-          // Geometry is immutable. Configure it once instead of touching all
-          // 32 LVGL objects whenever the popup opens.
-          if (!id(media_picker_layout_initialized)) {
-            lv_obj_t *picker_buttons[] = {
-              media_picker_item_0_button, media_picker_item_1_button, media_picker_item_2_button, media_picker_item_3_button,
-              media_picker_item_4_button, media_picker_item_5_button, media_picker_item_6_button, media_picker_item_7_button,
-              media_picker_item_8_button, media_picker_item_9_button, media_picker_item_10_button, media_picker_item_11_button,
-              media_picker_item_12_button, media_picker_item_13_button, media_picker_item_14_button, media_picker_item_15_button
-            };
-            lv_obj_t *picker_labels[] = {
-              media_picker_item_0_label, media_picker_item_1_label, media_picker_item_2_label, media_picker_item_3_label,
-              media_picker_item_4_label, media_picker_item_5_label, media_picker_item_6_label, media_picker_item_7_label,
-              media_picker_item_8_label, media_picker_item_9_label, media_picker_item_10_label, media_picker_item_11_label,
-              media_picker_item_12_label, media_picker_item_13_label, media_picker_item_14_label, media_picker_item_15_label
-            };
-            for (int i = 0; i < 16; i++) {
-              lv_obj_set_pos(picker_buttons[i], 0, i * 44);
-              lv_obj_set_size(picker_buttons[i], 226, 40);
-              lv_obj_set_style_radius(picker_buttons[i], 14, LV_PART_MAIN);
-              lv_obj_set_style_border_width(picker_buttons[i], 0, LV_PART_MAIN);
-              lv_obj_set_pos(picker_labels[i], 12, 11);
-              lv_obj_set_size(picker_labels[i], 202, 18);
-              lv_label_set_long_mode(picker_labels[i], LV_LABEL_LONG_CLIP);
-            }
-            id(media_picker_layout_initialized) = true;
-          }
       # Paint the cached list before starting a possible network request. This
       # makes the popup visible on the first display cycle.
       - script.execute: refresh_media_picker_popup
       - if:
           condition:
-            lambda: 'return id(media_picker_tab) == 1;'
+            lambda: 'return id(media_picker_visible) && !id(media_selection_loading) && id(media_picker_tab) == 1;'
           then:
             - script.execute: request_initial_playlist_page
       - script.execute: refresh_media_ui_if_needed
@@ -7708,6 +8013,8 @@ script:
           id(media_selection_started_ms) = 0;
           id(media_selection_pending_kind) = -1;
           id(media_selection_pending_index) = -1;
+          id(media_selection_bridge_accepted) = false;
+          id(track_select_active) = false;
           id(touch_swipe_nav_suppress_until_ms) = millis() + 350;
           id(control_mode) = 1;
           if (media_picker_popup != nullptr) {
@@ -7727,12 +8034,14 @@ script:
           id(ui_last_activity_ms) = millis();
           id(media_last_activity_ms) = millis();
           id(media_list_last_activity_ms) = millis();
+          if (!id(media_picker_visible) || id(media_selection_loading) ||
+              tab < 0 || tab > 3 || id(media_picker_tab) == tab) return;
           id(media_picker_tab) = tab;
-          if (id(media_picker_tab) < 0) id(media_picker_tab) = 0;
-          if (id(media_picker_tab) > 3) id(media_picker_tab) = 3;
+          id(track_select_active) = false;
+          id(control_mode) = 2;
           id(media_picker_window_start) = 0;
           id(media_picker_scroll_reset_requested) = true;
-          id(media_picker_last_observed_scroll_y) = 0;
+          id(media_picker_scroll_anchor) = -1;
           id(media_picker_more_requested) = false;
           id(media_picker_selection_valid) = false;
           id(media_picker_fast_refresh_requested) = false;
@@ -7742,7 +8051,7 @@ script:
           id(media_ui_dirty) = true;
       - if:
           condition:
-            lambda: 'return id(media_picker_tab) == 1;'
+            lambda: 'return id(media_picker_visible) && !id(media_selection_loading) && id(media_picker_tab) == 1;'
           then:
             - script.execute: request_initial_playlist_page
       - script.execute: refresh_media_picker_popup
@@ -7760,6 +8069,7 @@ script:
           bool valid_selection = false;
           id(media_picker_more_requested) = false;
           id(media_picker_selection_valid) = false;
+          if (!id(media_picker_visible) || id(media_selection_loading) || item_index < 0 || item_index >= 16) return;
           if (id(media_picker_tab) == 0) {
             const int total_tracks = static_cast<int>(id(ma_track_titles_cache).size());
             const int track_capacity = id(track_has_more) ? 15 : 16;
@@ -7850,7 +8160,23 @@ script:
           if (valid_selection || id(media_picker_more_requested)) {
             id(media_picker_tab) = selected_tab;
           }
+          const auto &profile = orbit::display.profile();
+          if (valid_selection && orbit::display.built() &&
+              !profile.permits_transport(id(orbit_confirmed_volume))) {
+            id(media_selection_loading) = false;
+            id(media_selection_started_ms) = 0;
+            id(media_selection_pending_kind) = -1;
+            id(media_selection_pending_index) = -1;
+            id(media_selection_feedback_text) = "Lautstärke prüfen";
+            id(media_selection_feedback_until_ms) = millis() + 4000;
+            valid_selection = false;
+          }
           if (valid_selection) {
+            // Reserve zero for a Bridge using the legacy playback frames.
+            static uint16_t next_request = static_cast<uint16_t>(esp_random());
+            if (++next_request == 0) ++next_request;
+            id(media_selection_request_id) =
+              id(dual_mcu_media_selection_request_ids) ? next_request : 0;
             // Keep the modal visible until the ESP32/HA result arrives. This
             // both blocks touch-through and gives immediate progress feedback.
             id(touch_swipe_nav_suppress_until_ms) = millis() + 350;
@@ -7891,40 +8217,19 @@ script:
     mode: restart
     then:
       - lambda: |-
-          if (media_picker_popup == nullptr) return;
+          if (!id(media_picker_layout_initialized)) return;
           if (!id(media_picker_visible)) {
             lv_obj_add_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
-            if (id(ui_next_enabled) && ui_next::framework.built()) {
-              ui_next::framework.set_navigation_visible(true);
-            }
             return;
           }
-          if (id(ui_next_enabled) && ui_next::framework.built()) {
-            ui_next::framework.set_navigation_visible(false);
-          }
-          const bool popup_was_hidden = lv_obj_has_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
-          if (popup_was_hidden) {
-            lv_obj_move_foreground(media_picker_popup);
-          }
-          auto reveal_popup = [&]() {
-            if (!popup_was_hidden) return;
-            // Reveal only after every child has its final text and style. This
-            // turns the first presentation into one coherent display flush.
-            lv_obj_clear_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_move_foreground(media_picker_popup);
-            lv_obj_invalidate(media_picker_popup);
-          };
 
-          auto style_tab = [](lv_obj_t *button, lv_obj_t *label, bool active) {
-            if (button == nullptr || label == nullptr) return;
-            lv_obj_set_style_bg_color(button, lv_color_hex(active ? 0x68B8BA : 0x1A2024), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_color(label, lv_color_hex(active ? 0x07090B : 0x899297), LV_PART_MAIN | LV_STATE_DEFAULT);
-          };
-          style_tab(media_picker_tab_list_button, media_picker_tab_list_label, id(media_picker_tab) == 0);
-          style_tab(media_picker_tab_playlist_button, media_picker_tab_playlist_label, id(media_picker_tab) == 1);
-          style_tab(media_picker_tab_radio_button, media_picker_tab_radio_label, id(media_picker_tab) == 2);
-          style_tab(media_picker_tab_podcast_button, media_picker_tab_podcast_label, id(media_picker_tab) == 3);
-
+          const bool orbit_active = orbit::display.built();
+          const auto &colors = orbit::display.palette();
+          const bool opening = lv_obj_has_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
+          const bool pending = id(media_selection_loading);
+          const int tab = id(media_picker_tab);
+          lv_obj_t *tabs[] = {media_picker_tab_list_button, media_picker_tab_playlist_button,
+                              media_picker_tab_radio_button, media_picker_tab_podcast_button};
           lv_obj_t *buttons[] = {
             media_picker_item_0_button, media_picker_item_1_button, media_picker_item_2_button, media_picker_item_3_button,
             media_picker_item_4_button, media_picker_item_5_button, media_picker_item_6_button, media_picker_item_7_button,
@@ -7937,201 +8242,154 @@ script:
             media_picker_item_8_label, media_picker_item_9_label, media_picker_item_10_label, media_picker_item_11_label,
             media_picker_item_12_label, media_picker_item_13_label, media_picker_item_14_label, media_picker_item_15_label
           };
-          auto set_row = [&](int row, const std::string &text, bool active, bool enabled) {
-            if (row < 0 || row >= 16 || buttons[row] == nullptr || labels[row] == nullptr) return;
-            lv_label_set_text(labels[row], text.c_str());
-            lv_obj_set_style_bg_color(buttons[row], lv_color_hex(active ? 0x68B8BA : 0x171C20), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_width(buttons[row], 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_text_color(labels[row], lv_color_hex(active ? 0x07090B : (enabled ? 0xF2F1EE : 0x596268)), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_clear_flag(buttons[row], LV_OBJ_FLAG_SCROLLABLE);
-            if (enabled) {
-              lv_obj_add_flag(buttons[row], LV_OBJ_FLAG_CLICKABLE);
-              lv_obj_clear_flag(buttons[row], LV_OBJ_FLAG_HIDDEN);
-            } else {
-              lv_obj_clear_flag(buttons[row], LV_OBJ_FLAG_CLICKABLE);
-              lv_obj_clear_flag(buttons[row], LV_OBJ_FLAG_HIDDEN);
-            }
+          auto set_text = [](lv_obj_t *label, const char *text) {
+            if (std::strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
           };
-          auto hide_row = [&](int row) {
-            if (row < 0 || row >= 16 || buttons[row] == nullptr) return;
-            lv_obj_add_flag(buttons[row], LV_OBJ_FLAG_HIDDEN);
+          auto set_visible = [](lv_obj_t *object, bool visible) {
+            if (visible) lv_obj_clear_flag(object, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
           };
 
-          lv_obj_t *tab_buttons[] = {
-            media_picker_tab_list_button, media_picker_tab_playlist_button,
-            media_picker_tab_radio_button, media_picker_tab_podcast_button
-          };
-          if (id(media_selection_loading)) {
-            for (auto *button : tab_buttons) {
-              if (button != nullptr) lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+          if (opening && orbit_active) {
+            orbit::display.style_modal(media_picker_panel);
+            lv_obj_set_style_text_color(media_picker_title_label, lv_color_hex(colors.fg1.rgb), LV_PART_MAIN);
+            lv_obj_set_style_text_color(media_picker_status_label, lv_color_hex(colors.fg2.rgb), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(media_picker_list, lv_color_hex(colors.fg3.rgb), LV_PART_SCROLLBAR);
+            lv_obj_set_style_bg_opa(media_picker_list, LV_OPA_70, LV_PART_SCROLLBAR);
+            lv_obj_set_style_width(media_picker_list, 3, LV_PART_SCROLLBAR);
+            lv_obj_set_style_radius(media_picker_close_button, orbit::display.control_radius(46), LV_PART_MAIN);
+          }
+          static int styled_tab = -1;
+          if (opening || styled_tab != tab) {
+            for (int i = 0; i < 4; ++i) {
+              if (orbit_active) {
+                orbit::display.style_control(tabs[i], tab == i);
+                lv_obj_set_style_radius(tabs[i], orbit::display.control_radius(38), LV_PART_MAIN);
+              } else {
+                lv_obj_set_style_bg_color(tabs[i], lv_color_hex(tab == i ? 0x68B8BA : 0x1A2024), LV_PART_MAIN);
+                lv_obj_set_style_text_color(lv_obj_get_child(tabs[i], 0),
+                                           lv_color_hex(tab == i ? 0x07090B : 0xF2F1EE), LV_PART_MAIN);
+              }
             }
-            for (int i = 0; i < 16; i++) hide_row(i);
-            lv_label_set_text(media_picker_title_label, "WIRD GESTARTET");
-            const std::string label = id(media_selection_loading_text).empty()
-              ? std::string("Bitte kurz warten …") : id(media_selection_loading_text);
-            set_row(0, label, true, false);
-            set_row(1, "An Music Assistant gesendet …", false, false);
-            lv_obj_scroll_to_y(media_picker_list, 0, LV_ANIM_OFF);
-            id(media_picker_last_observed_scroll_y) = 0;
-            id(media_picker_fast_refresh_requested) = false;
+            styled_tab = tab;
+          }
+          for (auto *button : tabs) set_visible(button, !pending);
+          if (orbit_active)
+            lv_obj_set_style_text_font(media_picker_title_label,
+                pending ? orbit::display.typography().label : orbit::display.typography().title, LV_PART_MAIN);
+          set_text(media_picker_title_label, pending ? "Wird gestartet" : "Medien");
+          const bool error = !id(media_selection_feedback_text).empty() &&
+              !orbit::due(millis(), id(media_selection_feedback_until_ms));
+          const auto &playlist = id(chosen_playlist_name);
+          set_text(media_picker_status_label, error ? id(media_selection_feedback_text).c_str() :
+                   (!pending && tab == 0 ? playlist.c_str() : ""));
+
+          const std::vector<std::string> *lists[] = {&id(ma_track_titles_cache), &id(ma_playlists_names_cache),
+                                                    &id(ma_radios_names_cache), &id(ma_podcasts_names_cache)};
+          const int selected[] = {id(selected_track_index), id(selected_playlist_index),
+                                  id(selected_radio_index), id(selected_podcast_index)};
+          const auto &entries = *lists[tab];
+          const int total = static_cast<int>(entries.size());
+          const bool more = tab == 0 ? id(track_has_more) : tab == 1 && id(playlist_has_more);
+          const bool loading = tab == 0 ? !id(pending_track_request_id).empty() || id(track_autoload_inflight) :
+              tab == 1 && (!id(pending_playlist_request_id).empty() || id(playlist_autoload_inflight));
+          const int capacity = more ? 15 : 16;
+          const int max_start = std::max(0, total - capacity);
+          int start = std::clamp(id(media_picker_window_start), 0, max_start);
+          const int focus = std::clamp(selected[tab], 0, std::max(0, total - 1));
+          const int anchor = id(media_picker_scroll_anchor);
+          const bool follow = id(media_picker_scroll_reset_requested) || id(media_picker_fast_refresh_requested) ||
+                              (error && id(media_picker_active_row) < 0);
+          if (follow && anchor < 0 && (focus < start || focus >= start + capacity))
+            start = std::clamp(focus - 2, 0, max_start);
+
+          auto style_row = [&](int row, bool active, bool enabled) {
+            auto *button = buttons[row];
+            auto *artist = lv_obj_get_child(button, 1);
+            if (orbit_active) {
+              orbit::display.style_control(button, active);
+              lv_obj_set_style_radius(button, orbit::display.control_radius(28), LV_PART_MAIN);
+              lv_obj_set_style_border_width(button, 0, LV_PART_MAIN);
+            } else {
+              lv_obj_set_style_bg_color(button, lv_color_hex(active ? 0x68B8BA : 0x1A2024), LV_PART_MAIN);
+            }
+            lv_obj_set_style_bg_opa(button, enabled || active ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_set_style_text_color(labels[row],
+                lv_color_hex(orbit_active ? (active ? colors.onAccent : enabled ? colors.fg1 : colors.fg2).rgb :
+                             active ? 0x07090B : enabled ? 0xF2F1EE : 0x899297), LV_PART_MAIN);
+            lv_obj_set_style_text_color(artist,
+                lv_color_hex(orbit_active ? (active ? colors.onAccent : colors.fg2).rgb :
+                             active ? 0x07090B : 0x899297), LV_PART_MAIN);
+          };
+          auto set_row = [&](int row, const char *title, bool active, bool enabled, const char *artist_text = "") {
+            auto *button = buttons[row];
+            auto *artist = lv_obj_get_child(button, 1);
+            const bool two_lines = artist_text[0] != '\0';
+            set_text(labels[row], title);
+            set_text(artist, artist_text);
+            set_visible(artist, two_lines);
+            lv_obj_align(labels[row], two_lines ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID, 11, two_lines ? 3 : 0);
+            style_row(row, active, enabled);
+            if (enabled) lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+            else lv_obj_clear_flag(button, LV_OBJ_FLAG_CLICKABLE);
+            set_visible(button, true);
+          };
+          auto scroll_to = [&](int offset) {
+            lv_obj_update_layout(media_picker_list);
+            lv_obj_scroll_to_y(media_picker_list, offset, LV_ANIM_OFF);
+          };
+
+          if (pending) {
+            set_row(0, id(media_selection_loading_text).c_str(), true, false);
+            set_row(1, "Wiedergabe wird vorbereitet …", false, false);
+            for (int row = 2; row < 16; ++row) set_visible(buttons[row], false);
+            scroll_to(0);
             id(media_picker_active_row) = -1;
-            reveal_popup();
-            return;
-          }
-          for (auto *button : tab_buttons) {
-            if (button != nullptr) lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
-          }
-
-          auto clamp_int = [](int value, int low, int high) -> int {
-            if (value < low) return low;
-            if (value > high) return high;
-            return value;
-          };
-          auto prepare_window = [&](int total, int selected, int capacity) -> int {
-            if (total <= 0 || capacity <= 0) {
-              id(media_picker_window_start) = 0;
-              return 0;
-            }
-            selected = clamp_int(selected, 0, total - 1);
-            int max_start = total > capacity ? total - capacity : 0;
-            int start = id(media_picker_window_start);
-            start = clamp_int(start, 0, max_start);
-            // Page the virtual window. Crossing a page boundary causes one
-            // complete refresh; movements inside it use the two-row fast path.
-            if (selected < start) start = std::max(0, selected - capacity + 1);
-            if (selected >= start + capacity) start = selected;
-            start = clamp_int(start, 0, max_start);
-            id(media_picker_window_start) = start;
-            return start;
-          };
-
-          if (id(media_picker_fast_refresh_requested)) {
-            int selected = id(selected_track_index);
-            if (id(media_picker_tab) == 1) selected = id(selected_playlist_index);
-            else if (id(media_picker_tab) == 2) selected = id(selected_radio_index);
-            else if (id(media_picker_tab) == 3) selected = id(selected_podcast_index);
-            const int new_row = selected - id(media_picker_window_start);
-            const int old_row = id(media_picker_active_row);
-            if (new_row >= 0 && new_row < 16 && old_row >= 0 && old_row < 16) {
-              lv_obj_set_style_bg_color(buttons[old_row], lv_color_hex(0x171C20), LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_text_color(labels[old_row], lv_color_hex(0xF2F1EE), LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_bg_color(buttons[new_row], lv_color_hex(0x68B8BA), LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_text_color(labels[new_row], lv_color_hex(0x07090B), LV_PART_MAIN | LV_STATE_DEFAULT);
-              const int target = new_row <= 2 ? 0 : (new_row * 44) - 88;
-              lv_obj_scroll_to_y(media_picker_list, target, LV_ANIM_OFF);
-              id(media_picker_last_observed_scroll_y) = target;
-              id(media_picker_active_row) = new_row;
-              id(media_picker_fast_refresh_requested) = false;
-              reveal_popup();
-              return;
-            }
-            id(media_picker_fast_refresh_requested) = false;
-          }
-
-          int follow_row = -1;
-          for (int i = 0; i < 16; i++) hide_row(i);
-          if (id(media_picker_tab) == 0) {
-            lv_label_set_text(media_picker_title_label, "AUSWAHL");
-            const int total = static_cast<int>(id(ma_track_titles_cache).size());
-            const bool loading_more = !id(pending_track_request_id).empty() || id(track_autoload_inflight);
-            const bool reserve_more_row = id(track_has_more);
-            const int capacity = reserve_more_row ? 15 : 16;
-            const int start = prepare_window(total, id(selected_track_index), capacity);
-            follow_row = id(selected_track_index) - start;
-            if (total <= 0) {
-              std::string hint = id(chosen_playlist_name).empty() ? "Erst Playlist auswaehlen" : "Liste wird geladen";
-              set_row(0, hint, false, false);
-            } else {
-              int row = 0;
-              for (; row < capacity && (start + row) < total; row++) {
-                const int item = start + row;
-                std::string text = id(ma_track_titles_cache)[item];
-                if (item < static_cast<int>(id(ma_track_artists_cache).size()) && !id(ma_track_artists_cache)[item].empty()) {
-                  text += " - " + id(ma_track_artists_cache)[item];
-                }
-                set_row(row, text, item == id(selected_track_index), true);
-              }
-              if (reserve_more_row && row < 16) {
-                set_row(row, loading_more ? "Weitere werden geladen" : "Weitere laden", false, !loading_more);
-              }
-            }
-          } else if (id(media_picker_tab) == 1) {
-            lv_label_set_text(media_picker_title_label, "PLAYLISTS");
-            const int total = static_cast<int>(id(ma_playlists_names_cache).size());
-            const bool loading_more = !id(pending_playlist_request_id).empty() || id(playlist_autoload_inflight);
-            const bool reserve_more_row = id(playlist_has_more);
-            const int capacity = reserve_more_row ? 15 : 16;
-            int selected = id(selected_playlist_index);
-            int start = 0;
-            if (reserve_more_row && selected >= total) {
-              start = total > capacity ? total - capacity : 0;
-              id(media_picker_window_start) = start;
-            } else {
-              start = prepare_window(total, selected, capacity);
-            }
-            follow_row = selected - start;
-            if (total <= 0) {
-              set_row(0, loading_more ? "Playlists werden geladen" : "Keine Playlists", false, false);
-              if (reserve_more_row && !loading_more) {
-                set_row(1, "Weiter laden", id(selected_playlist_index) >= total, true);
-              }
-            } else {
-              int row = 0;
-              for (; row < capacity && (start + row) < total; row++) {
-                const int item = start + row;
-                set_row(row, id(ma_playlists_names_cache)[item], item == id(selected_playlist_index), true);
-              }
-              if (reserve_more_row && row < 16) {
-                set_row(row, loading_more ? "Wird geladen" : "Weiter laden", id(selected_playlist_index) >= total, !loading_more);
-                if (id(selected_playlist_index) >= total) follow_row = row;
-              }
-            }
-          } else if (id(media_picker_tab) == 2) {
-            lv_label_set_text(media_picker_title_label, "RADIO");
-            const int total = static_cast<int>(id(ma_radios_names_cache).size());
-            const int start = prepare_window(total, id(selected_radio_index), 16);
-            follow_row = id(selected_radio_index) - start;
-            if (total <= 0) {
-              set_row(0, "Keine Radios", false, false);
-            } else {
-              for (int row = 0; row < 16 && (start + row) < total; row++) {
-                const int item = start + row;
-                set_row(row, id(ma_radios_names_cache)[item], item == id(selected_radio_index), true);
-              }
-            }
           } else {
-            lv_label_set_text(media_picker_title_label, "PODCASTS");
-            const int total = static_cast<int>(id(ma_podcasts_names_cache).size());
-            const int start = prepare_window(total, id(selected_podcast_index), 16);
-            follow_row = id(selected_podcast_index) - start;
-            if (total <= 0) {
-              set_row(0, "Keine Podcasts", false, false);
+            const int count = std::min(capacity, total - start);
+            const int active = selected[tab] >= start && selected[tab] < start + count
+                ? selected[tab] - start : -1;
+            const int previous = id(media_picker_active_row);
+            const bool same_window = start == id(media_picker_window_start);
+            if (!opening && id(media_picker_fast_refresh_requested) && same_window &&
+                previous >= 0 && active >= 0) {
+              style_row(previous, false, true);
+              style_row(active, true, true);
             } else {
-              for (int row = 0; row < 16 && (start + row) < total; row++) {
+              const auto &artists = id(ma_track_artists_cache);
+              for (int row = 0; row < count; ++row) {
                 const int item = start + row;
-                set_row(row, id(ma_podcasts_names_cache)[item], item == id(selected_podcast_index), true);
+                const char *artist = tab == 0 && item < static_cast<int>(artists.size())
+                    ? artists[item].c_str() : "";
+                set_row(row, entries[item].c_str(), row == active, true, artist);
               }
+              int next = count;
+              if (count == 0) {
+                const char *empty[] = {playlist.empty() ? "Wähle zuerst eine Playlist" : "Keine Titel verfügbar",
+                                       "Keine Playlists verfügbar", "Keine Sender verfügbar", "Keine Podcasts verfügbar"};
+                set_row(next++, loading ? "Wird geladen …" : empty[tab], false, false);
+              }
+              if (more && start + count == total && next < 16 && (count > 0 || !loading))
+                set_row(next++, loading ? "Wird geladen …" : "Weitere laden", false, !loading);
+              for (; next < 16; ++next) set_visible(buttons[next], false);
             }
+            if (anchor >= 0) scroll_to(anchor);
+            else if (follow) scroll_to(std::max(0, (active - 1) * 44));
+            id(media_picker_active_row) = active;
+            id(media_picker_window_start) = start;
           }
-          if (follow_row < 0) follow_row = 0;
-          if (follow_row > 15) follow_row = 15;
-          int scroll_target = follow_row <= 2 ? 0 : (follow_row * 44) - 88;
-          if (scroll_target < 0) scroll_target = 0;
-          // A background page response must not snap a touch-scrolled list
-          // back to the selected row. Explicit open/tab/window changes set
-          // the reset flag; encoder movement uses the fast two-row path above.
-          if (id(media_picker_scroll_reset_requested)) {
-            lv_obj_scroll_to_y(media_picker_list, scroll_target, LV_ANIM_OFF);
-            id(media_picker_last_observed_scroll_y) = scroll_target;
-            id(media_picker_scroll_reset_requested) = false;
-          }
-          id(media_picker_active_row) = follow_row;
+          id(media_picker_scroll_anchor) = -1;
+          id(media_picker_scroll_reset_requested) = false;
           id(media_picker_fast_refresh_requested) = false;
-          if (!id(media_selection_feedback_text).empty() &&
-              millis() < id(media_selection_feedback_until_ms)) {
-            lv_label_set_text(media_picker_title_label, id(media_selection_feedback_text).c_str());
+
+          if (opening) {
+            lv_obj_move_foreground(media_picker_popup);
+            if (orbit_active) {
+              lv_obj_add_flag(media_picker_panel, LV_OBJ_FLAG_HIDDEN);
+              orbit::display.reveal_modal(media_picker_panel);
+            }
+            lv_obj_clear_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
           }
-          reveal_popup();
   - id: media_select_prev_item
     mode: restart
     then:
@@ -8276,7 +8534,8 @@ script:
                     ? id(selected_radio_index) : id(selected_podcast_index);
                 const bool sent = selected_index >= 0 &&
                   dual_mcu::link.send_media_library_play(
-                    kind, static_cast<uint16_t>(selected_index));
+                    kind, static_cast<uint16_t>(selected_index),
+                    id(media_selection_loading) ? id(media_selection_request_id) : 0);
                 if (!sent) {
                   id(media_selection_loading) = false;
                   id(media_selection_feedback_text) = "ESP32 nicht erreichbar";
@@ -8364,14 +8623,21 @@ script:
             lambda: 'return id(media_pending_volume_sync) && id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready);'
           then:
             - lambda: |-
-                const uint8_t volume = static_cast<uint8_t>(std::clamp(
-                  static_cast<int>(lroundf(id(display_volume_level) * 100.0f)),
-                  0, 100));
+                const int requested = static_cast<int>(lroundf(id(display_volume_level) * 100.0f));
+                const bool orbit_active = orbit::display.built();
+                const uint8_t volume = static_cast<uint8_t>(orbit_active
+                  ? orbit::display.profile().volume(requested) : std::clamp(requested, 0, 100));
+                if (orbit_active && volume != requested) {
+                  id(display_volume_level) = volume / 100.0f;
+                  orbit::display.media_volume(volume);
+                }
                 id(media_volume_confirmation_pending) = true;
                 id(media_volume_confirmation_target_pct) = volume;
-                id(media_volume_confirmation_deadline_ms) = millis() + 3000;
+                id(media_volume_confirmation_deadline_ms) = orbit::display.built()
+                  ? id(media_volume_sync_deadline_ms) - orbit::send_delay_ms + orbit::echo_hold_ms
+                  : millis() + 3000;
                 id(volume_override_active) = true;
-                id(volume_override_until_ms) = millis() + 3000;
+                id(volume_override_until_ms) = id(media_volume_confirmation_deadline_ms);
                 id(media_volume_command_sequence)++;
                 if (dual_mcu::link.send_volume_set(
                       id(media_volume_command_sequence), volume)) {
@@ -8616,6 +8882,11 @@ script:
     mode: restart
     then:
       - lambda: |-
+          id(orbit_kelvin_pending) = false;
+          id(orbit_opt_light_active) = false;
+          id(light_local_change_deadline_ms) = 0;
+          orbit::display.select_kelvin(false);
+          orbit::rotary.reset();
           id(ui_last_activity_ms) = millis();
           const char *entities[4] = {
             id(light_slot_1_entity_text).state.c_str(),
@@ -8690,6 +8961,11 @@ script:
       source: int
     then:
       - lambda: |-
+          id(orbit_kelvin_pending) = false;
+          id(orbit_opt_light_active) = false;
+          id(light_local_change_deadline_ms) = 0;
+          orbit::display.select_kelvin(false);
+          orbit::rotary.reset();
           id(ui_last_activity_ms) = millis();
           id(light_source_index) = std::clamp(source, 0, 3);
           id(light_color_selected) = false;
@@ -8847,7 +9123,7 @@ script:
             const int weekday_index = now.day_of_week >= 1 && now.day_of_week <= 7 ? now.day_of_week - 1 : 0;
             const int month_index = now.month >= 1 && now.month <= 12 ? now.month - 1 : 0;
             snprintf(time_buffer, sizeof(time_buffer), "%02d:%02d", now.hour, now.minute);
-            snprintf(date_buffer, sizeof(date_buffer), "%s %02d.%s", weekdays[weekday_index], now.day_of_month, months[month_index]);
+            snprintf(date_buffer, sizeof(date_buffer), "%s %02d. %s", weekdays[weekday_index], now.day_of_month, months[month_index]);
           } else {
             snprintf(time_buffer, sizeof(time_buffer), "--:--");
             snprintf(date_buffer, sizeof(date_buffer), "--");
@@ -9262,7 +9538,7 @@ interval:
                      !id(track_select_active) &&
                      id(music_state_cache) == "playing" &&
                      !id(media_cover_url_cache).empty() &&
-                     (id(media_cover_ready) || id(media_page_cover_ready)) &&
+                     id(media_cover_ready) &&
                      id(media_cover_fullscreen_due_ms) != 0 &&
                      millis() >= id(media_cover_fullscreen_due_ms) &&
                      (millis() - id(ui_last_activity_ms)) >= 10000;
@@ -9274,8 +9550,9 @@ interval:
               return id(current_page) != 7 &&
                      !id(display_sleeping) &&
                      !id(display_keep_awake) &&
-                     id(battery_percentage_cache) >= 100 &&
-                     !id(media_picker_visible) &&
+                     (id(battery_percentage_cache) >= 100 ||
+                      (orbit::display.built() && !id(orbit_photo_standby).state)) &&
+                     !id(media_picker_visible) && !ui_next::framework.modal_open() &&
                      !id(timer_running) &&
                      !id(alarm_alert_active) &&
                      id(music_state_cache) != "playing" &&
@@ -9444,6 +9721,26 @@ interval:
                     id(roboto_32), id(roboto_56), id(roboto_88),
                     id(clock_font_20), id(media_icon_20),
                     id(media_icon_28), id(media_icon_42))) {
+                orbit::display.build(ui_next::framework.root(), {{
+                  {id(orbit_glass_hero)->get_lv_font(), id(orbit_glass_unit)->get_lv_font(),
+                   id(orbit_glass_title)->get_lv_font(), id(orbit_glass_label)->get_lv_font(),
+                   id(orbit_glass_caption)->get_lv_font(), 88, 30, 73},
+                  {id(orbit_drive_hero)->get_lv_font(), id(orbit_drive_unit)->get_lv_font(),
+                   id(orbit_drive_title)->get_lv_font(), id(orbit_drive_label)->get_lv_font(),
+                   id(orbit_drive_caption)->get_lv_font(), 104, 30, 70},
+                  {id(orbit_precision_hero)->get_lv_font(), id(orbit_precision_unit)->get_lv_font(),
+                   id(orbit_precision_title)->get_lv_font(), id(orbit_precision_label)->get_lv_font(),
+                   id(orbit_precision_caption)->get_lv_font(), 92, 30, 70},
+                  {id(orbit_hearth_hero)->get_lv_font(), id(orbit_hearth_unit)->get_lv_font(),
+                   id(orbit_hearth_title)->get_lv_font(), id(orbit_hearth_label)->get_lv_font(),
+                   id(orbit_hearth_caption)->get_lv_font(), 92, 30, 72},
+                  {id(orbit_kids_hero)->get_lv_font(), id(orbit_kids_unit)->get_lv_font(),
+                   id(orbit_kids_title)->get_lv_font(), id(orbit_kids_label)->get_lv_font(),
+                   id(orbit_kids_caption)->get_lv_font(), 104, 32, 70},
+                }}, id(orbit_glass_wall_night), id(orbit_glass_wall_day), id(orbit_glass_sheen),
+                    {id(orbit_boy_blond), id(orbit_boy_brown), id(orbit_girl_blond), id(orbit_girl_brown)});
+                ui_next::framework.prepare_orbit(orbit_backing_page);
+                orbit::display.show(orbit::Page::Weather);
                 id(current_page) = 20;
                 id(ui_next_last_refresh_ms) = 0;
                 // The media picker is the only retained child of the legacy
@@ -9574,11 +9871,25 @@ interval:
             }
 
             if (ui_next::framework.built()) {
+              orbit::display.tick();
+              id(orbit_dispatch_continuous).execute();
+              const uint32_t press = id(touch_swipe_start_ms);
+              if (press != 0 && !id(touch_swipe_handled) &&
+                  !id(touch_swipe_started_sleeping) && !id(touch_swipe_started_in_picker) && !id(display_sleeping) &&
+                  orbit::display.visible() && !id(media_picker_visible) &&
+                  !ui_next::framework.modal_open() &&
+                  millis() - press >= 600 &&
+                  abs(id(touch_swipe_last_x) - id(touch_swipe_start_x)) <= 8 &&
+                  abs(id(touch_swipe_last_y) - id(touch_swipe_start_y)) <= 8) {
+                id(touch_swipe_handled) = true;
+                id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
+              }
               const ui_next::Action action = ui_next::framework.take_action();
               if (action != ui_next::Action::NONE) {
                 id(ui_last_activity_ms) = millis();
                 id(play_haptic_feedback).execute();
               }
+              const bool buddy = orbit::display.profile().buddy();
               switch (action) {
                 case ui_next::Action::NAV_WEATHER:
                   id(current_page) = 20;
@@ -9620,6 +9931,7 @@ interval:
                 case ui_next::Action::LIGHT_POPUP_CLOSE:
                   break;
                 case ui_next::Action::LIGHT_PRESETS: {
+                  if (buddy) break;
                   const int source = std::clamp(id(light_source_index), 0, 3);
                   const std::string entity =
                     source == 0 ? id(light_slot_1_entity_text).state :
@@ -9672,9 +9984,14 @@ interval:
                   const int option =
                     ui_next::framework.light_option_index(action);
                   if (ui_next::framework.light_popup_is_preset()) {
+                    if (buddy) break;
                     const int source = std::clamp(id(light_source_index), 0, 3);
                     if (option >= 0 &&
                         option < static_cast<int>(id(light_detail_labels)[source].size())) {
+                      id(light_pending_brightness_sync) = false;
+                      id(orbit_kelvin_pending) = false;
+                      id(orbit_opt_light_active) = false;
+                      id(light_local_change_deadline_ms) = 0;
                       id(activate_light_detail).execute(source, option);
                     }
                   } else if (option >= 0 && option < 4) {
@@ -9732,9 +10049,15 @@ interval:
               if (millis() - id(ui_next_last_refresh_ms) >= 100) {
                 id(ui_next_last_refresh_ms) = millis();
                 const bool screensaver_active = id(current_page) == 7;
-                ui_next::framework.set_suspended(screensaver_active);
+                // Orbit standby renders inside the framework root. Suspend
+                // that root only when a separate legacy screensaver is shown.
+                const bool orbit_standby = screensaver_active &&
+                  orbit::display.visible() && orbit::display.page() == orbit::Page::Standby;
+                ui_next::framework.set_suspended(screensaver_active && !orbit_standby);
                 if (!screensaver_active && !ui_next::framework.legacy_visible()) {
-                  const int expected_page = 20 + static_cast<int>(ui_next::framework.view());
+                  const auto displayed_page = orbit::display.visible() ? orbit::display.page() :
+                    static_cast<orbit::Page>(ui_next::framework.view());
+                  const int expected_page = orbit::page_number(displayed_page);
                   if (id(current_page) != expected_page) {
                     ui_next::framework.bring_to_front();
                     id(current_page) = expected_page;
@@ -9761,6 +10084,41 @@ interval:
                   snprintf(time_text, sizeof(time_text), "--:--");
                 }
                 ui_next::framework.update_status(time_text, battery_pct);
+                char date_text[32]{};
+                if (now.is_valid()) {
+                  const char *weekdays[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
+                  const char *months[] = {"Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
+                    "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"};
+                  snprintf(date_text, sizeof(date_text), "%s, %d. %s",
+                    weekdays[std::clamp(now.day_of_week - 1, 0, 6)], now.day_of_month,
+                    months[std::clamp(now.month - 1, 0, 11)]);
+                }
+                orbit::display.time(time_text, date_text, now.is_valid() ? now.minute : -1);
+                const auto temperature = [](float value) {
+                  return std::isfinite(value) && value >= -99 && value <= 99
+                    ? static_cast<int>(lroundf(value)) : -100;
+                };
+                const auto rain = [](uint8_t raw) { return raw <= 100 ? static_cast<int>(raw) : -1; };
+                const bool demo = id(demo_mode_active);
+                const bool weather_ready = demo || (id(dual_mcu_ha_bridge_ready) &&
+                  id(dual_mcu_ha_bridge_weather) && id(orbit_weather_valid));
+                const auto cap = id(orbit_forecast_valid);
+                const auto &precipitation = id(orbit_ha_forecast);
+                const auto forecast = [&](int index, float low, float high, const std::string &condition) {
+                  if (!weather_ready || (!demo && (cap & (1 << index)) == 0)) return orbit::Forecast{};
+                  return orbit::Forecast{temperature(high), temperature(low), temperature(high),
+                    rain(precipitation[index]), orbit::weather_icon(condition)};
+                };
+                orbit::display.forecast({{
+                  {weather_ready ? temperature(id(weather_temperature)) : -100,
+                   weather_ready && (demo || (cap & 1)) ? temperature(id(weather_minimum)) : -100,
+                   weather_ready && (demo || (cap & 1)) ? temperature(id(weather_maximum)) : -100,
+                   demo ? id(weather_precipitation_probability) : rain(precipitation[0]),
+                   weather_ready ? orbit::weather_icon(id(weather_condition_raw)) : orbit::Icon::ALERT},
+                  forecast(1, id(weather_forecast_min_1), id(weather_forecast_max_1), id(weather_forecast_condition_1)),
+                  forecast(2, id(weather_forecast_min_2), id(weather_forecast_max_2), id(weather_forecast_condition_2)),
+                }});
+                id(orbit_update_targets).execute();
                 ui_next::framework.update_weather(
                   id(weather_temperature), id(weather_minimum), id(weather_maximum),
                   id(weather_humidity), id(weather_wind_speed),
@@ -9782,7 +10140,8 @@ interval:
                 const bool light_on = source == 0 ? id(light_1_on) :
                                       source == 1 ? id(light_2_on) :
                                       source == 2 ? id(light_3_on) : id(light_4_on);
-                ui_next::framework.update_light(light_name, id(light_brightness_pct), light_on);
+                ui_next::framework.update_light(light_name, id(light_brightness_pct),
+                  id(orbit_opt_light_active) ? id(orbit_opt_light_on) : light_on);
                 const char *light_names[4] = {
                   id(light_slot_1_label_text).state.c_str(),
                   id(light_slot_2_label_text).state.c_str(),
@@ -9823,7 +10182,13 @@ interval:
             }
           }
 
-          const auto encoder_batch = ec1_pcnt::encoder.take();
+          auto encoder_batch = ec1_pcnt::encoder.take();
+          #ifdef PW_USB_HIL
+          if (encoder_batch.pulse_count() == 0) {
+            const int injected = pw_hil::lab.take_encoder();
+            encoder_batch = {std::max(-injected, 0), std::max(injected, 0)};
+          }
+          #endif
           const uint32_t pulse_count = encoder_batch.pulse_count();
           if (pulse_count == 0) {
             return;
@@ -9842,6 +10207,12 @@ interval:
           }
           if (id(display_sleeping)) {
             id(wake_display).execute();
+            return;
+          }
+          if (orbit::display.visible() && !id(media_picker_visible) &&
+              !ui_next::framework.modal_open() && id(current_page) != 23 &&
+              (id(current_page) >= 20 || id(current_page) == 7)) {
+            id(orbit_rotate).execute(steps);
             return;
           }
           if (id(current_page) == 7) {
@@ -9946,13 +10317,18 @@ interval:
               if (id(media_selection_loading)) return;
               id(media_list_last_activity_ms) = millis();
               const int tab = id(media_picker_tab);
+              const auto visible_focus = [&](int selected) {
+                const int start = id(media_picker_window_start) + std::max(
+                    0, static_cast<int>(lv_obj_get_scroll_y(media_picker_list))) / 44;
+                return selected < start || selected > start + 3 ? start + 1 : selected;
+              };
               if (tab == 0) {
                 id(track_select_last_activity_ms) = millis();
                 id(track_select_active) = true;
                 id(control_mode) = 4;
                 const int size = static_cast<int>(id(ma_track_titles_cache).size());
                 if (size > 0) {
-                  int next = id(selected_track_index) + steps;
+                  int next = visible_focus(id(selected_track_index)) + steps;
                   const bool wants_more = steps > 0 && next >= size - 5 && id(track_has_more);
                   if (next < 0) next = 0;
                   if (next >= size) next = size - 1;
@@ -9981,7 +10357,7 @@ interval:
                 const int base_size = static_cast<int>(names->size());
                 const int size = base_size;
                 if (size > 0) {
-                  int next = *idx + steps;
+                  int next = visible_focus(*idx) + steps;
                   const bool wants_more =
                     tab == 1 &&
                     steps > 0 &&
@@ -10101,6 +10477,8 @@ interval:
               float target = base + (static_cast<float>(steps) * 0.02f);
               if (target < 0.0f) target = 0.0f;
               if (target > 1.0f) target = 1.0f;
+              if (orbit::display.built() && orbit::display.profile().buddy())
+                target = orbit::display.profile().volume(static_cast<int>(lroundf(target * 100.0f))) / 100.0f;
               if (roundf(target * 100.0f) != roundf(base * 100.0f)) {
                 id(display_volume_level) = target;
                 id(volume_override_active) = true;
@@ -10118,7 +10496,8 @@ interval:
                   id(media_cover_volume_overlay_until_ms) = millis() + 1400;
                 }
                 id(media_pending_volume_sync) = true;
-                id(media_volume_sync_deadline_ms) = millis();
+                id(media_volume_sync_deadline_ms) = millis() +
+                  (orbit::display.built() ? orbit::send_delay_ms : 0U);
                 id(media_ui_dirty) = true;
                 refresh_media = true;
                 fast_media_volume = true;
@@ -10180,7 +10559,7 @@ interval:
                 lv_arc_set_value(id(media_cover_volume_arc), volume_pct);
               // Dispatch only after the changed pixels have been submitted
               // to LVGL. The network path never gates local feedback.
-              id(media_sync_remote).execute();
+              if (!orbit::display.built()) id(media_sync_remote).execute();
             } else {
               id(refresh_media_ui_if_needed).execute();
             }
@@ -10202,7 +10581,8 @@ interval:
             lambda: |-
               return id(media_selection_loading) &&
                      id(media_selection_started_ms) != 0 &&
-                     millis() - id(media_selection_started_ms) >= 15000;
+                     millis() - id(media_selection_started_ms) >=
+                       (id(media_selection_request_id) != 0 ? 32000U : 15000U);
           then:
             - lambda: |-
                 id(media_selection_loading) = false;
@@ -10210,7 +10590,7 @@ interval:
                 id(media_selection_pending_kind) = -1;
                 id(media_selection_pending_index) = -1;
                 id(media_selection_bridge_accepted) = false;
-                id(media_selection_feedback_text) = "START UNKLAR";
+                id(media_selection_feedback_text) = "Start unklar · Erneut wählen";
                 id(media_selection_feedback_until_ms) = millis() + 5000;
                 id(control_mode) = 2;
                 id(media_picker_fast_refresh_requested) = false;
@@ -10227,12 +10607,15 @@ interval:
             - lambda: |-
                 id(media_volume_confirmation_pending) = false;
                 id(volume_override_active) = false;
+                if (orbit::display.built() && id(orbit_confirmed_volume) >= 0)
+                  id(display_volume_level) = id(orbit_confirmed_volume) / 100.0f;
                 id(media_ui_dirty) = true;
             - script.execute: refresh_media_ui_if_needed
       - if:
           condition:
             lambda: |-
-              return (id(light_pending_brightness_sync) || id(light_pending_color_sync)) &&
+              return !id(orbit_opt_light_active) &&
+                     (id(light_pending_brightness_sync) || id(light_pending_color_sync)) &&
                      !id(display_sleeping) &&
                      millis() >= id(light_sync_deadline_ms);
           then:
@@ -10240,49 +10623,42 @@ interval:
       - if:
           condition:
             lambda: |-
-              return id(media_pending_volume_sync) &&
+              return !orbit::display.built() && id(media_pending_volume_sync) &&
                      !id(display_sleeping) &&
                      millis() >= id(media_volume_sync_deadline_ms);
           then:
             - script.execute: media_sync_remote
+  - interval: 120ms
+    then:
+      - lambda: |-
+          if (!id(media_picker_visible) || id(display_sleeping) || id(media_selection_loading)) return;
+          if (!id(media_selection_feedback_text).empty() &&
+              orbit::due(millis(), id(media_selection_feedback_until_ms))) {
+            id(media_selection_feedback_text).clear();
+            id(refresh_media_picker_popup).execute();
+          }
+          if (id(touch_swipe_start_ms) != 0 || lv_obj_is_scrolling(media_picker_list)) return;
+          const int tab = id(media_picker_tab);
+          const size_t counts[] = {id(ma_track_titles_cache).size(), id(ma_playlists_names_cache).size(),
+                                   id(ma_radios_names_cache).size(), id(ma_podcasts_names_cache).size()};
+          const bool more = tab == 0 ? id(track_has_more) : tab == 1 && id(playlist_has_more);
+          const int capacity = more ? 15 : 16;
+          const int max_start = std::max(0, static_cast<int>(counts[tab]) - capacity);
+          const int start = std::clamp(id(media_picker_window_start), 0, max_start);
+          const int y = std::max(0, static_cast<int>(lv_obj_get_scroll_y(media_picker_list)));
+          int next = start;
+          if (y <= 5 && start > 0) next = std::max(0, start - 8);
+          else if (lv_obj_get_scroll_bottom(media_picker_list) <= 5 && start < max_start)
+            next = std::min(max_start, start + 8);
+          if (next == start) return;
+          // Reuse the same 16 widgets and keep the same absolute item at the
+          // top of the viewport when the cached window moves in either direction.
+          id(media_picker_window_start) = next;
+          id(media_picker_scroll_anchor) = std::max(0, y + (start - next) * 44);
+          id(media_picker_fast_refresh_requested) = false;
+          id(refresh_media_picker_popup).execute();
   - interval: 200ms
     then:
-      - if:
-          condition:
-            lambda: |-
-              if (id(display_sleeping) ||
-                  (id(current_page) != 2 && id(current_page) != 22) ||
-                  !id(media_picker_visible) ||
-                  id(media_picker_tab) != 1 ||
-                  media_picker_list == nullptr) {
-                return false;
-              }
-              const int loaded =
-                static_cast<int>(id(ma_playlists_names_cache).size());
-              const int capacity = id(playlist_has_more) ? 15 : 16;
-              const int start = std::max(0, id(media_picker_window_start));
-              return loaded > start + capacity &&
-                     lv_obj_get_scroll_bottom(media_picker_list) <= 8;
-          then:
-            - lambda: |-
-                // The popup owns only 16 persistent LVGL rows. Move its
-                // virtual window in ten-entry steps and retain five rows of
-                // context. No allocation or network call occurs here.
-                const int loaded =
-                  static_cast<int>(id(ma_playlists_names_cache).size());
-                const int capacity = id(playlist_has_more) ? 15 : 16;
-                const int max_start = std::max(0, loaded - capacity);
-                const int old_start =
-                  std::clamp(id(media_picker_window_start), 0, max_start);
-                const int next_start = std::min(max_start, old_start + 10);
-                if (next_start <= old_start) return;
-                id(media_picker_window_start) = next_start;
-                id(selected_playlist_index) = std::min(
-                  loaded - 1, next_start + 5);
-                id(media_picker_scroll_reset_requested) = true;
-                id(media_picker_fast_refresh_requested) = false;
-                id(media_ui_dirty) = true;
-            - script.execute: refresh_media_picker_popup
       - if:
           condition:
             lambda: |-
@@ -10326,48 +10702,6 @@ interval:
             - script.execute: request_more_playlist_page
       - if:
           condition:
-            lambda: |-
-              if (id(display_sleeping) ||
-                  (id(current_page) != 2 && id(current_page) != 22) ||
-                  !id(media_picker_visible) ||
-                  id(media_picker_tab) != 1 ||
-                  media_picker_list == nullptr) {
-                return false;
-              }
-              const int loaded =
-                static_cast<int>(id(ma_playlists_names_cache).size());
-              if (loaded <= 0) return false;
-              const int scroll_y =
-                std::max(0, static_cast<int>(
-                  lv_obj_get_scroll_y(media_picker_list)));
-              if (std::abs(
-                    scroll_y - id(media_picker_last_observed_scroll_y)) < 4) {
-                return false;
-              }
-              const int visible_focus = std::clamp(
-                id(media_picker_window_start) + (scroll_y / 44) + 2,
-                0, loaded - 1);
-              return visible_focus != id(selected_playlist_index);
-          then:
-            - lambda: |-
-                // Touch scrolling owns the visual focus just like the encoder.
-                // Follow the third visible row so the highlight cannot leave
-                // the viewport and the five-items-ahead prefetch sees the
-                // user's real position.
-                const int loaded =
-                  static_cast<int>(id(ma_playlists_names_cache).size());
-                const int scroll_y =
-                  std::max(0, static_cast<int>(
-                    lv_obj_get_scroll_y(media_picker_list)));
-                id(media_picker_last_observed_scroll_y) = scroll_y;
-                id(selected_playlist_index) = std::clamp(
-                  id(media_picker_window_start) + (scroll_y / 44) + 2,
-                  0, loaded - 1);
-                id(media_picker_fast_refresh_requested) = false;
-                id(media_ui_dirty) = true;
-            - script.execute: refresh_media_picker_popup
-      - if:
-          condition:
             lambda: 'return !id(display_sleeping) && id(volume_override_active) && !id(media_volume_confirmation_pending) && millis() >= id(volume_override_until_ms);'
           then:
             - lambda: |-
@@ -10387,7 +10721,72 @@ interval:
             - script.execute: fetch_weather
             - script.execute: fetch_rain_eta
 
+select:
+  - platform: template
+    name: "RotaryKnob Orbit Profile"
+    id: orbit_profile_control
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: "Precision · Nacht"
+    options:
+      - "Glass · Nacht"
+      - "Glass · Tag"
+      - "Drive · Nacht"
+      - "Drive · Tag"
+      - "Precision · Nacht"
+      - "Precision · Tag"
+      - "Hearth · Nacht"
+      - "Hearth · Tag"
+      - "Buddy · Nacht"
+      - "Buddy · Tag"
+    on_value:
+      - lambda: |-
+          const int current = orbit::display.profile().index;
+          auto found = std::find(orbit::profiles.begin(), orbit::profiles.end(),
+            std::string_view(x.c_str(), x.size()));
+          if (found == orbit::profiles.end()) return;
+          orbit::display.set_profile(static_cast<int>(found - orbit::profiles.begin()));
+          if (current != orbit::display.profile().index) {
+            orbit::rotary.reset();
+            id(media_pending_volume_sync) = false;
+            id(light_pending_brightness_sync) = false;
+            id(orbit_kelvin_pending) = false;
+            id(orbit_opt_light_active) = false;
+            id(volume_override_active) = false;
+            id(light_local_change_deadline_ms) = 0;
+            id(orbit_profile_brightness_pending) = true;
+            if (ui_next::framework.built()) ui_next::framework.close_modal();
+            if (id(media_picker_visible)) id(hide_media_picker_popup).execute();
+            if (!orbit::display.profile().buddy() && orbit::display.page() == orbit::Page::Avatars)
+              id(orbit_show_page).execute(static_cast<int>(orbit::Page::Weather), -1);
+          }
+
+  - platform: template
+    id: orbit_buddy_avatar
+    name: "RotaryKnob Buddy Avatar"
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: "Junge · Blond"
+    options:
+      - "Junge · Blond"
+      - "Junge · Braun"
+      - "Mädchen · Blond"
+      - "Mädchen · Braun"
+    on_value:
+      - lambda: |-
+          const auto &avatars = orbit::buddy_avatars;
+          const auto found = std::find(avatars.begin(), avatars.end(), std::string_view(x.c_str(), x.size()));
+          if (found != avatars.end()) orbit::display.set_avatar(static_cast<int>(found - avatars.begin()));
+
 switch:
+  - platform: template
+    name: "RotaryKnob Fotografischer Wetterbildschirm"
+    id: orbit_photo_standby
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
   - platform: template
     name: "scrollwheel Media Debug"
     id: media_latency_debug_enabled
@@ -10458,6 +10857,36 @@ switch:
       - script.execute: refresh_settings_ui
 
 number:
+  - platform: template
+    name: "Buddy Lautstärkelimit Tag"
+    id: orbit_buddy_day_volume_limit
+    entity_category: config
+    icon: mdi:volume-high
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    initial_value: 50
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: 'orbit::display.set_buddy_volume_limit(true, static_cast<int>(lroundf(x)));'
+  - platform: template
+    name: "Buddy Lautstärkelimit Nacht"
+    id: orbit_buddy_night_volume_limit
+    entity_category: config
+    icon: mdi:volume-high
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    initial_value: 30
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: 'orbit::display.set_buddy_volume_limit(false, static_cast<int>(lroundf(x)));'
   - platform: template
     name: "scrollwheel Rotary Haptic Effect"
     id: haptic_effect_number
@@ -12073,7 +12502,15 @@ text_sensor:
         - script.execute: refresh_light_ui_if_needed
 
 lvgl:
+  buffer_size: 25%
   update_interval: 33ms
+  top_layer:
+    widgets:
+      # Referencing the sheen keeps the A8 transform backend enabled for
+      # the native control glyphs and precomputed Glass lens.
+      - image:
+          src: orbit_glass_sheen
+          hidden: true
   log_level: ERROR
   pages:
     # Minimalistische Lichtseite mit Außenring
@@ -12784,55 +13221,6 @@ lvgl:
             lv_obj_set_style_text_align(media_list_current_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(media_list_next_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(media_list_hint_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_label_set_long_mode(media_picker_title_label, LV_LABEL_LONG_CLIP);
-            lv_obj_set_style_text_align(media_picker_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_scroll_dir(media_picker_list, LV_DIR_VER);
-            lv_obj_set_scrollbar_mode(media_picker_list, LV_SCROLLBAR_MODE_AUTO);
-            lv_obj_set_style_bg_color(media_picker_list, lv_color_hex(0x292F33), LV_PART_SCROLLBAR | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_opa(media_picker_list, LV_OPA_60, LV_PART_SCROLLBAR | LV_STATE_DEFAULT);
-            lv_obj_set_style_width(media_picker_list, 3, LV_PART_SCROLLBAR | LV_STATE_DEFAULT);
-            lv_obj_add_flag(media_picker_list, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_clear_flag(media_picker_list, LV_OBJ_FLAG_SCROLL_CHAIN);
-            lv_obj_t *picker_buttons[] = {
-              media_picker_item_0_button, media_picker_item_1_button, media_picker_item_2_button, media_picker_item_3_button,
-              media_picker_item_4_button, media_picker_item_5_button, media_picker_item_6_button, media_picker_item_7_button,
-              media_picker_item_8_button, media_picker_item_9_button, media_picker_item_10_button, media_picker_item_11_button,
-              media_picker_item_12_button, media_picker_item_13_button, media_picker_item_14_button, media_picker_item_15_button
-            };
-            lv_obj_t *picker_labels[] = {
-              media_picker_item_0_label, media_picker_item_1_label, media_picker_item_2_label, media_picker_item_3_label,
-              media_picker_item_4_label, media_picker_item_5_label, media_picker_item_6_label, media_picker_item_7_label,
-              media_picker_item_8_label, media_picker_item_9_label, media_picker_item_10_label, media_picker_item_11_label,
-              media_picker_item_12_label, media_picker_item_13_label, media_picker_item_14_label, media_picker_item_15_label
-            };
-            for (int i = 0; i < 16; i++) {
-              lv_obj_set_pos(picker_buttons[i], 0, i * 44);
-              lv_obj_set_size(picker_buttons[i], 226, 40);
-              lv_obj_set_style_radius(picker_buttons[i], 14, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_border_width(picker_buttons[i], 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_pos(picker_labels[i], 12, 11);
-              lv_obj_set_size(picker_labels[i], 202, 18);
-            }
-            lv_label_set_long_mode(media_picker_item_0_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_1_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_2_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_3_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_4_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_5_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_6_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_7_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_8_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_9_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_10_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_11_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_12_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_13_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_14_label, LV_LABEL_LONG_CLIP);
-            lv_label_set_long_mode(media_picker_item_15_label, LV_LABEL_LONG_CLIP);
-            lv_obj_add_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
-            // The full row layout has already been prepared during page
-            // initialization; the first click must not repeat this work.
-            id(media_picker_layout_initialized) = true;
             id(media_ui_dirty) = true;
         - script.execute: refresh_control_ui
         - script.execute: refresh_extra_menu
@@ -13209,381 +13597,398 @@ lvgl:
               - script.execute: media_list_click
         - obj:
             id: media_picker_popup
-            x: 48
-            y: 38
-            width: 264
-            height: 284
-            radius: 38
-            bg_color: 0x111519
-            bg_opa: 100%
-            border_width: 1
-            border_color: 0x292F33
-            shadow_width: 14
-            shadow_color: 0x020405
+            x: 0
+            y: 0
+            width: 360
+            height: 360
+            bg_color: 0x040608
+            bg_opa: 45%
+            border_width: 0
             pad_all: 0
+            on_click:
+              - script.execute: hide_media_picker_popup
             widgets:
-              - label:
-                  id: media_picker_title_label
-                  align: top_mid
-                  y: 17
-                  width: 150
-                  height: 20
-                  text: "MEDIEN"
-                  text_font: roboto_14
-                  text_color: 0xF2F1EE
-              - button:
-                  # Large edge-safe touch target. The icon remains visually
-                  # compact, but the full 60 x 48 px surface closes the modal.
-                  x: 196
-                  y: 3
-                  width: 60
-                  height: 48
-                  radius: 24
-                  bg_color: 0x1A2024
-                  border_width: 0
-                  pad_all: 0
-                  on_click:
-                    - script.execute: hide_media_picker_popup
-                  widgets:
-                    - label:
-                        align: center
-                        text: "\U0000E88A"
-                        text_font: media_icon_20
-                        text_color: 0x899297
-              - button:
-                  id: media_picker_tab_list_button
-                  x: 12
-                  y: 52
-                  width: 56
-                  height: 34
-                  radius: 17
-                  bg_color: 0x1A2024
-                  border_width: 0
-                  pad_all: 0
-                  on_click:
-                    - script.execute:
-                        id: media_picker_set_tab
-                        tab: 0
-                  widgets:
-                    - label:
-                        id: media_picker_tab_list_label
-                        align: center
-                        text: "Liste"
-                        text_font: roboto_12
-                        text_color: 0x899297
-              - button:
-                  id: media_picker_tab_playlist_button
-                  x: 72
-                  y: 52
-                  width: 56
-                  height: 34
-                  radius: 17
-                  bg_color: 0x68B8BA
-                  border_width: 0
-                  pad_all: 0
-                  on_click:
-                    - script.execute:
-                        id: media_picker_set_tab
-                        tab: 1
-                  widgets:
-                    - label:
-                        id: media_picker_tab_playlist_label
-                        align: center
-                        text: "Playlist"
-                        text_font: roboto_12
-                        text_color: 0x07090B
-              - button:
-                  id: media_picker_tab_radio_button
-                  x: 132
-                  y: 52
-                  width: 56
-                  height: 34
-                  radius: 17
-                  bg_color: 0x1A2024
-                  border_width: 0
-                  pad_all: 0
-                  on_click:
-                    - script.execute:
-                        id: media_picker_set_tab
-                        tab: 2
-                  widgets:
-                    - label:
-                        id: media_picker_tab_radio_label
-                        align: center
-                        text: "Radio"
-                        text_font: roboto_12
-                        text_color: 0x899297
-              - button:
-                  id: media_picker_tab_podcast_button
-                  x: 192
-                  y: 52
-                  width: 56
-                  height: 34
-                  radius: 17
-                  bg_color: 0x1A2024
-                  border_width: 0
-                  pad_all: 0
-                  on_click:
-                    - script.execute:
-                        id: media_picker_set_tab
-                        tab: 3
-                  widgets:
-                    - label:
-                        id: media_picker_tab_podcast_label
-                        align: center
-                        text: "Podcast"
-                        text_font: roboto_12
-                        text_color: 0x899297
               - obj:
-                  id: media_picker_list
-                  x: 18
-                  y: 96
-                  width: 232
-                  height: 172
-                  bg_opa: 0%
-                  border_width: 0
+                  id: media_picker_panel
+                  x: 48
+                  y: 29
+                  width: 264
+                  height: 302
+                  radius: 30
+                  bg_color: 0x111519
+                  bg_opa: 100%
+                  border_width: 1
+                  border_color: 0x292F33
                   pad_all: 0
                   widgets:
+                    - label:
+                        id: media_picker_title_label
+                        x: 16
+                        y: 15
+                        width: 184
+                        text: "Medien"
+                        text_font: roboto_24
+                        text_color: 0xF2F1EE
                     - button:
-                        id: media_picker_item_0_button
-                        x: 0
-                        y: 0
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
+                        id: media_picker_close_button
+                        x: 196
+                        y: 4
+                        width: 54
+                        height: 46
+                        radius: 23
+                        bg_color: 0x1A2024
+                        border_width: 0
                         pad_all: 0
                         on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 0 }
+                          - script.execute: hide_media_picker_popup
                         widgets:
-                          - label: { id: media_picker_item_0_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - label:
+                              align: center
+                              text: "\U0000E5CD"
+                              text_font: media_icon_20
+                              text_color: 0xF2F1EE
+                    - label:
+                        id: media_picker_status_label
+                        x: 16
+                        y: 273
+                        width: 232
+                        text: ""
+                        text_font: roboto_14
+                        text_color: 0x899297
                     - button:
-                        id: media_picker_item_1_button
-                        x: 0
-                        y: 48
-                        width: 248
+                        id: media_picker_tab_list_button
+                        x: 12
+                        y: 56
+                        width: 58
                         height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
+                        radius: 17
+                        bg_color: 0x1A2024
+                        border_width: 0
                         pad_all: 0
                         on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 1 }
+                          - script.execute:
+                              id: media_picker_set_tab
+                              tab: 0
                         widgets:
-                          - label: { id: media_picker_item_1_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - label:
+                              id: media_picker_tab_list_label
+                              align: center
+                              text: "Titel"
+                              text_font: roboto_12
+                              text_color: 0x899297
                     - button:
-                        id: media_picker_item_2_button
-                        x: 0
-                        y: 96
-                        width: 248
+                        id: media_picker_tab_playlist_button
+                        x: 72
+                        y: 56
+                        width: 58
                         height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
+                        radius: 17
+                        bg_color: 0x68B8BA
+                        border_width: 0
                         pad_all: 0
                         on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 2 }
+                          - script.execute:
+                              id: media_picker_set_tab
+                              tab: 1
                         widgets:
-                          - label: { id: media_picker_item_2_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - label:
+                              id: media_picker_tab_playlist_label
+                              align: center
+                              text: "Playlists"
+                              text_font: roboto_12
+                              text_color: 0x07090B
                     - button:
-                        id: media_picker_item_3_button
-                        x: 0
-                        y: 144
-                        width: 248
+                        id: media_picker_tab_radio_button
+                        x: 132
+                        y: 56
+                        width: 58
                         height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
+                        radius: 17
+                        bg_color: 0x1A2024
+                        border_width: 0
                         pad_all: 0
                         on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 3 }
+                          - script.execute:
+                              id: media_picker_set_tab
+                              tab: 2
                         widgets:
-                          - label: { id: media_picker_item_3_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - label:
+                              id: media_picker_tab_radio_label
+                              align: center
+                              text: "Radio"
+                              text_font: roboto_12
+                              text_color: 0x899297
                     - button:
-                        id: media_picker_item_4_button
-                        x: 0
-                        y: 192
-                        width: 248
+                        id: media_picker_tab_podcast_button
+                        x: 192
+                        y: 56
+                        width: 58
                         height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
+                        radius: 17
+                        bg_color: 0x1A2024
+                        border_width: 0
                         pad_all: 0
                         on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 4 }
+                          - script.execute:
+                              id: media_picker_set_tab
+                              tab: 3
                         widgets:
-                          - label: { id: media_picker_item_4_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_5_button
-                        x: 0
-                        y: 240
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
+                          - label:
+                              id: media_picker_tab_podcast_label
+                              align: center
+                              text: "Podcasts"
+                              text_font: roboto_12
+                              text_color: 0x899297
+                    - obj:
+                        id: media_picker_list
+                        x: 18
+                        y: 106
+                        width: 232
+                        height: 164
+                        bg_opa: 0%
+                        border_width: 0
                         pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 5 }
                         widgets:
-                          - label: { id: media_picker_item_5_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_6_button
-                        x: 0
-                        y: 288
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 6 }
-                        widgets:
-                          - label: { id: media_picker_item_6_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_7_button
-                        x: 0
-                        y: 336
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 7 }
-                        widgets:
-                          - label: { id: media_picker_item_7_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_8_button
-                        x: 0
-                        y: 384
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 8 }
-                        widgets:
-                          - label: { id: media_picker_item_8_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_9_button
-                        x: 0
-                        y: 432
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 9 }
-                        widgets:
-                          - label: { id: media_picker_item_9_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_10_button
-                        x: 0
-                        y: 480
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 10 }
-                        widgets:
-                          - label: { id: media_picker_item_10_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_11_button
-                        x: 0
-                        y: 528
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 11 }
-                        widgets:
-                          - label: { id: media_picker_item_11_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_12_button
-                        x: 0
-                        y: 576
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 12 }
-                        widgets:
-                          - label: { id: media_picker_item_12_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_13_button
-                        x: 0
-                        y: 624
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 13 }
-                        widgets:
-                          - label: { id: media_picker_item_13_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_14_button
-                        x: 0
-                        y: 672
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 14 }
-                        widgets:
-                          - label: { id: media_picker_item_14_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
-                    - button:
-                        id: media_picker_item_15_button
-                        x: 0
-                        y: 720
-                        width: 248
-                        height: 44
-                        radius: 12
-                        bg_color: 0x111827
-                        border_width: 1
-                        border_color: 0x334155
-                        pad_all: 0
-                        on_click:
-                          - script.execute: { id: media_picker_select_item, item_index: 15 }
-                        widgets:
-                          - label: { id: media_picker_item_15_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_0_button
+                              x: 0
+                              y: 0
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 0 }
+                              widgets:
+                                - label: { id: media_picker_item_0_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_1_button
+                              x: 0
+                              y: 48
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 1 }
+                              widgets:
+                                - label: { id: media_picker_item_1_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_2_button
+                              x: 0
+                              y: 96
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 2 }
+                              widgets:
+                                - label: { id: media_picker_item_2_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_3_button
+                              x: 0
+                              y: 144
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 3 }
+                              widgets:
+                                - label: { id: media_picker_item_3_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_4_button
+                              x: 0
+                              y: 192
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 4 }
+                              widgets:
+                                - label: { id: media_picker_item_4_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_5_button
+                              x: 0
+                              y: 240
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 5 }
+                              widgets:
+                                - label: { id: media_picker_item_5_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_6_button
+                              x: 0
+                              y: 288
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 6 }
+                              widgets:
+                                - label: { id: media_picker_item_6_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_7_button
+                              x: 0
+                              y: 336
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 7 }
+                              widgets:
+                                - label: { id: media_picker_item_7_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_8_button
+                              x: 0
+                              y: 384
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 8 }
+                              widgets:
+                                - label: { id: media_picker_item_8_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_9_button
+                              x: 0
+                              y: 432
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 9 }
+                              widgets:
+                                - label: { id: media_picker_item_9_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_10_button
+                              x: 0
+                              y: 480
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 10 }
+                              widgets:
+                                - label: { id: media_picker_item_10_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_11_button
+                              x: 0
+                              y: 528
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 11 }
+                              widgets:
+                                - label: { id: media_picker_item_11_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_12_button
+                              x: 0
+                              y: 576
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 12 }
+                              widgets:
+                                - label: { id: media_picker_item_12_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_13_button
+                              x: 0
+                              y: 624
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 13 }
+                              widgets:
+                                - label: { id: media_picker_item_13_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_14_button
+                              x: 0
+                              y: 672
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 14 }
+                              widgets:
+                                - label: { id: media_picker_item_14_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
+                          - button:
+                              id: media_picker_item_15_button
+                              x: 0
+                              y: 720
+                              width: 248
+                              height: 44
+                              radius: 12
+                              bg_color: 0x111827
+                              border_width: 1
+                              border_color: 0x334155
+                              pad_all: 0
+                              on_click:
+                                - script.execute: { id: media_picker_select_item, item_index: 15 }
+                              widgets:
+                                - label: { id: media_picker_item_15_label, x: 10, y: 13, width: 226, height: 18, text: "", text_font: roboto_14, text_color: 0xFFFFFF }
         - obj:
             x: 0
             y: 0
@@ -13638,6 +14043,11 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 5;
+            orbit::display.style_auxiliary_page(page_5->obj, orbit_auxiliary_background_5);
+            if (orbit::display.built()) {
+              lv_obj_add_flag(settings_battery_label, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_add_flag(settings_charge_icon_label, LV_OBJ_FLAG_HIDDEN);
+            }
             id(control_mode) = 3;
             lv_obj_set_style_text_align(settings_date_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(settings_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -13645,6 +14055,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_5
             x: 0
             y: 0
             width: 360
@@ -13930,6 +14341,17 @@ lvgl:
             id(current_page) = 6;
             id(control_mode) = 1;
             id(media_cover_fullscreen_active) = true;
+            if (orbit::display.built()) ui_next::framework.set_legacy_status_visible(false);
+            // A page root can retain the theme background outside a child
+            // object's content box. Make the complete root black so a
+            // temporary note fallback can never expose white edge columns.
+            lv_obj_t *cover_root = lv_obj_get_parent(media_cover_fallback);
+            if (cover_root != nullptr) {
+              lv_obj_set_style_bg_color(cover_root, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
+              lv_obj_set_style_bg_opa(cover_root, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+              lv_obj_set_style_border_width(cover_root, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+              lv_obj_set_style_pad_all(cover_root, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+            }
             lv_label_set_long_mode(media_cover_title_label, LV_LABEL_LONG_CLIP);
             lv_label_set_long_mode(media_cover_artist_label, LV_LABEL_LONG_CLIP);
             lv_obj_set_style_text_align(media_cover_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -14016,8 +14438,9 @@ lvgl:
         - label:
             id: media_cover_title_label
             align: bottom_mid
-            y: -62
-            width: 292
+            y: -70
+            width: 228
+            long_mode: DOT
             height: 34
             text: "Bereit"
             text_font: roboto_24
@@ -14025,8 +14448,9 @@ lvgl:
         - label:
             id: media_cover_artist_label
             align: bottom_mid
-            y: -38
-            width: 270
+            y: -45
+            width: 190
+            long_mode: DOT
             height: 20
             text: "Home Assistant"
             text_font: roboto_14
@@ -14035,7 +14459,7 @@ lvgl:
             id: media_cover_battery_label
             align: bottom_mid
             x: -8
-            y: -6
+            y: -18
             width: 60
             height: 12
             text: "100%"
@@ -14634,7 +15058,7 @@ lvgl:
             id: screensaver_battery_label
             align: bottom_mid
             x: -8
-            y: -6
+            y: -13
             width: 60
             height: 12
             text: "100%"
@@ -14644,7 +15068,7 @@ lvgl:
             id: screensaver_charge_icon_label
             align: bottom_mid
             x: 30
-            y: -7
+            y: -14
             width: 14
             height: 12
             text: "\U0000E3E7"
@@ -15611,6 +16035,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 8;
+            orbit::display.style_auxiliary_page(page_8->obj, orbit_auxiliary_background_8);
             id(rain_radar_last_visible_ms) = millis();
             // Paint the cached frame immediately. Refresh it in the background
             // only when the successful cache is at least one minute old.
@@ -15622,6 +16047,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_8
             x: 0
             y: 0
             width: 360
@@ -15644,9 +16070,9 @@ lvgl:
             text_color: 0xFFFFFF
         - obj:
             x: 35
-            y: 18
+            y: 40
             width: 290
-            height: 64
+            height: 62
             radius: 32
             bg_color: 0x000000
             bg_opa: 48%
@@ -15655,8 +16081,8 @@ lvgl:
         - label:
             id: rain_radar_title_label
             align: top_mid
-            y: 32
-            width: 190
+            y: 50
+            width: 160
             height: 23
             text: "Kein Regen erwartet"
             text_font: roboto_20
@@ -15664,8 +16090,8 @@ lvgl:
         - label:
             id: rain_radar_status_label
             align: top_mid
-            y: 56
-            width: 190
+            y: 74
+            width: 160
             height: 16
             text: "Richtung nicht verfügbar"
             text_font: roboto_12
@@ -15779,19 +16205,13 @@ lvgl:
                   text_color: 0xFFFFFF
         - label:
             align: bottom_mid
-            y: -2
-            width: 190
+            y: -7
+            width: 164
             height: 12
-            text: "DWD · © OpenStreetMap"
+            text: "DWD · Natural Earth"
             text_align: center
             text_font: roboto_12
             text_color: 0x6F8194
-            widgets:
-              - label:
-                  align: center
-                  text: "\U0000E2BD"
-                  text_font: media_icon_28
-                  text_color: 0xFFFFFF
       on_swipe_down:
         - script.execute: nav_to_weather
 
@@ -15800,6 +16220,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 11;
+            orbit::display.style_auxiliary_page(page_11->obj, orbit_auxiliary_background_11);
             if (!id(timer_running) && !id(timer_finished)) {
               id(timer_remaining_seconds) = id(timer_duration_seconds);
             }
@@ -15836,6 +16257,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_11
             x: 0
             y: 0
             width: 360
@@ -15927,29 +16349,29 @@ lvgl:
         - label:
             id: timer_time_label
             x: 38
-            y: 138
+            y: 124
             width: 125
-            height: 82
+            height: 96
             text: "01"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - label:
             id: timer_colon_label
             x: 154
-            y: 138
+            y: 124
             width: 52
-            height: 82
+            height: 96
             text: ":"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - label:
             id: timer_seconds_label
             x: 197
-            y: 138
+            y: 124
             width: 125
-            height: 82
+            height: 96
             text: "00"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - button:
             x: 38
@@ -16045,6 +16467,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 12;
+            orbit::display.style_auxiliary_page(page_12->obj, orbit_auxiliary_background_12);
             lv_obj_set_style_text_align(alarm_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(alarm_time_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_long_mode(alarm_time_label, LV_LABEL_LONG_CLIP);
@@ -16053,6 +16476,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_12
             x: 0
             y: 0
             width: 360
@@ -16097,7 +16521,7 @@ lvgl:
             width: 330
             height: 92
             text: "07:00"
-            text_font: clock_font_68
+            text_font: orbit_precision_hero
             text_color: 0xFFFFFF
         - label:
             id: alarm_state_label
@@ -16241,6 +16665,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 9;
+            orbit::display.style_auxiliary_page(page_9->obj, orbit_auxiliary_background_9);
             id(photo_last_visible_ms) = millis();
             lv_obj_set_style_text_align(photo_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(photo_counter_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -16249,6 +16674,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_9
             x: 0
             y: 0
             width: 360
@@ -16373,6 +16799,7 @@ lvgl:
       on_load:
         - lambda: |-
             id(current_page) = 10;
+            orbit::display.style_auxiliary_page(page_10->obj, orbit_auxiliary_background_10);
             id(house_last_visible_ms) = millis();
             lv_obj_set_style_text_align(house_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(house_fallback_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -16380,6 +16807,7 @@ lvgl:
         - script.execute: refresh_extra_menu
       widgets:
         - obj:
+            id: orbit_auxiliary_background_10
             x: 0
             y: 0
             width: 360
@@ -16438,3 +16866,8 @@ lvgl:
                   text_color: 0xFFFFFF
       on_swipe_down:
         - script.execute: nav_to_weather
+
+    - id: orbit_backing_page
+      skip: true
+      bg_color: 0x000000
+      bg_opa: 100%

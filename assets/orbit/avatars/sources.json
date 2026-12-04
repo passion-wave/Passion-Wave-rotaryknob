@@ -1,0 +1,16 @@
+{
+  "v3_source_commit": "3c79992b563fa184ad8014496bd6e51c5aff7b4b",
+  "reused": {
+    "boy-blond.png": "assets/weather-avatar/images/blond_hazel/neutral.jpg",
+    "boy-brown.png": "assets/weather-avatar/images/brown_brown/neutral.jpg"
+  },
+  "new": {
+    "tool": "built-in ImageGen",
+    "common_prompt": "Use case: stylized-concept. Create one new companion avatar for the same children's rotary-device UI as the provided V3 avatar style references. Transparent background, one character, square canvas, full body from hair to soles with margin. Match the reference boys' exact front-facing neutral pose, body proportions, face size, kind smile, big bright eyes, soft clay-like high-end 3D illustration, lighting and colors. Same plain muted light aqua-blue crewneck sweater, tan trousers and clean cream sneakers. Arms relaxed angled slightly out, no pose change. Same view and body scale throughout. Only the identity changes. No objects, ground shadow, sheet, text, frame or decorations. Create a clean cutout on actual alpha.",
+    "subjects": {
+      "girl-blond.png": "The new original character is a girl with warm honey blond hair in two short low soft pigtails with small neutral bands, a side-swept fringe, and hazel eyes. Ensure hair silhouette reads when small.",
+      "girl-brown.png": "The new original character is a girl with warm brown hair, soft wavy shoulder-length bob with a side part, and warm brown eyes. Ensure hair silhouette reads when small."
+    }
+  },
+  "firmware_format": "128×128 RGBA PNGs compiled as ARGB8888"
+}

@@ -1,0 +1,2083 @@
+{
+  "core": {
+    "space": {
+      "2xs": {
+        "$type": "dimension",
+        "$value": "4px"
+      },
+      "xs": {
+        "$type": "dimension",
+        "$value": "8px"
+      },
+      "s": {
+        "$type": "dimension",
+        "$value": "12px"
+      },
+      "m": {
+        "$type": "dimension",
+        "$value": "16px"
+      },
+      "l": {
+        "$type": "dimension",
+        "$value": "24px"
+      },
+      "xl": {
+        "$type": "dimension",
+        "$value": "32px"
+      },
+      "2xl": {
+        "$type": "dimension",
+        "$value": "48px"
+      }
+    },
+    "radial": {
+      "edge": {
+        "$type": "dimension",
+        "$value": "180px",
+        "$description": "logical px on the 360 grid"
+      },
+      "safe": {
+        "$type": "dimension",
+        "$value": "172px",
+        "$description": "logical px on the 360 grid"
+      },
+      "titleY": {
+        "$type": "dimension",
+        "$value": "92px",
+        "$description": "logical px on the 360 grid"
+      },
+      "heroY": {
+        "$type": "dimension",
+        "$value": "186px",
+        "$description": "logical px on the 360 grid"
+      },
+      "subY": {
+        "$type": "dimension",
+        "$value": "246px",
+        "$description": "logical px on the 360 grid"
+      },
+      "chipY": {
+        "$type": "dimension",
+        "$value": "296px",
+        "$description": "logical px on the 360 grid"
+      },
+      "dotsR": {
+        "$type": "dimension",
+        "$value": "170px",
+        "$description": "logical px on the 360 grid"
+      }
+    },
+    "touch": {
+      "min": {
+        "$type": "dimension",
+        "$value": "64px",
+        "$description": "8.1 mm on a 45.7 mm display"
+      },
+      "chipH": {
+        "$type": "dimension",
+        "$value": "46px"
+      }
+    },
+    "motion": {
+      "tick": {
+        "$type": "duration",
+        "$value": "80ms"
+      },
+      "fast": {
+        "$type": "duration",
+        "$value": "140ms"
+      },
+      "base": {
+        "$type": "duration",
+        "$value": "200ms"
+      },
+      "slow": {
+        "$type": "duration",
+        "$value": "320ms"
+      },
+      "standby": {
+        "$type": "duration",
+        "$value": "600ms"
+      }
+    },
+    "rotary": {
+      "detentsPerRev": {
+        "$type": "number",
+        "$value": 24
+      },
+      "accelMs": {
+        "$type": "duration",
+        "$value": "60ms"
+      },
+      "accelFastMs": {
+        "$type": "duration",
+        "$value": "30ms"
+      },
+      "debounceMs": {
+        "$type": "duration",
+        "$value": "250ms"
+      },
+      "echoLockMs": {
+        "$type": "duration",
+        "$value": "1500ms"
+      },
+      "wakeSwallow": {
+        "$type": "number",
+        "$value": 1
+      }
+    },
+    "press": {
+      "longMs": {
+        "$type": "duration",
+        "$value": "600ms"
+      }
+    },
+    "steps": {
+      "light": {
+        "$type": "number",
+        "$value": 2
+      },
+      "kelvin": {
+        "$type": "number",
+        "$value": 100
+      },
+      "climate": {
+        "$type": "number",
+        "$value": 0.5
+      },
+      "volume": {
+        "$type": "number",
+        "$value": 2
+      },
+      "shutter": {
+        "$type": "number",
+        "$value": 5
+      }
+    }
+  },
+  "glass/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#070A12"
+      },
+      "bg2": {
+        "$type": "color",
+        "$value": "#1B2540"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.09)"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.18)"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.12)"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.22)"
+      },
+      "sheen": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.20)"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#F4F6FA"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#9DA6B8"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#5A6275"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#7CC0FF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#07101F"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFC46B"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF8A5B"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#7FD0FF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#C9A2FF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#8FE3CF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFD45C"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#A3B4CF"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#7BE495"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#7BE495"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFC94D"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF6B6B"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.3
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Inter"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 300,
+          "fontSize": "88px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 156
+      },
+      "w": {
+        "$type": "number",
+        "$value": 16
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 1.75
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "220ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "glass/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#C9D3E3"
+      },
+      "bg2": {
+        "$type": "color",
+        "$value": "#F3F6FB"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.50)"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.85)"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "rgba(16,24,40,0.12)"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.95)"
+      },
+      "sheen": {
+        "$type": "color",
+        "$value": "rgba(255,255,255,0.65)"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#0D1321"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#4A5468"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#8C95A6"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#0A66F0"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#D98200"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#DB4F22"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#1883D6"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#7B3FF2"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#0E8F73"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#B98300"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#53627C"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#16904E"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#16904E"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#B98300"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#D33A3A"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.85
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Inter"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 300,
+          "fontSize": "88px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 156
+      },
+      "w": {
+        "$type": "number",
+        "$value": 16
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 1.75
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "220ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "drive/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#000000"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#0D0F12"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#181B20"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#1A1E24"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#262B33"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#8A93A1"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#465060"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#001018"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFB547"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF5A36"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#33D1FF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFC93D"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#8A93A1"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#3DE08A"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#3DE08A"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFC93D"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF3B3B"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.25
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Barlow Semi Condensed"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 150
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 390
+      },
+      "r": {
+        "$type": "number",
+        "$value": 158
+      },
+      "w": {
+        "$type": "number",
+        "$value": 14
+      },
+      "seg": {
+        "$type": "number",
+        "$value": 40
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "square"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "slide"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "180ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "120ms"
+      }
+    }
+  },
+  "drive/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#101317"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#1B1F25"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#262B33"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#2A3038"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3A414C"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#B3BCC8"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#6A7482"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#001018"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFC060"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF6A47"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#4FDAFF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFD050"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#B3BCC8"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#4EE895"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#4EE895"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFD050"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF4D4D"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 1
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Barlow Semi Condensed"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Barlow Semi Condensed",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 150
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 390
+      },
+      "r": {
+        "$type": "number",
+        "$value": 158
+      },
+      "w": {
+        "$type": "number",
+        "$value": 14
+      },
+      "seg": {
+        "$type": "number",
+        "$value": 40
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "square"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "slide"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "180ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "120ms"
+      }
+    }
+  },
+  "precision/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#050505"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#141414"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#222222"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#2A2A2A"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3A3A3A"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#E9E4DF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#8F8984"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#55504C"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#FF5A1F"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#000000"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#F0A848"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF6A3D"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#58A8F0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#E9E4DF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#E9E4DF"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#F0BE48"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#8F8984"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#5CC98C"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#5CC98C"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#F0BE48"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF4D3D"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.15
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "IBM Plex Sans"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "26px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 120
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 420
+      },
+      "r": {
+        "$type": "number",
+        "$value": 146
+      },
+      "w": {
+        "$type": "number",
+        "$value": 4
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "butt"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "sweep"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "160ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "140ms"
+      }
+    }
+  },
+  "precision/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#E9EAEC"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#F6F6F7"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#C8CACD"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#B4B7BB"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#0B0B0C"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#4A4C50"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#8C8F94"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#E04A0E"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#A86400"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#C8401A"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#1C66C4"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#0B0B0C"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#0B0B0C"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#946B00"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#4A4C50"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#1B7F49"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#1B7F49"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#946B00"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#C8301E"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.8
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "IBM Plex Sans"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "26px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "IBM Plex Sans",
+          "fontWeight": 400,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 120
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 420
+      },
+      "r": {
+        "$type": "number",
+        "$value": 146
+      },
+      "w": {
+        "$type": "number",
+        "$value": 4
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "butt"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "sweep"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "160ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "140ms"
+      }
+    }
+  },
+  "hearth/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#14100D"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#211B17"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#2E2620"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#30271F"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3D332B"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#F7EEE5"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#B6A698"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#6F6258"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#FFB070"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#1A120B"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFB070"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF8A5C"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#86C9E0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#E3A2C6"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#C9B48F"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFD27A"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#B6A698"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#9CD69C"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#9CD69C"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFD27A"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF7A6B"
+      }
+    },
+    "fillMix": {
+      "$type": "number",
+      "$value": 0.4
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.2
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Manrope"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "fill": {
+        "$type": "boolean",
+        "$value": true
+      },
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 160
+      },
+      "w": {
+        "$type": "number",
+        "$value": 2
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "fade"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "320ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "220ms"
+      }
+    }
+  },
+  "hearth/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#F4EDE4"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#FFF8F0"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#E3D8CB"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#D6C8B8"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#2B2119"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#6E5F52"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#A39485"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#C8611A"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#E8913A"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#E0643A"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#4C9CC0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#C0609A"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#A88A5A"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#E0A72A"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#8A7A6C"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#5AA35A"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#5AA35A"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#C88A10"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#C8452E"
+      }
+    },
+    "fillMix": {
+      "$type": "number",
+      "$value": 0.36
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.75
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Manrope"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "92px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "28px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 600,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Manrope",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "fill": {
+        "$type": "boolean",
+        "$value": true
+      },
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 160
+      },
+      "w": {
+        "$type": "number",
+        "$value": 2
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.2
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "fade"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "320ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "220ms"
+      }
+    }
+  },
+  "kids/night": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#17122E"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#241D45"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#30285A"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#2A2350"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#3B3266"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#F3EEFF"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#ADA3D1"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#665D8C"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#B49CFF"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#17122E"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#FFC85C"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#FF8A70"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#7CC4FF"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#C3A3FF"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#6FE0C8"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#FFC85C"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#ADA3D1"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#7BE0A0"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#7BE0A0"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#FFC85C"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#FF7A80"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.12
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Fredoka"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "32px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "24px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 148
+      },
+      "w": {
+        "$type": "number",
+        "$value": 26
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.4
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "200ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "kids/day": {
+    "color": {
+      "bg": {
+        "$type": "color",
+        "$value": "#FFF6E8"
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "surfaceHi": {
+        "$type": "color",
+        "$value": "#FFE7BF"
+      },
+      "track": {
+        "$type": "color",
+        "$value": "#F0DFC0"
+      },
+      "line": {
+        "$type": "color",
+        "$value": "#E2CBA2"
+      },
+      "fg1": {
+        "$type": "color",
+        "$value": "#2A1F4D"
+      },
+      "fg2": {
+        "$type": "color",
+        "$value": "#5F5482"
+      },
+      "fg3": {
+        "$type": "color",
+        "$value": "#A79DBF"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#6C4CF5"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "#FFFFFF"
+      },
+      "light": {
+        "$type": "color",
+        "$value": "#C97400"
+      },
+      "heat": {
+        "$type": "color",
+        "$value": "#E2492B"
+      },
+      "cool": {
+        "$type": "color",
+        "$value": "#1F7FE0"
+      },
+      "media": {
+        "$type": "color",
+        "$value": "#8448F0"
+      },
+      "shutter": {
+        "$type": "color",
+        "$value": "#0E8C75"
+      },
+      "solar": {
+        "$type": "color",
+        "$value": "#C97400"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "#5F5482"
+      },
+      "battery": {
+        "$type": "color",
+        "$value": "#1E8F4C"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "#1E8F4C"
+      },
+      "warn": {
+        "$type": "color",
+        "$value": "#B87000"
+      },
+      "crit": {
+        "$type": "color",
+        "$value": "#C42F36"
+      }
+    },
+    "backlight": {
+      "$type": "number",
+      "$value": 0.8
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "$value": "Fredoka"
+      }
+    },
+    "type": {
+      "hero": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "104px",
+          "lineHeight": "1"
+        }
+      },
+      "unit": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "32px",
+          "lineHeight": "1"
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "30px",
+          "lineHeight": "1"
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 600,
+          "fontSize": "24px",
+          "lineHeight": "1"
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Fredoka",
+          "fontWeight": 500,
+          "fontSize": "22px",
+          "lineHeight": "1"
+        }
+      }
+    },
+    "geom": {
+      "a0": {
+        "$type": "number",
+        "$value": 135
+      },
+      "a1": {
+        "$type": "number",
+        "$value": 405
+      },
+      "r": {
+        "$type": "number",
+        "$value": 148
+      },
+      "w": {
+        "$type": "number",
+        "$value": 26
+      }
+    },
+    "icon": {
+      "stroke": {
+        "$type": "number",
+        "$value": 2.4
+      },
+      "cap": {
+        "$type": "string",
+        "$value": "round"
+      }
+    },
+    "motion": {
+      "screen": {
+        "$type": "string",
+        "$value": "scale"
+      },
+      "screenMs": {
+        "$type": "duration",
+        "$value": "200ms"
+      },
+      "value": {
+        "$type": "duration",
+        "$value": "180ms"
+      }
+    }
+  },
+  "$metadata": {
+    "tokenSetOrder": [
+      "core",
+      "glass/night",
+      "glass/day",
+      "drive/night",
+      "drive/day",
+      "precision/night",
+      "precision/day",
+      "hearth/night",
+      "hearth/day",
+      "kids/night",
+      "kids/day"
+    ]
+  }
+}

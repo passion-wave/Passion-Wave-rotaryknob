@@ -6,7 +6,7 @@ An unencrypted ESPHome Native API is acceptable only in the short-lived public
 factory-onboarding state. It is not the target configuration for an installed
 RotaryKnob.
 
-The supported lifecycle on Home Assistant 2026.7 or newer is:
+The customer Marketplace workflow requires Home Assistant 2026.11 or newer. The existing ESPHome security lifecycle is:
 
 1. flash a credential-free public factory image;
 2. provision Wi-Fi locally with Improv Serial;

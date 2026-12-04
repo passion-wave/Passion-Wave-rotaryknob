@@ -2,11 +2,10 @@
 
 ## Onboarding
 
-1. PassionWave über HACS installieren und Home Assistant neu starten.
+1. PassionWave in Home Assistant ab 2026.11 über den Marketplace installieren. Einen angeforderten Neustart vor der Kopplung ausführen.
 2. Für eine eindeutige Erstzuordnung immer nur einen neuen RotaryKnob
    einschalten; beide Prozessoren verbinden sich mit demselben WLAN.
-3. Unter **Einstellungen → Geräte & Dienste → Entdeckt** genau eine
-   `PassionWave RotaryKnob`-Kachel pro physischem Gerät öffnen.
+3. Unter **Einstellungen → Geräte & Dienste** die Integration PassionWave hinzufügen. Eine vorhandene PassionWave-Kachel unter **Entdeckt** öffnet dieselbe Einrichtung.
 4. Den vorausgewählten S3 und die einzige neue Bridge bestätigen. Erst danach
    das nächste Kundengerät einschalten und denselben Ablauf wiederholen.
 5. Music Assistant, Wiedergabegerät und bis zu vier Lichtplätze auswählen.
@@ -15,10 +14,10 @@
 
 ## Update
 
-1. Home Assistant meldet ein HACS-Update für die PassionWave-Integration oder
+1. Home Assistant meldet ein Marketplace-Update für die PassionWave-Integration oder
    ein Geräteupdate `PassionWave RotaryKnob Firmware`.
-2. Falls beide angeboten werden, zuerst die Integration über HACS aktualisieren
-   und Home Assistant wie von HACS verlangt neu starten.
+2. Falls beide angeboten werden, zuerst die Integration über den Marketplace aktualisieren
+   und einen unter **System → Reparaturen** angeforderten Neustart ausführen.
 3. Danach beim RotaryKnob **Installieren** wählen. Das ist die einzige
    Kundenaktion für beide Firmwares; seit Einführung des logischen
    PassionWave-Geräteupdates erscheinen technische ESPHome-Updates nicht mehr.
@@ -60,7 +59,7 @@ aktualisiert; ein zweiter Auftrag darf nie parallel laufen.
 3. Bis Erfolg oder verständlicher Fehlermeldung warten. Mehrfachklicks dürfen
    keinen zweiten Auftrag starten.
 4. Einen verlangten Home-Assistant-Neustart ausführen und bis zum Core-Zustand
-   `RUNNING` warten. Danach müssen HACS- und geladene Integrationsversion dem
+   `RUNNING` warten. Danach müssen Marketplace- und geladene Integrationsversion dem
    Ziel entsprechen.
 
 ### Geräte

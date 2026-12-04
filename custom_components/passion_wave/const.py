@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "passion_wave"
-INTEGRATION_VERSION = "3.0.1-beta.10"
+INTEGRATION_VERSION = "4.0.0-beta.4"
 
 CONF_S3_HOST = "s3_host"
 CONF_BRIDGE_HOST = "bridge_host"
@@ -12,6 +12,7 @@ CONF_BRIDGE_REGISTRATION_UNIQUE_ID = "bridge_registration_unique_id"
 CONF_S3_CONFIG_ENTRY_ID = "s3_config_entry_id"
 CONF_MA_CONFIG_ENTRY_ID = "music_assistant_config_entry_id"
 CONF_MEDIA_PLAYER = "media_player"
+CONF_PRODUCT_NAME = "product_name"
 CONF_LIGHT_SLOT_1 = "light_slot_1"
 CONF_LIGHT_SLOT_2 = "light_slot_2"
 CONF_LIGHT_SLOT_3 = "light_slot_3"
@@ -30,6 +31,7 @@ BRIDGE_RECEIVE_LIGHT_CATALOG_ACTION = "passion_wave_receive_light_catalog"
 BRIDGE_RECEIVE_LIGHT_STATE_ACTION = "passion_wave_receive_light_state"
 BRIDGE_RECEIVE_RUNTIME_STATE_ACTION = "passion_wave_receive_runtime_state"
 BRIDGE_COMPLETE_MEDIA_ACTION = "passion_wave_complete_media"
+BRIDGE_COMPLETE_MEDIA_REQUEST_ACTION = "passion_wave_complete_media_request"
 BRIDGE_RECEIVE_INTEGRATION_VERSION_ACTION = (
     "passion_wave_receive_integration_version"
 )
@@ -48,12 +50,23 @@ DEFAULT_PAGE_SIZE = 40
 MAX_LIBRARY_PAGE_SIZE = 100
 MAX_TRACK_PAGE_SIZE = 64
 LIBRARY_SELECTION_LIMIT = 500
-SHOW_ALL = "__all__"
+MEDIA_ALLOW_SELECTED = "allow_selected"
+MEDIA_ALLOW_ALL_EXCEPT = "allow_all_except"
 
 LIBRARY_FILTER_KEYS = {
     "playlist": CONF_VISIBLE_PLAYLISTS,
     "radio": CONF_VISIBLE_RADIOS,
     "podcast": CONF_VISIBLE_PODCASTS,
+}
+LIBRARY_MODE_KEYS = {
+    "playlist": "playlist_approval_mode",
+    "radio": "radio_approval_mode",
+    "podcast": "podcast_approval_mode",
+}
+LIBRARY_EXCLUSION_KEYS = {
+    "playlist": "excluded_playlists",
+    "radio": "excluded_radios",
+    "podcast": "excluded_podcasts",
 }
 
 LIGHT_SLOT_KEYS = (
@@ -76,6 +89,8 @@ def is_configured_light_entity(value: object) -> bool:
 BRIDGE_REGISTRATION_ORIGINAL_NAME = "PassionWave Integration Entry ID"
 FIRMWARE_UPDATE_ORIGINAL_NAME = "Firmware"
 FIRMWARE_UPDATE_STATUS_ORIGINAL_NAME = "Firmware Update Status"
+ORBIT_PROFILE_ORIGINAL_NAME = "RotaryKnob Orbit Profile"
+CONF_ORBIT_PROFILE = "orbit_profile"
 MEDIA_ENTITY_ORIGINAL_NAME = "Rotaryknob Media Entity ID"
 MEDIA_LABEL_ORIGINAL_NAME = "Rotaryknob Media Label"
 LIGHT_ENTITY_ORIGINAL_NAMES = (

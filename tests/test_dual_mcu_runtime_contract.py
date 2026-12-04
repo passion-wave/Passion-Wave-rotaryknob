@@ -148,7 +148,7 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("MEDIA_PRESENTATION_BEGIN", protocol)
         self.assertIn("MEDIA_PRESENTATION_COMMIT", protocol)
         self.assertIn("id: queue_bridge_media_presentation", BRIDGE)
-        self.assertIn("id(bridge_api_connected) ? 0x07 : 0x00", BRIDGE)
+        self.assertIn("(frame.payload[1] & 0x04) != 0", S3)
 
         commit = S3.split(
             "case dual_mcu::MessageType::MEDIA_PRESENTATION_COMMIT:", 1
@@ -194,6 +194,34 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn('set_query_value(url, "size", "512")', S3_UI)
         self.assertGreaterEqual(BRIDGE.count('"512"'), 2)
         self.assertNotIn('const std::string desired_size = "256"', BRIDGE)
+
+    def test_cover_fullscreen_never_opens_on_the_page_thumbnail(self) -> None:
+        guard = S3_UI.split("const bool cover_allowed_page", 1)[1]
+        guard = guard.split("script.execute: show_media_cover_page", 1)[0]
+        self.assertIn("id(media_cover_ready)", guard)
+        self.assertNotIn(
+            "id(media_cover_ready) || id(media_page_cover_ready)", guard
+        )
+
+        page = S3_UI.split("- id: page_6", 1)[1].split("widgets:", 1)[0]
+        self.assertIn("lv_obj_get_parent(media_cover_fallback)", page)
+        self.assertIn("lv_color_hex(0x000000)", page)
+        self.assertIn("lv_obj_set_style_bg_opa(cover_root, LV_OPA_COVER", page)
+
+    def test_one_cover_transfer_populates_page_and_fullscreen_surfaces(self) -> None:
+        decode = S3.split(
+            "else if (kind == dual_mcu::AssetKind::MEDIA_COVER)", 1
+        )[1].split("else if (kind == dual_mcu::AssetKind::PHOTO)", 1)[0]
+        self.assertIn("id(media_page_cover_image).begin_decode", decode)
+        self.assertIn("id(media_cover_image).begin_decode", decode)
+        self.assertIn("asset_decode_media_fullscreen_success", decode)
+
+        completion = S3.split("const bool page =", 1)[1].split(
+            "else if (kind == dual_mcu::AssetKind::PHOTO)", 1
+        )[0]
+        self.assertIn("asset_decode_media_fullscreen_success", completion)
+        self.assertIn("id(media_cover_ready) = true", completion)
+        self.assertIn("id(media_full_cover_loaded_url)", completion)
 
     def test_track_selection_does_not_replace_runtime_metadata(self) -> None:
         selection = S3_UI.split("- id: start_selected_track", 1)[1].split(
@@ -290,6 +318,34 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("LIBRARY_CHANGED releases", request_handler)
         self.assertIn("bool ready(LibraryKind kind) const", LIBRARY_PROXY)
 
+    def test_catalog_refresh_rejects_replies_from_the_previous_approval_set(self) -> None:
+        refresh = BRIDGE.split("- id: refresh_bridge_library_native", 1)[1]
+        refresh = refresh.split("- id: fetch_bridge_library_native", 1)[0]
+        self.assertIn("dual_mcu::library_server.invalidate()", refresh)
+        self.assertIn("const uint8_t all_catalogs[] = {0}", refresh)
+        self.assertIn("id(bridge_library_request_prefix)", refresh)
+        self.assertEqual(BRIDGE.count("request_id.rfind(id(bridge_library_request_prefix), 0)"), 2)
+
+        changed = S3.split("case dual_mcu::MessageType::LIBRARY_CHANGED:", 1)[1]
+        self.assertIn("dual_mcu::library_client.invalidate()", changed)
+        self.assertIn("id(clear_media_catalog).execute()", changed)
+        reset = S3_UI.split("- id: clear_media_catalog", 1)[1]
+        self.assertIn("id(ma_track_titles_cache).clear()", reset)
+
+    def test_library_selection_uses_the_canonical_media_kind(self) -> None:
+        lookup = LIBRARY_PROXY.split("bool entry(LibraryKind kind", 1)[1]
+        lookup = lookup.split("size_t lookup_count", 1)[0]
+        self.assertIn('case LibraryKind::PODCASTS: result->media_type = "podcast"', lookup)
+        self.assertIn('case LibraryKind::RADIOS: result->media_type = "radio"', lookup)
+
+    def test_s3_catalog_decode_borrows_a_validated_page(self) -> None:
+        decoder = LIBRARY_PROXY.split("static bool decode_", 1)[1]
+        decoder = decoder.split("bool fail_", 1)[0]
+        self.assertIn("count > LIBRARY_MAX_ENTRIES", decoder)
+        self.assertIn("LibraryEntriesView(blob.data() + first_entry", decoder)
+        self.assertNotIn("reserve(count)", decoder)
+        self.assertIn("dual_mcu::LibraryEntriesView completed_entries", S3)
+
     def test_light_name_cycles_locally_with_immediate_render(self) -> None:
         self.assertIn("LIGHT_CYCLE", UI_NEXT)
         self.assertIn("145, 55, Action::LIGHT_CYCLE", UI_NEXT)
@@ -331,6 +387,15 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("mutation_lock", worker)
         self.assertIn('"enqueue": "replace"', execute)
         self.assertIn("_async_wait_for_track", execute)
+
+    def test_new_playback_results_match_the_request_as_well_as_the_row(self) -> None:
+        self.assertIn("(frame.payload[1] & 0x08) != 0", S3)
+        handler = S3.split("case dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT:", 1)[1]
+        handler = handler.split("case dual_mcu::MessageType::LIBRARY_PAGE_FETCH_RESULT:", 1)[0]
+        self.assertIn("frame.length == 4 || frame.length == 6", handler)
+        self.assertIn("id(media_selection_request_id) == request", handler)
+        self.assertIn("if (request == 0) id(media_selection_accept_settle).execute()", handler)
+        self.assertIn("id(bridge_play_pending_request) != request", BRIDGE)
 
     def test_normal_mode_uses_event_updates_with_fifteen_minute_guard(self) -> None:
         self.assertIn("timedelta(minutes=15)", INTEGRATION)
