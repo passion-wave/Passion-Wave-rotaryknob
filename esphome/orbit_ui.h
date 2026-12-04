@@ -305,14 +305,16 @@ class Display {
         }
         if (near(274, 258, 33)) return Input::Extra;
         return Input::None;
-      case Page::Media:
-        if (!this->profile_.buddy() && x >= 79 && x <= 167 && y >= 247 && y <= 290)
+      case Page::Media: {
+        const int controls_y = this->media_controls_y();
+        if (x >= 79 && x <= 167 && y >= controls_y - 20 && y <= controls_y + 23)
           return Input::Library;
         if (near(180, 212, 43)) return Input::Toggle;
         if (near(92, 212, 32)) return Input::Previous;
         if (near(268, 212, 32)) return Input::Next;
-        if (near(255, this->profile_.buddy() ? 282 : 267, 32)) return Input::Extra;
+        if (near(255, controls_y, 32)) return Input::Extra;
         return Input::None;
+      }
       case Page::Weather:
         if (near(weather_details_x, weather_details_y, touch_radius)) return Input::Extra;
         if (this->profile_.buddy() && x >= 62 && x <= 167 && y >= 93 && y <= 239)
@@ -944,6 +946,8 @@ class Display {
     if (!this->profile_.buddy()) this->button(draw, 274, 258, 23, Icon::LEAF, 22);
   }
 
+  int media_controls_y() const { return this->profile_.buddy() ? 282 : 267; }
+
   void media_screen(Draw draw) const {
     const auto &color = this->col();
     const bool adjusting = this->last_rot_ != 0;
@@ -968,18 +972,13 @@ class Display {
                    transport || (this->media_ready_ && this->playing_));
       this->button(draw, 268, 212, touch_radius, Icon::NEXT, 24, false, transport);
     }
-    if (this->profile_.buddy()) {
-      this->icon(draw, Icon::VOL, 158, 296, 20, color.fg2);
-      this->text(draw, this->media_ready_ ? volume : "—", 184, 296, caption, color.fg2);
-      this->button(draw, 255, 282, 23, Icon::PLUG, 22);
-    } else {
-      this->plate(draw, 124, 267, 80, 40, false, this->media_ready_);
-      this->text(draw, "Medien", 124, 267, caption,
-                 this->media_ready_ ? color.fg1 : color.fg3, 78);
-      this->icon(draw, Icon::VOL, 181, 267, 20, color.fg2);
-      this->text(draw, this->media_ready_ ? volume : "—", 206, 267, caption, color.fg2);
-      this->button(draw, 255, 267, 23, Icon::PLUG, 22);
-    }
+    const int controls_y = this->media_controls_y();
+    this->plate(draw, 124, controls_y, 80, 40, false, this->media_ready_);
+    this->text(draw, "Medien", 124, controls_y, caption,
+               this->media_ready_ ? color.fg1 : color.fg3, 78);
+    this->icon(draw, Icon::VOL, 181, controls_y, 20, color.fg2);
+    this->text(draw, this->media_ready_ ? volume : "—", 206, controls_y, caption, color.fg2);
+    this->button(draw, 255, controls_y, 23, Icon::PLUG, 22);
   }
 
   Ink temperature_colour(int temperature) const {

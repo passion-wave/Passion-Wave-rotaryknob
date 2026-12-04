@@ -34,11 +34,14 @@ from .const import (
     ESPHOME_API_PORT,
     LIGHT_ENTITY_ORIGINAL_NAMES,
     LIGHT_SLOT_KEYS,
+    LIBRARY_EXCLUSION_KEYS,
     LIBRARY_FILTER_KEYS,
+    LIBRARY_MODE_KEYS,
     LIBRARY_SELECTION_LIMIT,
+    MEDIA_ALLOW_ALL_EXCEPT,
+    MEDIA_ALLOW_SELECTED,
     MEDIA_ENTITY_ORIGINAL_NAME,
     ORBIT_PROFILE_ORIGINAL_NAME,
-    SHOW_ALL,
     S3_PROJECT_NAME,
     canonical_original_name,
     original_name_matches,
@@ -50,7 +53,7 @@ from .identity import (
     processor_titles,
     s3_product_unique_id,
 )
-from .media import normalize_library_page
+from .media import configured_media_uris, normalize_library_page
 from .pairing import (
     DiscoveredEndpoint,
     PairingError,
@@ -286,14 +289,20 @@ def _library_schema(
     defaults: dict[str, Any] | None = None,
 ) -> vol.Schema:
     values = defaults or {}
-
-    def field(media_type: str) -> tuple[vol.Marker, selector.SelectSelector]:
-        key = LIBRARY_FILTER_KEYS[media_type]
-        configured = values.get(key, [SHOW_ALL])
-        selected = [configured] if isinstance(configured, str) else list(configured)
-        options: list[selector.SelectOptionDict] = [
-            {"value": SHOW_ALL, "label": "Alle automatisch / All automatically"}
-        ]
+    fields = {}
+    modes = [
+        {"value": MEDIA_ALLOW_SELECTED, "label": "Nichts erlauben außer den Freigaben / Allow only approvals"},
+        {"value": MEDIA_ALLOW_ALL_EXCEPT, "label": "Alles erlauben außer den Ausnahmen / Allow all except exclusions"},
+    ]
+    for media_type in LIBRARY_FILTER_KEYS:
+        mode_key = LIBRARY_MODE_KEYS[media_type]
+        mode = values.get(mode_key)
+        if mode not in (MEDIA_ALLOW_SELECTED, MEDIA_ALLOW_ALL_EXCEPT):
+            mode = MEDIA_ALLOW_SELECTED
+        fields[vol.Optional(mode_key, default=mode)] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=modes, mode=selector.SelectSelectorMode.DROPDOWN)
+        )
+        options: list[selector.SelectOptionDict] = []
         known: set[str] = set()
         for item in catalogs.get(media_type, []):
             uri = item["uri"]
@@ -301,34 +310,27 @@ def _library_schema(
                 continue
             known.add(uri)
             options.append({"value": uri, "label": item["name"]})
-        for uri in selected:
-            if uri != SHOW_ALL and uri not in known:
-                options.append(
-                    {
-                        "value": uri,
-                        "label": f"Nicht mehr verfügbar · {uri}",
-                    }
-                )
-        return (
-            vol.Optional(key, default=selected),
-            selector.SelectSelector(
+        for key in (LIBRARY_FILTER_KEYS[media_type], LIBRARY_EXCLUSION_KEYS[media_type]):
+            selected = configured_media_uris(values.get(key))
+            unavailable = [
+                {"value": uri, "label": f"Nicht mehr verfügbar · {uri}"}
+                for uri in selected if uri not in known
+            ]
+            fields[vol.Optional(key, default=selected)] = selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=options,
+                    options=[*options, *unavailable],
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     sort=False,
                 )
-            ),
-        )
-
-    return vol.Schema(dict(field(media_type) for media_type in LIBRARY_FILTER_KEYS))
+            )
+    return vol.Schema(fields)
 
 
 def _normalize_visibility(user_input: dict[str, Any]) -> dict[str, Any]:
-    """Collapse mixed all/individual selections to the stable sentinel."""
-    for key in LIBRARY_FILTER_KEYS.values():
-        selected = list(dict.fromkeys(user_input.get(key, [])))
-        user_input[key] = [SHOW_ALL] if SHOW_ALL in selected else selected
+    """Keep both lists when the owner switches a category's approval mode."""
+    for key in (*LIBRARY_FILTER_KEYS.values(), *LIBRARY_EXCLUSION_KEYS.values()):
+        user_input[key] = configured_media_uris(user_input.get(key))
     return user_input
 
 
@@ -742,14 +744,14 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Assign the four customer-facing light positions."""
         if user_input is not None:
-            return self.async_create_entry(
-                title=self._entry_title,
-                data={
-                    **self._pending_data,
-                    **user_input,
-                    **{key: [SHOW_ALL] for key in LIBRARY_FILTER_KEYS.values()},
-                },
-            )
+            self._pending_data.update(user_input)
+            try:
+                self._catalogs = await _async_load_catalogs(
+                    self, self._pending_data[CONF_MA_CONFIG_ENTRY_ID]
+                )
+            except HomeAssistantError:
+                self._library_error = True
+            return await self.async_step_library()
         return self.async_show_form(
             step_id="lights",
             data_schema=_lights_schema(
@@ -875,7 +877,7 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
     async def async_step_lights(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Update the four light positions before optional media filters."""
+        """Update the four light positions before media approvals."""
         defaults = {**self._entry.data, **self._entry.options}
         s3_id = self._pending_data.get(CONF_S3_CONFIG_ENTRY_ID)
         entity_id = self._orbit_profile_entity(s3_id)
@@ -912,6 +914,8 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Update the visible Music Assistant entries."""
         defaults = {**self._entry.data, **self._entry.options}
+        if self._pending_data.get(CONF_MA_CONFIG_ENTRY_ID) != defaults.get(CONF_MA_CONFIG_ENTRY_ID):
+            defaults = {}
         if user_input is not None and self._orbit_profile is not None:
             entity_id = self._orbit_profile_entity(
                 self._pending_data.get(CONF_S3_CONFIG_ENTRY_ID)

@@ -11,6 +11,7 @@ from custom_components.passion_wave.config_flow import (
     _abort_matching_discovery_flows,
     _connection_schema,
     _current_s3_light_defaults,
+    _library_schema,
     _lights_schema,
 )
 from custom_components.passion_wave.const import (
@@ -28,6 +29,8 @@ from custom_components.passion_wave.const import (
     CONF_S3_CONFIG_ENTRY_ID,
     CONF_S3_HOST,
     LIGHT_ENTITY_ORIGINAL_NAMES,
+    MEDIA_ALLOW_ALL_EXCEPT,
+    MEDIA_ALLOW_SELECTED,
     MEDIA_ENTITY_ORIGINAL_NAME,
     S3_PROJECT_NAME,
 )
@@ -120,6 +123,23 @@ def _state(value, friendly_name=None):
         state=value,
         attributes=({"friendly_name": friendly_name} if friendly_name else {}),
     )
+
+
+def test_library_form_requires_individual_approvals():
+    uri = "library://playlist/7"
+    schema = _library_schema(
+        {"playlist": [{"uri": uri, "name": "Test playlist"}]},
+        {"visible_playlists": ["__all__", uri], "radio_approval_mode": MEDIA_ALLOW_ALL_EXCEPT},
+    )
+
+    defaults = schema({})
+    assert defaults["playlist_approval_mode"] == MEDIA_ALLOW_SELECTED
+    assert defaults["radio_approval_mode"] == MEDIA_ALLOW_ALL_EXCEPT
+    assert defaults["visible_playlists"] == [uri]
+    assert defaults["excluded_playlists"] == []
+    playlist_selector = next(value for key, value in schema.schema.items()
+                             if key.schema == "visible_playlists")
+    assert playlist_selector.config["options"] == [{"value": uri, "label": "Test playlist"}]
 
 
 def test_bridge_discovery_stays_hidden_behind_passion_wave():

@@ -1,4 +1,4 @@
-# Generates /local/scrollwheel/rain_radar.jpg for the Scrollwheel rain radar page.
+# Generates three 320×320 radar images for the RotaryKnob.
 
 input_text:
   scrollwheel_rain_radar_updated_at:
@@ -7,25 +7,20 @@ input_text:
 
 command_line:
   - sensor:
-      name: Scrollwheel Rain Radar Ffmpeg Available
-      unique_id: scrollwheel_rain_radar_ffmpeg_available
-      command: "sh -c 'command -v ffmpeg >/dev/null 2>&1 && echo on || echo off'"
-      scan_interval: 3600
-  - sensor:
       name: Scrollwheel Rain Radar Image Ready
       unique_id: scrollwheel_rain_radar_image_ready
-      command: "sh -c 'test -s /config/www/scrollwheel/rain_radar.jpg && echo ready || echo missing'"
+      command: >-
+        sh -c 'test -s /config/www/scrollwheel/rain_radar_z0.jpg &&
+        test -s /config/www/scrollwheel/rain_radar_z1.jpg &&
+        test -s /config/www/scrollwheel/rain_radar_z2.jpg && echo ready || echo missing'
       scan_interval: 60
 
 shell_command:
   scrollwheel_capture_rain_radar: >-
-    mkdir -p /config/www/scrollwheel &&
-    ffmpeg -y -hide_banner -loglevel error
-    -i "https://www.dwd.de/DWD/wetter/radar/radfilm_bay_akt.gif"
-    -frames:v 1
-    -vf "crop=320:320:166:180,scale=320:320:flags=lanczos,format=yuvj420p"
-    -q:v 7
-    /config/www/scrollwheel/rain_radar.jpg
+    python3 /config/scrollwheel_radar_render.py
+    --url "{{ radar_url }}"
+    --latitude "{{ latitude }}"
+    --longitude "{{ longitude }}"
 
 template:
   - sensor:
@@ -33,7 +28,7 @@ template:
         unique_id: scrollwheel_rain_radar_image_path
         state: >-
           {% if states('sensor.scrollwheel_rain_radar_image_ready') == 'ready' %}
-            /local/scrollwheel/rain_radar.jpg?v={{ states('input_text.scrollwheel_rain_radar_updated_at') | default('0', true) }}
+            /local/scrollwheel/rain_radar_z1.jpg?v={{ states('input_text.scrollwheel_rain_radar_updated_at') | default('0', true) }}
           {% else %}
             {{ '' }}
           {% endif %}
@@ -43,26 +38,33 @@ script:
     alias: Scrollwheel Regenradar aktualisieren
     mode: restart
     sequence:
-      - choose:
-          - conditions:
-              - condition: state
-                entity_id: sensor.scrollwheel_rain_radar_ffmpeg_available
-                state: "on"
-            sequence:
-              - service: shell_command.scrollwheel_capture_rain_radar
-              - delay: 2s
-              - homeassistant.update_entity:
-                  entity_id: sensor.scrollwheel_rain_radar_image_ready
-              - if:
-                  - condition: state
-                    entity_id: sensor.scrollwheel_rain_radar_image_ready
-                    state: "ready"
-                then:
-                  - service: input_text.set_value
-                    target:
-                      entity_id: input_text.scrollwheel_rain_radar_updated_at
-                    data:
-                      value: "{{ now().timestamp() | int }}"
+      - variables:
+          camera_path: "{{ state_attr('camera.radar_image', 'entity_picture') | default('', true) }}"
+          latitude: "{{ state_attr('camera.radar_image', 'latitude') | float(state_attr('zone.home', 'latitude')) }}"
+          longitude: "{{ state_attr('camera.radar_image', 'longitude') | float(state_attr('zone.home', 'longitude')) }}"
+      - condition: template
+        value_template: "{{ is_number(latitude) and is_number(longitude) }}"
+      - action: shell_command.scrollwheel_capture_rain_radar
+        response_variable: render_result
+        data:
+          radar_url: >-
+            {{ 'http://127.0.0.1:8123' ~ camera_path
+               if camera_path | regex_match('^/api/camera_proxy/camera[.]radar_image[?]token=[A-Za-z0-9_-]+$') else '' }}
+          latitude: "{{ latitude }}"
+          longitude: "{{ longitude }}"
+      - condition: template
+        value_template: "{{ render_result.returncode == 0 }}"
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.scrollwheel_rain_radar_image_ready
+      - condition: state
+        entity_id: sensor.scrollwheel_rain_radar_image_ready
+        state: "ready"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.scrollwheel_rain_radar_updated_at
+        data:
+          value: "{{ now().timestamp() | int }}"
 
 automation:
   - id: scrollwheel_refresh_rain_radar_on_start
@@ -72,7 +74,7 @@ automation:
       - trigger: homeassistant
         event: start
     actions:
-      - service: script.scrollwheel_refresh_rain_radar
+      - action: script.scrollwheel_refresh_rain_radar
 
   - id: scrollwheel_refresh_rain_radar_periodic
     alias: Scrollwheel Regenradar periodisch aktualisieren
@@ -81,4 +83,4 @@ automation:
       - trigger: time_pattern
         minutes: "/5"
     actions:
-      - service: script.scrollwheel_refresh_rain_radar
+      - action: script.scrollwheel_refresh_rain_radar

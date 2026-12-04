@@ -50,12 +50,23 @@ DEFAULT_PAGE_SIZE = 40
 MAX_LIBRARY_PAGE_SIZE = 100
 MAX_TRACK_PAGE_SIZE = 64
 LIBRARY_SELECTION_LIMIT = 500
-SHOW_ALL = "__all__"
+MEDIA_ALLOW_SELECTED = "allow_selected"
+MEDIA_ALLOW_ALL_EXCEPT = "allow_all_except"
 
 LIBRARY_FILTER_KEYS = {
     "playlist": CONF_VISIBLE_PLAYLISTS,
     "radio": CONF_VISIBLE_RADIOS,
     "podcast": CONF_VISIBLE_PODCASTS,
+}
+LIBRARY_MODE_KEYS = {
+    "playlist": "playlist_approval_mode",
+    "radio": "radio_approval_mode",
+    "podcast": "podcast_approval_mode",
+}
+LIBRARY_EXCLUSION_KEYS = {
+    "playlist": "excluded_playlists",
+    "radio": "excluded_radios",
+    "podcast": "excluded_podcasts",
 }
 
 LIGHT_SLOT_KEYS = (

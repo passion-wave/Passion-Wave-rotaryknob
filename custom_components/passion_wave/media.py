@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +17,17 @@ class PlaybackCommand:
     media_id: str
     media_type: str
     request: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class MediaApproval:
+    """Apply one category's explicit inclusion or exclusion list."""
+
+    allow_all: bool
+    uris: frozenset[str]
+
+    def allows(self, uri: str) -> bool:
+        return bool(uri) and (uri not in self.uris if self.allow_all else uri in self.uris)
 
 
 class LatestPlaybackQueue:
@@ -66,6 +77,30 @@ class LatestPlaybackQueue:
 def bounded_page(offset: int, limit: int, maximum: int) -> tuple[int, int]:
     """Return safe paging values."""
     return max(0, int(offset)), min(max(1, int(limit)), maximum)
+
+
+def configured_media_uris(configured: Any) -> list[str]:
+    """Read stable media IDs from saved options, ignoring the old wildcard."""
+    if isinstance(configured, str):
+        configured = [configured]
+    if not isinstance(configured, Sequence):
+        return []
+    return list(dict.fromkeys(
+        uri for uri in configured
+        if isinstance(uri, str) and uri.strip() and uri != "__all__"
+    ))
+
+
+def empty_media_page(offset: int, limit: int) -> dict[str, Any]:
+    """Return an authoritative empty catalog in the firmware paging format."""
+    return {
+        "offset": offset,
+        "limit": limit,
+        "returned": 0,
+        "total": 0,
+        "has_more": False,
+        "items": [],
+    }
 
 
 def _as_mapping(value: Any) -> Mapping[str, Any]:
@@ -150,24 +185,50 @@ def normalize_library_page(
     }
 
 
-def filter_library_page(
-    response: Any,
+async def filtered_library_page(
+    fetch: Callable[[int, int], Awaitable[Any]],
+    approval: MediaApproval,
     media_type: str,
     offset: int,
     limit: int,
-    allowed_uris: Sequence[str],
+    source_limit: int,
 ) -> dict[str, Any]:
-    """Filter a complete MA catalog and return one firmware-sized page."""
-    complete = normalize_library_page(response, media_type, 0, 1)
-    allowed = set(allowed_uris)
-    selected = [item for item in complete["items"] if item["uri"] in allowed]
-    page = selected[offset : offset + limit]
+    """Paginate after filtering, so exclusions never shift or truncate a page."""
+    if not approval.uris:
+        if not approval.allow_all:
+            return empty_media_page(offset, limit)
+        return normalize_library_page(await fetch(offset, limit), media_type, offset, limit)
+
+    visible: dict[str, dict[str, str]] = {}
+    source_offset = 0
+    previous_page: tuple[str, ...] | None = None
+    complete = True
+    while True:
+        raw = await fetch(source_offset, source_limit)
+        source = normalize_library_page(raw, media_type, source_offset, source_limit)
+        items = source["items"]
+        identity = tuple(item["uri"] for item in items)
+        if not identity or identity == previous_page:
+            break
+        previous_page = identity
+        for item in items:
+            uri = item["uri"]
+            if approval.allows(uri):
+                visible.setdefault(uri, item)
+        if not source["has_more"] or (not approval.allow_all and len(visible) == len(approval.uris)):
+            break
+        if len(visible) > offset + limit:
+            complete = False
+            break
+        source_offset += source["returned"]
+
+    page = list(visible.values())[offset : offset + limit]
     return {
         "offset": offset,
         "limit": limit,
         "returned": len(page),
-        "total": len(selected),
-        "has_more": offset + len(page) < len(selected),
+        "total": len(visible) if complete else 0,
+        "has_more": offset + len(page) < len(visible),
         "items": page,
     }
 

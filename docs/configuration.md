@@ -172,20 +172,23 @@ pages. It calls `passion_wave.get_playlist_tracks` for playlist contents; Home
 Assistant expands `browse_media`, slices the result and returns at most 64
 normalized rows.
 
-The PassionWave Options Flow provides searchable multiple-selection fields for
-visible playlists, radios and podcasts. `Alle automatisch` is the default and
-follows the complete Music Assistant library. Remove that value to show only
-selected entries. An empty selection hides the corresponding category.
-The initial setup does not interrupt onboarding with this optional filter:
-after Bridge, Music Assistant instance and player are selected, the Config
-Entry is created with all three categories set to `Alle automatisch`.
+Setup and subsequent configuration provide two modes for each of playlists,
+radio stations and podcasts. **Allow only approvals** shows the items in the
+approval list. An empty approval list shows no items. **Allow all except
+exclusions** shows the Music Assistant catalog minus the exclusion list.
+New catalog entries become available automatically in that mode. Switching
+mode preserves both lists. The selected mode and list apply to every Orbit
+profile, including both Buddy profiles. Existing individual approvals are
+kept. Choose a mode explicitly for older categories set to `Alle automatisch`.
 
 Only stable Music Assistant URIs are stored as a visibility filter. Names,
 ordering and playlist contents still come from Music Assistant. Add, remove,
 rename or favorite media there; PassionWave does not maintain a second media
 database. Up to 500 entries per category are offered by the configuration
 dialog. The display requests another page when only five rows remain, hiding
-the API/UART round trip during normal scrolling.
+the API/UART round trip during normal scrolling. The title list is available
+for approved playlists. The playback view shows the current player's title
+and cover, including for playback started in Music Assistant.
 
 ## Manual Configuration
 

@@ -35,12 +35,18 @@
         }
       },
       "library": {
-        "title": "Sichtbare Medien konfigurieren",
-        "description": "Standardmäßig werden alle Einträge automatisch angezeigt. Entferne „Alle automatisch“ und wähle einzelne Einträge, um die Anzeige einzuschränken. Eine leere Auswahl blendet die jeweilige Kategorie aus.",
+        "title": "Medien für den Drehknopf freigeben",
+        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy.",
         "data": {
-          "visible_playlists": "Sichtbare Playlists",
-          "visible_radios": "Sichtbare Radiosender",
-          "visible_podcasts": "Sichtbare Podcasts"
+          "playlist_approval_mode": "Modus für Playlists",
+          "visible_playlists": "Freigegebene Playlists",
+          "excluded_playlists": "Ausgeschlossene Playlists",
+          "radio_approval_mode": "Modus für Radiosender",
+          "visible_radios": "Freigegebene Radiosender",
+          "excluded_radios": "Ausgeschlossene Radiosender",
+          "podcast_approval_mode": "Modus für Podcasts",
+          "visible_podcasts": "Freigegebene Podcasts",
+          "excluded_podcasts": "Ausgeschlossene Podcasts"
         }
       }
     },
@@ -54,7 +60,7 @@
       "invalid_product_name": "Gib einen Produktnamen mit höchstens 32 Zeichen ein.",
       "s3_already_owned": "Dieses Display ist bereits einem anderen PassionWave RotaryKnob zugeordnet.",
       "bridge_already_owned": "Diese Bridge ist bereits einem anderen PassionWave RotaryKnob zugeordnet und wird nicht überschrieben.",
-      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Du kannst mit „Alle automatisch“ fortfahren und die Auswahl später erneut öffnen."
+      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut."
     },
     "abort": {
       "already_configured": "Dieser PassionWave RotaryKnob ist bereits konfiguriert.",
@@ -70,12 +76,12 @@
       "invalid_product_name": "Gib einen Produktnamen mit höchstens 32 Zeichen ein.",
       "s3_already_owned": "Dieses Display ist bereits einem anderen PassionWave RotaryKnob zugeordnet.",
       "bridge_already_owned": "Diese Bridge ist bereits einem anderen PassionWave RotaryKnob zugeordnet und wird nicht überschrieben.",
-      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Du kannst mit „Alle automatisch“ fortfahren und die Auswahl später erneut öffnen."
+      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut."
     },
     "step": {
       "init": {
         "title": "PassionWave konfigurieren",
-        "description": "Ändere die Zuordnung dieses RotaryKnob. Im nächsten Schritt folgen die vier Lichtplätze und danach die optionalen Medienfilter.",
+        "description": "Ändere die Zuordnung dieses RotaryKnob. Im nächsten Schritt folgen die vier Lichtplätze und danach die Medienfreigaben.",
         "data": {
           "product_name": "Produktname / Standort (z. B. Wohnzimmer)",
           "s3_config_entry_id": "Display / S3",
@@ -100,12 +106,18 @@
         }
       },
       "library": {
-        "title": "Sichtbare Medien konfigurieren",
-        "description": "„Alle automatisch“ folgt der vollständigen Music-Assistant-Bibliothek. Ohne diesen Eintrag werden nur die ausgewählten Medien angezeigt; eine leere Auswahl blendet die Kategorie aus.",
+        "title": "Medien für den Drehknopf freigeben",
+        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy.",
         "data": {
-          "visible_playlists": "Sichtbare Playlists",
-          "visible_radios": "Sichtbare Radiosender",
-          "visible_podcasts": "Sichtbare Podcasts"
+          "playlist_approval_mode": "Modus für Playlists",
+          "visible_playlists": "Freigegebene Playlists",
+          "excluded_playlists": "Ausgeschlossene Playlists",
+          "radio_approval_mode": "Modus für Radiosender",
+          "visible_radios": "Freigegebene Radiosender",
+          "excluded_radios": "Ausgeschlossene Radiosender",
+          "podcast_approval_mode": "Modus für Podcasts",
+          "visible_podcasts": "Freigegebene Podcasts",
+          "excluded_podcasts": "Ausgeschlossene Podcasts"
         }
       }
     }

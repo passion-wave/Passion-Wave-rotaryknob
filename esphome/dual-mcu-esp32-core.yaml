@@ -597,6 +597,9 @@ globals:
   - id: bridge_pending_track_request_id
     type: std::string
     restore_value: false
+  - id: bridge_library_request_prefix
+    type: std::string
+    restore_value: false
   - id: bridge_pending_track_generation
     type: uint16_t
     restore_value: false
@@ -1543,6 +1546,7 @@ script:
       context: int
     then:
       - lambda: |-
+          if (id(bridge_library_request_prefix).empty()) return;
           DynamicJsonDocument doc(768);
           doc["v"] = 1;
           doc["seq"] = ++id(bridge_command_sequence);
@@ -1553,7 +1557,7 @@ script:
           if (!playlist_id.empty()) doc["playlist_id"] = playlist_id;
           if (context != 0) doc["context"] = context;
           const std::string request_id =
-            App.get_name() + std::string("-") +
+            id(bridge_library_request_prefix) +
             std::to_string(id(bridge_command_sequence));
           doc["request_id"] = request_id;
           if (kind == 5) {
@@ -1922,7 +1926,15 @@ script:
                      id(bridge_passion_wave_config_entry_text).state.empty();
           then:
             - script.stop: refresh_bridge_library_native
-      - lambda: 'id(bridge_library_bootstrap_requested) = true;'
+      - lambda: |-
+          id(bridge_library_bootstrap_requested) = true;
+          id(bridge_library_request_prefix) = App.get_name() + std::string("-") +
+            std::to_string(++id(bridge_command_sequence)) + "-";
+          id(bridge_pending_track_request_id).clear();
+          dual_mcu::library_server.invalidate();
+          const uint8_t all_catalogs[] = {0};
+          dual_mcu::link.send(dual_mcu::MessageType::LIBRARY_CHANGED,
+                              all_catalogs, sizeof(all_catalogs));
       - script.execute:
           id: fetch_bridge_library_native
           kind: '4'
@@ -2005,6 +2017,9 @@ script:
             id(bridge_library_proxy_status).publish_state("JSON-Fehler");
             return;
           }
+          const std::string request_id = doc["request_id"] | "";
+          if (id(bridge_library_request_prefix).empty() ||
+              request_id.rfind(id(bridge_library_request_prefix), 0) != 0) return;
           JsonArray items = doc.as<JsonArray>();
           if (items.isNull()) items = doc["items"].as<JsonArray>();
           if (items.isNull()) items = doc["playlists"].as<JsonArray>();
@@ -2058,7 +2073,8 @@ script:
             return;
           }
           const std::string request_id = doc["request_id"] | "";
-          if (request_id.empty()) return;
+          if (id(bridge_library_request_prefix).empty() ||
+              request_id.rfind(id(bridge_library_request_prefix), 0) != 0) return;
           if (kind == 5) {
             if (id(bridge_pending_track_request_id).empty() ||
                 request_id != id(bridge_pending_track_request_id)) {
@@ -2066,8 +2082,6 @@ script:
                 "Veraltete Titelliste verworfen");
               return;
             }
-          } else if (request_id.rfind(App.get_name(), 0) != 0) {
-            return;
           }
           JsonArray items = kind == 4 ? doc["items"].as<JsonArray>()
                                       : doc["tracks"].as<JsonArray>();

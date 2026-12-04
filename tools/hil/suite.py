@@ -435,10 +435,14 @@ def media_picker(bench, folder, record):
         capture("empty")
         bench.touch((31, 180))
         wait_state(bench, lambda s: not s["modal"] and s["orbit"] == MEDIA, "Outside tap did not dismiss the picker")
-        at(bench, MEDIA, 8)
-        time.sleep(0.35)
-        bench.touch((106, 282))
-        require(not bench.state()["modal"], "Buddy unlocked the adult media library")
+        for profile in (8, 9):
+            at(bench, MEDIA, profile)
+            bench.touch((106, 282))
+            wait_state(bench, lambda s: s["modal"] and s["picker_tab"] == 1,
+                       "Buddy did not open the shared media picker")
+            bench.touch((31, 180))
+            wait_state(bench, lambda s: not s["modal"] and s["orbit"] == MEDIA,
+                       "Buddy did not return to the media page")
     finally:
         at(bench, WEATHER)
         bench.request("M", 4)

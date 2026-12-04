@@ -3434,15 +3434,10 @@ script:
       - script.execute: refresh_media_ui_if_needed
       - script.execute: refresh_settings_ui
       - script.execute: refresh_rain_radar_ui
-  - id: disable_demo_mode
+  - id: clear_media_catalog
     mode: restart
     then:
       - lambda: |-
-          if (!id(demo_mode_active)) {
-            return;
-          }
-          id(demo_mode_active) = false;
-          id(demo_data_seeded) = false;
           id(ma_playlists_names_cache).clear();
           id(ma_playlists_uris_cache).clear();
           id(ma_playlists_item_ids_cache).clear();
@@ -3473,6 +3468,41 @@ script:
           id(chosen_playlist_uri).clear();
           id(chosen_playlist_item_id).clear();
           id(chosen_track_uri).clear();
+          if (++id(playlist_track_generation) == 0) ++id(playlist_track_generation);
+          id(selected_playlist_index) = 0;
+          id(selected_track_index) = 0;
+          id(selected_radio_index) = 0;
+          id(selected_podcast_index) = 0;
+          id(media_autoplay_first_track_pending) = false;
+          id(media_selection_loading) = false;
+          id(media_selection_started_ms) = 0;
+          id(media_selection_pending_kind) = -1;
+          id(media_selection_pending_index) = -1;
+          id(media_selection_bridge_accepted) = false;
+          id(media_selection_feedback_text).clear();
+          id(media_picker_active_row) = -1;
+          id(media_picker_window_start) = 0;
+          id(media_picker_more_requested) = false;
+          id(media_picker_selection_valid) = false;
+          id(media_picker_scroll_anchor) = -1;
+          id(media_picker_scroll_reset_requested) = true;
+          id(media_picker_fast_refresh_requested) = false;
+          if (id(media_picker_visible)) {
+            if (id(media_picker_tab) == 0) id(media_picker_tab) = 1;
+            id(control_mode) = 2;
+          }
+          id(media_ui_dirty) = true;
+      - script.execute: refresh_media_picker_popup
+  - id: disable_demo_mode
+    mode: restart
+    then:
+      - lambda: |-
+          if (!id(demo_mode_active)) {
+            return;
+          }
+          id(demo_mode_active) = false;
+          id(demo_data_seeded) = false;
+          id(clear_media_catalog).execute();
           id(current_media_label).clear();
           id(music_state_cache) = "idle";
           id(media_title_cache).clear();
@@ -8130,6 +8160,17 @@ script:
           if (valid_selection || id(media_picker_more_requested)) {
             id(media_picker_tab) = selected_tab;
           }
+          const auto &profile = orbit::display.profile();
+          if (valid_selection && orbit::display.built() &&
+              !profile.permits_transport(id(orbit_confirmed_volume))) {
+            id(media_selection_loading) = false;
+            id(media_selection_started_ms) = 0;
+            id(media_selection_pending_kind) = -1;
+            id(media_selection_pending_index) = -1;
+            id(media_selection_feedback_text) = "Lautstärke prüfen";
+            id(media_selection_feedback_until_ms) = millis() + 4000;
+            valid_selection = false;
+          }
           if (valid_selection) {
             // Reserve zero for a Bridge using the legacy playback frames.
             static uint16_t next_request = static_cast<uint16_t>(esp_random());
@@ -9968,7 +10009,7 @@ interval:
                   id(ui_next_media_next).execute();
                   break;
                 case ui_next::Action::MEDIA_PICKER:
-                  if (!buddy) id(ui_next_open_media_picker).execute();
+                  id(ui_next_open_media_picker).execute();
                   break;
                 case ui_next::Action::MEDIA_DETAILS:
                   break;
@@ -16167,7 +16208,7 @@ lvgl:
             y: -7
             width: 164
             height: 12
-            text: "DWD · © OpenStreetMap"
+            text: "DWD · © OSM · © CARTO"
             text_align: center
             text_font: roboto_12
             text_color: 0x6F8194

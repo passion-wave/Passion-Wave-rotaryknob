@@ -2269,7 +2269,13 @@ interval:
                 dual_mcu::library_client.remote_error(frame);
                 break;
               case dual_mcu::MessageType::LIBRARY_CHANGED:
-                if (frame.length == 1 && frame.payload[0] >= 2 && frame.payload[0] <= 5) {
+                if (frame.length == 1 && frame.payload[0] == 0) {
+                  dual_mcu::library_client.invalidate();
+                  id(dual_mcu_library_bridge_mask) = 0;
+                  id(dual_mcu_library_desired_mask) = 0x0E;
+                  id(dual_mcu_library_last_request_ms) = 0;
+                  id(clear_media_catalog).execute();
+                } else if (frame.length == 1 && frame.payload[0] >= 2 && frame.payload[0] <= 5) {
                   const uint8_t changed_kind = frame.payload[0];
                   id(dual_mcu_library_desired_mask) |=
                     static_cast<uint8_t>(1U << (changed_kind - 1));

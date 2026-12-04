@@ -340,6 +340,13 @@ class LibraryProxyServer {
     const size_t slot = static_cast<size_t>(kind);
     return slot > 0 && slot < this->ready_.size() && this->ready_[slot];
   }
+  void invalidate() {
+    this->reset_transfer();
+    this->ready_.fill(false);
+    this->contexts_.fill(0);
+    for (auto &page : this->cache_) page.clear();
+    for (auto &entries : this->lookup_entries_) entries.clear();
+  }
   void reset_transfer() {
     this->active_ = false;
     this->awaiting_ack_ = false;
@@ -367,9 +374,13 @@ class LibraryProxyServer {
     *result = LibraryEntry{};
     if (lookup.item_id) result->item_id = lookup.locator;
     else result->uri = lookup.locator;
-    result->media_type =
-      kind == LibraryKind::PLAYLISTS || kind == LibraryKind::PLAYLIST_PAGE
-        ? "playlist" : "track";
+    switch (kind) {
+      case LibraryKind::PLAYLISTS:
+      case LibraryKind::PLAYLIST_PAGE: result->media_type = "playlist"; break;
+      case LibraryKind::RADIOS: result->media_type = "radio"; break;
+      case LibraryKind::PODCASTS: result->media_type = "podcast"; break;
+      case LibraryKind::PLAYLIST_TRACKS: result->media_type = "track"; break;
+    }
     return true;
   }
 
@@ -419,6 +430,12 @@ class LibraryProxyClient {
   }
   bool available() const { return this->available_; }
   bool active() const { return this->waiting_ || this->receiving_; }
+
+  void invalidate() {
+    this->reset_();
+    this->failure_pending_ = false;
+    this->retry_after_ms_ = 0;
+  }
 
   bool request(Link &link, LibraryKind kind) {
     if (!this->available_ || this->active() || millis() < this->retry_after_ms_) return false;

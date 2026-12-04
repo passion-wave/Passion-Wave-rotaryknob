@@ -256,18 +256,24 @@ Copy:
 home_assistant/packages/scrollwheel_rain_radar.yaml
 ```
 
-to your Home Assistant `packages/` directory and enable packages in
-`configuration.yaml` if needed:
+to your Home Assistant `packages/` directory. Copy
+`home_assistant/scrollwheel_radar_render.py` to
+`/config/scrollwheel_radar_render.py`. Enable packages in `configuration.yaml`
+if needed.
 
 ```yaml
 homeassistant:
   packages: !include_dir_named packages
 ```
 
-The package requires `ffmpeg` on the Home Assistant host. It creates the three
-compact, baseline-compatible 320×320 JPEGs
+The renderer uses Python and Pillow from Home Assistant to create three
+baseline-compatible 320×320 JPEGs at
 `/local/scrollwheel/rain_radar_z0.jpg` through
-`rain_radar_z2.jpg` using `yuvj420p`.
+`rain_radar_z2.jpg`. When Rain Warner provides a transparent radar frame, the
+renderer overlays it on a cached map. Otherwise it fetches and reprojects a
+recent Bright Sky observation. When neither source provides radar data,
+the map shows `Radardaten fehlen`. The renderer uses the coordinates from
+Rain Warner or the Home Assistant home zone.
 
 Install `home_assistant/pyscript/passion_wave_floorplan.py` in
 `/config/pyscript/` and reload Pyscript. The script converts
@@ -277,8 +283,8 @@ native-API value and only uses `rain_radar_image_url` as its compile-time
 fallback. The same script publishes the current floorplan URL in the
 `asset_url` attribute of `pyscript.passion_wave_floorplan_revision`.
 
-After updating this package, reload Home Assistant packages or restart Home
-Assistant once so the lighter radar capture command is active.
+After updating the package, restart Home Assistant to load the radar capture
+command.
 
 See [Radar and floorplan data flow](radar-floorplan-data-flow.md) for the exact
 runtime chain and its diagnostic checkpoints.

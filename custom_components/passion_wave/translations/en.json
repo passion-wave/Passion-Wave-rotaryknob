@@ -35,12 +35,18 @@
         }
       },
       "library": {
-        "title": "Configure visible media",
-        "description": "All entries are shown automatically by default. Remove “All automatically” and select individual entries to limit the display. An empty selection hides that category.",
+        "title": "Configure approved media",
+        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings.",
         "data": {
-          "visible_playlists": "Visible playlists",
-          "visible_radios": "Visible radio stations",
-          "visible_podcasts": "Visible podcasts"
+          "playlist_approval_mode": "Playlist approval mode",
+          "visible_playlists": "Approved playlists",
+          "excluded_playlists": "Excluded playlists",
+          "radio_approval_mode": "Radio approval mode",
+          "visible_radios": "Approved radio stations",
+          "excluded_radios": "Excluded radio stations",
+          "podcast_approval_mode": "Podcast approval mode",
+          "visible_podcasts": "Approved podcasts",
+          "excluded_podcasts": "Excluded podcasts"
         }
       }
     },
@@ -54,7 +60,7 @@
       "invalid_product_name": "Enter a product name with no more than 32 characters.",
       "s3_already_owned": "This display is already assigned to another PassionWave RotaryKnob.",
       "bridge_already_owned": "This Bridge is already assigned to another PassionWave RotaryKnob and will not be overwritten.",
-      "library_unavailable": "The Music Assistant library could not be loaded. You can continue with “All automatically” and open the selection again later."
+      "library_unavailable": "The Music Assistant library could not be loaded. Save your selection and reopen this step later."
     },
     "abort": {
       "already_configured": "This PassionWave RotaryKnob is already configured.",
@@ -70,12 +76,12 @@
       "invalid_product_name": "Enter a product name with no more than 32 characters.",
       "s3_already_owned": "This display is already assigned to another PassionWave RotaryKnob.",
       "bridge_already_owned": "This Bridge is already assigned to another PassionWave RotaryKnob and will not be overwritten.",
-      "library_unavailable": "The Music Assistant library could not be loaded. You can continue with “All automatically” and open the selection again later."
+      "library_unavailable": "The Music Assistant library could not be loaded. Save your selection and reopen this step later."
     },
     "step": {
       "init": {
         "title": "Configure PassionWave",
-        "description": "Change this RotaryKnob assignment. The next step contains its four light positions, followed by optional media filters.",
+        "description": "Change this RotaryKnob assignment. The next step contains its four light positions, followed by media approvals.",
         "data": {
           "product_name": "Product name / location (for example Living room)",
           "s3_config_entry_id": "Display / S3",
@@ -100,12 +106,18 @@
         }
       },
       "library": {
-        "title": "Configure visible media",
-        "description": "“All automatically” follows the complete Music Assistant library. Without it, only selected entries are shown; an empty selection hides the category.",
+        "title": "Configure approved media",
+        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings.",
         "data": {
-          "visible_playlists": "Visible playlists",
-          "visible_radios": "Visible radio stations",
-          "visible_podcasts": "Visible podcasts"
+          "playlist_approval_mode": "Playlist approval mode",
+          "visible_playlists": "Approved playlists",
+          "excluded_playlists": "Excluded playlists",
+          "radio_approval_mode": "Radio approval mode",
+          "visible_radios": "Approved radio stations",
+          "excluded_radios": "Excluded radio stations",
+          "podcast_approval_mode": "Podcast approval mode",
+          "visible_podcasts": "Approved podcasts",
+          "excluded_podcasts": "Excluded podcasts"
         }
       }
     }

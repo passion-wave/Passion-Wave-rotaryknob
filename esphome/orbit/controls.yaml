@@ -218,7 +218,7 @@ script:
               if (media_safe) id(ui_next_media_next).execute();
               break;
             case Input::Library:
-              if (!profile.buddy() && orbit::display.media_ready()) id(ui_next_open_media_picker).execute();
+              if (orbit::display.media_ready()) id(ui_next_open_media_picker).execute();
               break;
             case Input::Extra:
               if (current == Page::Light && !profile.buddy())

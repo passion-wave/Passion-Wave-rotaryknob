@@ -318,6 +318,34 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("LIBRARY_CHANGED releases", request_handler)
         self.assertIn("bool ready(LibraryKind kind) const", LIBRARY_PROXY)
 
+    def test_catalog_refresh_rejects_replies_from_the_previous_approval_set(self) -> None:
+        refresh = BRIDGE.split("- id: refresh_bridge_library_native", 1)[1]
+        refresh = refresh.split("- id: fetch_bridge_library_native", 1)[0]
+        self.assertIn("dual_mcu::library_server.invalidate()", refresh)
+        self.assertIn("const uint8_t all_catalogs[] = {0}", refresh)
+        self.assertIn("id(bridge_library_request_prefix)", refresh)
+        self.assertEqual(BRIDGE.count("request_id.rfind(id(bridge_library_request_prefix), 0)"), 2)
+
+        changed = S3.split("case dual_mcu::MessageType::LIBRARY_CHANGED:", 1)[1]
+        self.assertIn("dual_mcu::library_client.invalidate()", changed)
+        self.assertIn("id(clear_media_catalog).execute()", changed)
+        reset = S3_UI.split("- id: clear_media_catalog", 1)[1]
+        self.assertIn("id(ma_track_titles_cache).clear()", reset)
+
+    def test_library_selection_uses_the_canonical_media_kind(self) -> None:
+        lookup = LIBRARY_PROXY.split("bool entry(LibraryKind kind", 1)[1]
+        lookup = lookup.split("size_t lookup_count", 1)[0]
+        self.assertIn('case LibraryKind::PODCASTS: result->media_type = "podcast"', lookup)
+        self.assertIn('case LibraryKind::RADIOS: result->media_type = "radio"', lookup)
+
+    def test_s3_catalog_decode_borrows_a_validated_page(self) -> None:
+        decoder = LIBRARY_PROXY.split("static bool decode_", 1)[1]
+        decoder = decoder.split("bool fail_", 1)[0]
+        self.assertIn("count > LIBRARY_MAX_ENTRIES", decoder)
+        self.assertIn("LibraryEntriesView(blob.data() + first_entry", decoder)
+        self.assertNotIn("reserve(count)", decoder)
+        self.assertIn("dual_mcu::LibraryEntriesView completed_entries", S3)
+
     def test_light_name_cycles_locally_with_immediate_render(self) -> None:
         self.assertIn("LIGHT_CYCLE", UI_NEXT)
         self.assertIn("145, 55, Action::LIGHT_CYCLE", UI_NEXT)
