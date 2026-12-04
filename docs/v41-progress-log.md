@@ -346,3 +346,45 @@ Folgerungen für den Knob:
 - Während des Anhängens im Hintergrund kann der Lautsprecher bis zu ~18 s
   träge reagieren. Lautstärke- und Pause-Befehle vom Knob warten in dieser
   Zeit. Offen: ob RenderingControl (Lautstärke) ebenfalls blockiert.
+
+## 2026-12-04 · Schritt 16: A2 Teil 3 – Schnellstart im Knob
+
+Umsetzung (Commit `606e005`, Anzeige-Fix danach):
+
+- `pw_sonos_protocol.h`: `parse_queue_tracks` (Browse `Q:0`), Titel im DIDL
+  eines Einzeltitels, `browse_queue`, `remove_track_range`. Hosttest erweitert.
+- `pw_sonos.h`:
+  - Nach einem vollen Einreihen liest der Knob die ersten 3 Titel aus der
+    Warteschlange. Er speichert sie pro Playlist im Flash (ESPHome-Preference,
+    Schlüssel aus der Playlist-ID). Sie überstehen Neustart und Tiefschlaf.
+  - Gespeichert wird nur in der ESPHome-Schleife, die Tasks übergeben nur.
+  - Beim nächsten Start: 3 Titel einreihen, abspielen, einmal Zustand lesen.
+    Danach hängt ein zweiter Task (`pw_sonos_bg`) die ganze Playlist an und
+    entfernt die Duplikate.
+  - Hat sich der Anfang der Playlist geändert, lernt der Knob ihn neu.
+  - Eine neue Playlist wartet, bis das Anhängen fertig ist.
+  - Lautstärke und Pause/Weiter laufen am Anhängen vorbei.
+
+Test am Knob durch den Produkteigentümer (Logs per USB, Zeitachse aus HA):
+
+| Aktion | Ergebnis |
+| --- | --- |
+| 1. Start „Die drei ??? Kids“ | Lernlauf, volles Einreihen: 17,2 s |
+| Radio | 0,5 s |
+| 2. Start „Die drei ??? Kids“ | **Schnellstart: 0,8 s**. Der Lautsprecher stand beim Pausieren bei Sekunde 20, er spielte also sofort. |
+| Anhängen im Hintergrund | 16,7 s |
+| Lautstärke während des Anhängens | 3 Befehle, je **25–43 ms**, HTTP 200. HA zeigte weiter 0,08. Ob die Änderung hörbar war, ist offen. |
+| Pause/Play während des Anhängens | 3,5 s und 47 ms |
+
+Befund: Die Anzeige blieb beim Radiosender stehen. HA meldete „playing“ erst
+nach 16,8 s. Der Lautsprecher meldet seinen Zustand während des Anhängens
+verspätet. Zudem pausierte der Knob in dieser Zeit seine Abfragen.
+
+Behebung (Image `dc949750…`, geflasht):
+
+- Zustand einmal lesen, bevor das Anhängen beginnt.
+- Position während des Anhängens lokal weiterzählen.
+- Pause/Play sofort anzeigen.
+- Lautstärkewert im Log.
+
+Offen: hörbare Bestätigung der Anzeige und der Lautstärke mit diesem Image.
