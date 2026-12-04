@@ -111,3 +111,37 @@ bis eine Wiedergabe aus der Sonos-App eine Kontokennung zeigt.
 Folgerung: Anlernen funktioniert wie im Brainstorming beschrieben, Voraussetzung
 ist die Sonos-App. Nächster Test: eigene Playlist per `AddURIToQueue` mit
 `x-rincon-cpcontainer:` und `sn` abspielen.
+
+## 2026-12-04 · Schritt 7: A1 Teil 4 – Spotify-Playlist über Sonos mit `sn` abgespielt
+
+Freigegeben vom Produkteigentümer, einschließlich Ersetzen der Warteschlange.
+Ziel Roam 2, Konto `sn=5` aus Schritt 6, Startlautstärke 12. Playlist ist eine
+von Spotify kuratierte Playlist (ID-Präfix `37i9dQZF1`). Skript:
+`tools/sonos_poc/sonos_spotify_test.py <sonos-ip> <spotify-link> <sn> [lautstärke]`.
+
+Befehlskette wie im Brainstorming (5.2), ergänzt um die gelesenen Dienstwerte:
+
+1. `ListAvailableServices` → Spotify `sid=9`, Diensttyp `2311`.
+2. `RemoveAllTracksFromQueue`.
+3. `AddURIToQueue` mit `x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a<id>?sid=9&flags=8300&sn=5`
+   und DIDL-Metadaten mit `desc` = `SA_RINCON2311_X_#Svc2311-0-Token`.
+4. `SetAVTransportURI` auf `x-rincon-queue:<Player-UDN>#0`, `Seek` auf Titel 1, `Play`.
+
+| Messung | Ergebnis |
+| --- | --- |
+| Eingereiht | 100 Titel, Sonos hat die Playlist selbst aufgelöst |
+| Befehlskette | 775 ms |
+| `PLAYING` nach | 1,9 s |
+| Konto im laufenden Titel | `sn=5` |
+| Lautstärke | 12 wie vorgegeben |
+
+- **Ergebnis:** Spotify über die Sonos-eigene Anbindung ist vom Mac aus
+  technisch nachgewiesen. Der Knob braucht dafür keinen Spotify-Zugang, nur
+  `sn`, `sid` und den Diensttyp. Damit ist der Kern von D10 gelöst.
+- Auch eine von Spotify kuratierte Playlist spielt auf diesem Weg. Die mögliche
+  Einschränkung aus D9 betrifft nur die Web-API-Suche, nicht die Wiedergabe.
+- Titel 1 war derselbe wie in der vorher laufenden Sonos-App-Wiedergabe
+  (vermutlich dieselbe Playlist). Die Wirkung des eigenen Befehls belegen das
+  Leeren der Warteschlange und die 100 von `AddURIToQueue` gemeldeten Titel.
+- Noch offen: Hörbestätigung, Album und Einzeltitel, ein zweites Konto,
+  derselbe Inhalt über Music Assistant.
