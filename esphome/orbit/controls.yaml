@@ -121,7 +121,7 @@ script:
           orbit::display.light_target(light_ready, temperature);
           const bool media_configured = id(media_effective_entity_id).rfind("media_player.", 0) == 0 &&
             id(media_effective_entity_id) != "media_player.passion_wave_media";
-          orbit::display.media_ready(demo || (bridge && media_configured &&
+          orbit::display.media_ready(demo || media_route::ready() || (bridge && media_configured &&
             (extended ? caps[0] != 0 : id(dual_mcu_runtime_authoritative))));
           const bool lamp_on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};
           const int lamp_brightness[] = {id(light_1_brightness_pct), id(light_2_brightness_pct),

@@ -1,0 +1,24 @@
+# USB lab image with the direct Sonos route (4.1, step A2). Outside the
+# release build matrix. Same build path as hil-s3.yaml, so the HIL flash and
+# recovery tooling applies unchanged:
+#   PW_HIL_PROFILE=hil-sonos-s3.yaml .hil/venv/bin/python -m tools.hil build
+packages:
+  hil: !include hil-s3.yaml
+  sonos: !include sonos-route.yaml
+
+substitutions:
+  friendly_name: Passion Wave Sonos Lab
+
+esphome:
+  on_boot:
+    # hil-s3.yaml starts the offline demo at -150. This image plays for real.
+    - priority: -160
+      then:
+        - lambda: |-
+            id(demo_mode_enabled) = false;
+            id(disable_demo_mode).execute();
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  enable_on_boot: true

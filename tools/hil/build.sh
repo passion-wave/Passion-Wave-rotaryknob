@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The development image uses the pinned toolchain and a persistent incremental
 # build directory. It does not use or modify release artifacts.
+# PW_HIL_PROFILE selects another USB lab profile with the same build path.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
@@ -11,4 +12,4 @@ exec docker run --rm --platform "$ESPHOME_PLATFORM_DEFAULT" \
   -v "$root:/config" -v "$cache/esphome:/root/.cache/esphome" \
   -v "$cache/ccache:/root/.ccache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/root/.ccache \
   -e ESPHOME_COMPILE_PROCESS_LIMIT="${PW_HIL_JOBS:-4}" \
-  "$ESPHOME_IMAGE_DEFAULT" "${1:-compile}" "/config/esphome/${2:-hil-s3.yaml}"
+  "$ESPHOME_IMAGE_DEFAULT" "${1:-compile}" "/config/esphome/${2:-${PW_HIL_PROFILE:-hil-s3.yaml}}"

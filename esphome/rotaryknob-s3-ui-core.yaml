@@ -74,6 +74,7 @@ esphome:
     - dual_mcu_link.h
     - dual_mcu_library_proxy.h
     - dual_mcu_radar_proxy.h
+    - media_route.h
     - responsive_power_policy.h
     - scrollwheel_dynamic_targets.h
     - squareline_font_bridge.h
@@ -735,6 +736,10 @@ globals:
     initial_value: '-1'
   - id: media_selection_request_id
     type: uint16_t
+    restore_value: false
+    initial_value: '0'
+  - id: media_route_play_request
+    type: uint32_t
     restore_value: false
     initial_value: '0'
   - id: dual_mcu_media_selection_request_ids
@@ -7070,9 +7075,13 @@ script:
       - script.execute: media_prev_track
       - if:
           condition:
-            lambda: 'return id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready);'
+            lambda: 'return media_route::active() || (id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready));'
           then:
             - lambda: |-
+                if (media_route::active()) {
+                  media_route::transport(media_route::Transport::PREVIOUS);
+                  return;
+                }
                 dual_mcu::link.send_ha_action(
                   dual_mcu::HAAction::MEDIA_PREVIOUS, 0,
                   id(media_effective_entity_id).c_str());
@@ -7083,9 +7092,13 @@ script:
       - script.execute: media_next_track
       - if:
           condition:
-            lambda: 'return id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready);'
+            lambda: 'return media_route::active() || (id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready));'
           then:
             - lambda: |-
+                if (media_route::active()) {
+                  media_route::transport(media_route::Transport::NEXT);
+                  return;
+                }
                 dual_mcu::link.send_ha_action(
                   dual_mcu::HAAction::MEDIA_NEXT, 0,
                   id(media_effective_entity_id).c_str());
@@ -7138,9 +7151,13 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready);'
+            lambda: 'return media_route::active() || (id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready));'
           then:
             - lambda: |-
+                if (media_route::active()) {
+                  media_route::transport(media_route::Transport::PLAY_PAUSE);
+                  return;
+                }
                 dual_mcu::link.send_ha_action(
                   dual_mcu::HAAction::MEDIA_PLAY_PAUSE, 0,
                   id(media_effective_entity_id).c_str());
@@ -7358,7 +7375,7 @@ script:
                 id(wifi_connected) &&
                 (!id(dual_mcu_stage2_library_offload_enabled) ||
                  id(dual_mcu_s3_library_fallback_active));
-              return id(demo_mode_active) ||
+              return id(demo_mode_active) || media_route::active() ||
                      (!proxy_ready && !direct_ready);
           then:
             - lambda: |-
@@ -8438,6 +8455,36 @@ script:
           *idx = (*idx + 1) % size;
           id(media_ui_dirty) = true;
       - script.execute: refresh_media_ui_if_needed
+  - id: media_route_play_finished
+    mode: queued
+    parameters:
+      ok: bool
+    then:
+      - lambda: |-
+          id(media_route_play_request) = 0;
+          if (!id(media_selection_loading)) return;
+          id(media_selection_loading) = false;
+          id(media_selection_started_ms) = 0;
+          id(media_selection_pending_kind) = -1;
+          id(media_selection_pending_index) = -1;
+          id(media_selection_bridge_accepted) = false;
+          if (ok) {
+            id(media_picker_visible) = false;
+            id(touch_swipe_nav_suppress_until_ms) = millis() + 350;
+            id(control_mode) = 1;
+            if (media_picker_popup != nullptr)
+              lv_obj_add_flag(media_picker_popup, LV_OBJ_FLAG_HIDDEN);
+            if (id(ui_next_enabled) && ui_next::framework.built())
+              ui_next::framework.set_navigation_visible(true);
+          } else {
+            id(media_selection_feedback_text) = "Start fehlgeschlagen – erneut wählen";
+            id(media_selection_feedback_until_ms) = millis() + 5000;
+            id(control_mode) = 2;
+            id(media_picker_fast_refresh_requested) = false;
+            id(refresh_media_picker_popup).execute();
+          }
+          id(media_ui_dirty) = true;
+          id(refresh_media_ui_if_needed).execute();
   - id: start_selected_media
     mode: restart
     then:
@@ -8516,8 +8563,28 @@ script:
       - script.execute: refresh_media_ui_if_needed
       - if:
           condition:
+            lambda: 'return media_route::active() && !id(chosen_playlist_uri).empty();'
+          then:
+            - lambda: |-
+                // 4.1: an installed route (direct Sonos) starts the item. The
+                // loading modal stays until the route reports the result.
+                const uint32_t request = media_route::play(
+                  id(chosen_media_type), id(chosen_playlist_uri), id(chosen_playlist_name));
+                id(media_route_play_request) = request;
+                if (request != 0 && id(media_selection_loading)) {
+                  // Large playlists take ~20 s to enqueue: use the long watchdog.
+                  id(media_selection_request_id) = static_cast<uint16_t>(request) | 1U;
+                  id(media_selection_bridge_accepted) = true;
+                }
+                if (request == 0) id(media_route_play_finished).execute(false);
+                id(publish_media_debug).execute(
+                  request != 0 ? "esp_media_route_play_sent" : "esp_media_route_play_failed",
+                  id(chosen_playlist_name), id(chosen_media_type), id(chosen_playlist_uri));
+      - if:
+          condition:
             lambda: |-
-              return id(dual_mcu_ha_bridge_enabled) &&
+              return !media_route::active() &&
+                     id(dual_mcu_ha_bridge_enabled) &&
                      id(dual_mcu_ha_bridge_ready) &&
                      id(dual_mcu_ha_bridge_media_selection) &&
                      !id(chosen_playlist_uri).empty();
@@ -8618,6 +8685,26 @@ script:
   - id: media_sync_remote
     mode: restart
     then:
+      - if:
+          condition:
+            lambda: 'return id(media_pending_volume_sync) && media_route::ready();'
+          then:
+            - lambda: |-
+                const int requested = static_cast<int>(lroundf(id(display_volume_level) * 100.0f));
+                const bool orbit_active = orbit::display.built();
+                const int volume = orbit_active
+                  ? orbit::display.profile().volume(requested) : std::clamp(requested, 0, 100);
+                if (orbit_active && volume != requested) {
+                  id(display_volume_level) = volume / 100.0f;
+                  orbit::display.media_volume(volume);
+                }
+                id(media_volume_confirmation_pending) = true;
+                id(media_volume_confirmation_target_pct) = static_cast<uint8_t>(volume);
+                id(media_volume_confirmation_deadline_ms) = millis() + 3000;
+                id(volume_override_active) = true;
+                id(volume_override_until_ms) = id(media_volume_confirmation_deadline_ms);
+                if (media_route::volume(volume)) id(media_pending_volume_sync) = false;
+            - script.stop: media_sync_remote
       - if:
           condition:
             lambda: 'return id(media_pending_volume_sync) && id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready);'

@@ -40,7 +40,8 @@ def build(folder, timeout):
     lab.run_logged([str(lab.ROOT / "tools/hil/build.sh")], folder / "compile.log", timeout)
     if not lab.FIRMWARE.exists():
         raise lab.LabError("ESPHome reported success without a factory image")
-    result = {"sha256": lab.sha(lab.FIRMWARE), "bytes": lab.FIRMWARE.stat().st_size,
+    result = {"profile": os.environ.get("PW_HIL_PROFILE", "hil-s3.yaml"),
+              "sha256": lab.sha(lab.FIRMWARE), "bytes": lab.FIRMWARE.stat().st_size,
               "seconds": round(time.monotonic() - started, 2), "log": str(folder / "compile.log")}
     lab.write_json(lab.LOCAL / "build" / "receipt.json", result)
     return result
