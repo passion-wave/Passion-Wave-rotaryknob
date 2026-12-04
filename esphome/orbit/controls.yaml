@@ -152,8 +152,7 @@ script:
           id(play_haptic_feedback).execute();
           const auto show = [&](Page page) { id(orbit_show_page).execute(static_cast<int>(page), 1); };
           const bool media_safe = orbit::display.media_ready() &&
-            (!profile.buddy() || (id(orbit_confirmed_volume) >= 0 &&
-              id(orbit_confirmed_volume) <= profile.volume_limit()));
+            profile.permits_transport(id(orbit_confirmed_volume));
           switch (action) {
             case Input::Back:
               if (current == Page::Standby) {

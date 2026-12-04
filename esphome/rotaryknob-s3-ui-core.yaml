@@ -8582,9 +8582,14 @@ script:
             lambda: 'return id(media_pending_volume_sync) && id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready);'
           then:
             - lambda: |-
-                const uint8_t volume = static_cast<uint8_t>(std::clamp(
-                  static_cast<int>(lroundf(id(display_volume_level) * 100.0f)),
-                  0, 100));
+                const int requested = static_cast<int>(lroundf(id(display_volume_level) * 100.0f));
+                const bool orbit_active = orbit::display.built();
+                const uint8_t volume = static_cast<uint8_t>(orbit_active
+                  ? orbit::display.profile().volume(requested) : std::clamp(requested, 0, 100));
+                if (orbit_active && volume != requested) {
+                  id(display_volume_level) = volume / 100.0f;
+                  orbit::display.media_volume(volume);
+                }
                 id(media_volume_confirmation_pending) = true;
                 id(media_volume_confirmation_target_pct) = volume;
                 id(media_volume_confirmation_deadline_ms) = orbit::display.built()
@@ -10811,6 +10816,36 @@ switch:
       - script.execute: refresh_settings_ui
 
 number:
+  - platform: template
+    name: "Buddy Lautstärkelimit Tag"
+    id: orbit_buddy_day_volume_limit
+    entity_category: config
+    icon: mdi:volume-high
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    initial_value: 50
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: 'orbit::display.set_buddy_volume_limit(true, static_cast<int>(lroundf(x)));'
+  - platform: template
+    name: "Buddy Lautstärkelimit Nacht"
+    id: orbit_buddy_night_volume_limit
+    entity_category: config
+    icon: mdi:volume-high
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    initial_value: 30
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: 'orbit::display.set_buddy_volume_limit(false, static_cast<int>(lroundf(x)));'
   - platform: template
     name: "scrollwheel Rotary Haptic Effect"
     id: haptic_effect_number

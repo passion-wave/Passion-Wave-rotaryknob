@@ -37,20 +37,28 @@ struct Temperature {
 
 struct Profile {
   int index{default_profile};
+  int buddy_day_volume_limit{50};
+  int buddy_night_volume_limit{30};
 
   int theme() const { return index / 2; }
   bool day() const { return index % 2 != 0; }
   bool buddy() const { return theme() == 4; }
   int brightness_step() const { return buddy() ? 10 : 2; }
   int volume_step() const { return buddy() ? 5 : 2; }
-  int brightness_limit() const { return buddy() && !day() ? 30 : 100; }
-  int volume_limit() const { return buddy() ? (day() ? 50 : 30) : 100; }
+  int volume_limit() const {
+    return buddy() ? (day() ? buddy_day_volume_limit : buddy_night_volume_limit) : 100;
+  }
 
   int brightness(int value) const {
-    return std::clamp(value, buddy() ? 10 : 0, brightness_limit());
+    return std::clamp(value, buddy() ? 10 : 0, 100);
   }
 
   int volume(int value) const { return std::clamp(value, 0, volume_limit()); }
+
+  bool permits_transport(int confirmed_volume) const {
+    const int limit = volume_limit();
+    return limit == 100 || (confirmed_volume >= 0 && confirmed_volume <= limit);
+  }
 };
 
 class Rotary {

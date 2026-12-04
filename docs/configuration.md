@@ -73,6 +73,12 @@ the guided **Configure** flow. The former quick selects, individual connection
 sensors and integration-version sensor are disabled by default; existing
 entries are migrated once without deleting registry history.
 
+The display's ESPHome device configuration exposes **Buddy Lautstärkelimit
+Tag** and **Buddy Lautstärkelimit Nacht**. Each limit persists through a
+restart. The defaults are 50% by day and 30% by night. Set a limit to 100%
+to allow the full volume range. Buddy light control can reach 100% in both
+profiles.
+
 `Systemproblem` is the single normal health signal. It turns on when either the
 S3 display or Bridge contract becomes unavailable and retains both connection
 results as attributes. `Supportdiagnose` enables the detailed diagnostic path

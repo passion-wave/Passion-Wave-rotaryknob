@@ -3,15 +3,32 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
+
+import yaml
 
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.passion_wave import broker
 from custom_components.passion_wave.const import CONF_MEDIA_PLAYER, LIGHT_SLOT_KEYS
+
+
+def test_buddy_volume_limits_are_persistent_device_settings():
+    source = Path(__file__).resolve().parents[1] / "esphome/rotaryknob-s3-ui-core.yaml"
+    numbers = {
+        number["id"]: number
+        for number in yaml.load(source.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["number"]
+    }
+    for kind, default in (("day", "50"), ("night", "30")):
+        setting = numbers[f"orbit_buddy_{kind}_volume_limit"]
+        assert setting["entity_category"] == "config"
+        assert (setting["min_value"], setting["max_value"]) == ("0", "100")
+        assert setting["initial_value"] == default
+        assert setting["restore_value"] == "true"
 
 
 class OrbitBridgeTests(unittest.IsolatedAsyncioTestCase):

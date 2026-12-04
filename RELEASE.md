@@ -1,7 +1,9 @@
 # Firmware and integration 4.0.0-beta.3
 
 This candidate advances the integration and both processors to the same
-release version for the customer OTA test from `4.0.0-beta.2`.
+release version for the customer OTA test from `4.0.0-beta.2`. Buddy Night
+can brighten the assigned light up to 100%. The display exposes persistent
+day and night volume limits in Home Assistant.
 
 ## Repository scope
 

@@ -204,6 +204,12 @@ class Display {
     this->dirty();
   }
 
+  void set_buddy_volume_limit(bool day, int percent) {
+    int &limit = day ? this->profile_.buddy_day_volume_limit : this->profile_.buddy_night_volume_limit;
+    limit = std::clamp(percent, 0, 100);
+    this->dirty();
+  }
+
   void show(Page page, int direction = 1) {
     if (!this->built()) return;
     this->visible(true);
@@ -956,7 +962,7 @@ class Display {
       this->text(draw, title, center, 112, this->type().title,
                  this->media_ready_ ? color.fg1 : color.fg3, 248);
       this->text(draw, this->artist_.c_str(), center, 146, caption, color.fg2, 200);
-      const bool transport = this->media_ready_ && (!this->profile_.buddy() || this->volume_ <= this->profile_.volume_limit());
+      const bool transport = this->media_ready_ && this->profile_.permits_transport(this->volume_);
       this->button(draw, 92, 212, touch_radius, Icon::PREV, 24, false, transport);
       this->button(draw, 180, 212, 42, this->playing_ ? Icon::PAUSE : Icon::PLAY, 34, true,
                    transport || (this->media_ready_ && this->playing_));
