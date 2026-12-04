@@ -384,14 +384,14 @@ class Client {
         this->snapshot_.version++;
         ESP_LOGW(TAG, "Play %s after %u ms (%s)", result == PlayResult::OK ? "started" : "failed",
                  static_cast<unsigned>(esphome::millis() - started),
-                 cmd.first.empty() ? "full enqueue" : "fast start");
+                 cmd.kind == Kind::RADIO ? "radio" : cmd.first.empty() ? "full enqueue" : "fast start");
         return;
       }
       case Op::VOLUME: {
         const bool ok = this->request_(set_volume(cmd.value));
         // Step 15 left open whether volume blocks during the background append.
         if (appending)
-          ESP_LOGW(TAG, "Volume during background append: %s after %u ms", ok ? "ok" : "failed",
+          ESP_LOGW(TAG, "Volume %d during background append: %s after %u ms", cmd.value, ok ? "ok" : "failed",
                    static_cast<unsigned>(esphome::millis() - started));
         return;
       }
@@ -409,6 +409,16 @@ class Client {
             state = this->snapshot_.transport_state;
           }
           ok = this->request_(state == "PLAYING" ? avt("Pause") : pw_sonos::play());
+          if (ok) {  // show it now; the speaker may report late
+            std::lock_guard<std::mutex> lock(this->mutex_);
+            if (this->snapshot_.transport_state == "PLAYING") {
+              this->position_base_ = this->snapshot_.position_seconds;
+            } else {
+              this->position_at_ms_ = esphome::millis();
+            }
+            this->snapshot_.transport_state = state == "PLAYING" ? "PAUSED_PLAYBACK" : "PLAYING";
+            this->snapshot_.version++;
+          }
         }
         if (appending)
           ESP_LOGW(TAG, "Transport during background append: %s after %u ms", ok ? "ok" : "failed",
@@ -449,6 +459,15 @@ class Client {
         queued = queued && this->request_(add_to_queue(spotify_enqueue({Kind::SPOTIFY_TRACK, track.id}, sid, sn,
                                                                        track.title)));
       if (queued && this->start_queue_()) {
+        // Read the new title while the speaker still answers quickly; during
+        // the append it reports state late (step 16).
+        const uint32_t deadline = esphome::millis() + 3000;
+        std::string transport;
+        while (static_cast<int32_t>(deadline - esphome::millis()) > 0 &&
+               (!this->request_(avt("GetTransportInfo"), &transport, 1500) ||
+                xml_tag(transport, "CurrentTransportState") != "PLAYING"))
+          vTaskDelay(pdMS_TO_TICKS(150));
+        this->poll_();
         std::lock_guard<std::mutex> lock(this->mutex_);
         this->append_ = {cmd.sequence, cmd.uri, container, cmd.first};
         this->append_pending_ = true;
@@ -529,7 +548,17 @@ class Client {
       // The speaker answers late while it appends; keep the command task free
       // for volume and transport and show the last state meanwhile.
       std::lock_guard<std::mutex> lock(this->mutex_);
-      if (this->appending_) return true;
+      if (this->appending_) {
+        if (this->snapshot_.transport_state == "PLAYING") {
+          const uint32_t position =
+              this->position_base_ + (esphome::millis() - this->position_at_ms_) / 1000;
+          if (position != this->snapshot_.position_seconds) {
+            this->snapshot_.position_seconds = position;
+            this->snapshot_.version++;
+          }
+        }
+        return true;
+      }
     }
     std::string transport, position, volume;
     const bool ok = this->request_(avt("GetTransportInfo"), &transport) &&
@@ -558,6 +587,8 @@ class Client {
         next.artist = creator;
       }
       next.position_seconds = parse_hms(xml_tag(position, "RelTime"));
+      this->position_base_ = next.position_seconds;
+      this->position_at_ms_ = esphome::millis();
       next.duration_seconds = parse_hms(xml_tag(position, "TrackDuration"));
       const std::string vol = xml_tag(volume, "CurrentVolume");
       next.volume_pct = vol.empty() ? -1 : std::atoi(vol.c_str());
@@ -596,6 +627,8 @@ class Client {
   std::mutex host_mutex_;
   std::string host_;
   // Command-task state.
+  uint32_t position_base_{0};    // last polled position (seconds)
+  uint32_t position_at_ms_{0};   // when it was polled
   std::string station_;
   std::string station_uri_;
 };
