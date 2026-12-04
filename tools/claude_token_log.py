@@ -38,6 +38,6 @@ if not log.exists():
     )
 with log.open("a") as f:
     f.write(
-        f"| {datetime.now():%Y-%m-%d %H:%M} | {len(seen)} | {tot['in']:,} | {tot['cr']:,} "
+        f"| {datetime.now().astimezone():%Y-%m-%d %H:%M} | {len(seen)} | {tot['in']:,} | {tot['cr']:,} "
         f"| {tot['cw']:,} | {tot['out']:,} | {ctx:,} |\n"
     )
