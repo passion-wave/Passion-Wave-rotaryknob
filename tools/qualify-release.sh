@@ -154,9 +154,8 @@ for image in "${ha_images[@]}"; do
   tag="${image%%@*}"
   label="${tag##*:}"
   test_labels+=("${label}")
-  docker run --rm -e PYTHONPATH=/work -v "${repo_dir}":/work -w /work "${image}" \
-    pytest -q tests >"${log_dir}/ha-${label}.log" 2>&1 &
-  test_pids+=("$!")
+  "${repo_dir}/tools/test-ha-integration.sh" "${image}" \
+    >"${log_dir}/ha-${label}.log" 2>&1 &
 done
 test_failed=0
 for index in "${!test_pids[@]}"; do

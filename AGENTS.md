@@ -15,7 +15,7 @@ invent a second release sequence here.
 | Factory/security/onboarding | `docs/api-security-lifecycle.md`, `docs/installation.md` | `tools/fast-check.sh --scope all` |
 | Candidate build | `docs/build-pipeline.md` | canonical `linux/amd64`; run from Control: `tools/release build ...` |
 | Atomicity/failure injection | `docs/build-pipeline.md` | `tools/test-release-atomicity.sh` |
-| Publish/HACS/device OTA | `docs/release-runbook.md` | use the Hosted-CI-authorized immutable receipt |
+| Publish/Marketplace/device OTA | `docs/release-runbook.md` | use the Hosted-CI-authorized immutable receipt |
 | Physical defect or acceptance | `docs/known-issues.md`, test catalog | record observed, remote and automated evidence separately |
 | V4 USB-HIL and Orbit bench | `HIL_ARCHITECTURE.md`, `GOALS.md`, `DEVELOPMENT_STATE.md` | `python -m pytest -q tools/hil/test_host.py`, then the applicable HIL cases |
 | Documentation only | this file plus the target document | Control `tools/release check` with the current contract channel |
@@ -79,7 +79,7 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | `docs/orbit-buddy-media-test-catalog.md` | `evergreen` | Buddy avatar and Orbit media picker acceptance for S3, panel and the connected media stack. |
 | `docs/power-optimization.md` | `evergreen` | Power states, measurement and responsiveness limits. |
 | `docs/radar-floorplan-data-flow.md` | `evergreen` | Network-image source and transfer contracts. |
-| `docs/release-runbook.md` | `evergreen` | Publication, HACS, serial device rollout and rollback. |
+| `docs/release-runbook.md` | `evergreen` | Publication, Marketplace, serial device rollout and rollback. |
 | `docs/rotary-recognition.md` | `evergreen` | Encoder recognition, filtering and counters. |
 | `docs/stage1-responsiveness-test-catalog.md` | `historical` | Frozen full functional and endurance catalog. |
 | `docs/ui-next-framework.md` | `evergreen` | LVGL pages, input, popups and rendering ownership. |

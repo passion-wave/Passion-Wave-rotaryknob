@@ -2,7 +2,7 @@
 
 This is the canonical maintainer process for one coordinated PassionWave
 release. It covers the Home Assistant integration, ESP32 Bridge firmware,
-ESP32-S3 display firmware, public installer, HACS delivery and physical rollout.
+ESP32-S3 display firmware, public installer, Marketplace delivery and physical rollout.
 
 ## 1. Release contract
 
@@ -30,7 +30,7 @@ immutable OTA asset is reachable.
 | `Passion-Wave-control` | Cross-repository governance, launch status and remaining gates |
 
 Read each repository's `AGENTS.md` before editing. Preserve user-owned dirty or
-untracked files. Never place Wi-Fi, API, OTA, HACS or Home Assistant credentials
+untracked files. Never place Wi-Fi, API, OTA or Home Assistant credentials
 in tracked files, logs, commit messages or release notes.
 
 ## 3. Preflight and baseline evidence
@@ -65,8 +65,7 @@ selected player metadata, Bridge owns external I/O, and S3 owns rendering.
 Run fast tests during iteration:
 
 ```bash
-docker run --rm -e PYTHONPATH=/work -v "$PWD":/work -w /work \
-  ghcr.io/home-assistant/home-assistant:2026.8.2 pytest -q tests
+./tools/fast-check.sh --scope integration
 ./tools/config.sh esphome/managed-test-s3.yaml
 ./tools/build.sh esphome/managed-test-s3.yaml
 ```
@@ -103,7 +102,7 @@ The standard one-command qualification is:
 It performs:
 
 1. version-contract and whitespace checks;
-2. the complete test suite in Home Assistant 2026.7.4 and 2026.8.2 in parallel;
+2. the complete test suite in Home Assistant 2026.8.2 and 2026.11.2 in parallel;
 3. validation of Factory S3, Factory Bridge, Managed production S3/Bridge and
    Managed test S3/Bridge;
 4. compilation of all four managed profiles;
@@ -149,7 +148,7 @@ source plus generated manifest/route text required by the Web registry.
    prerelease at the exact firmware OID, uploads four binaries plus receipt,
    CI authority, provenance and materialization evidence, downloads every
    asset again and rejects any mismatch. This tag suffix is intentionally not
-   a HACS version.
+   a Marketplace version.
 5. Push draft PRs and require their checks. Web CI hydrates ignored candidate
    binaries only from that immutable asset release and verifies `SHA256SUMS`.
 6. Record physical and Home Assistant acceptance as append-only events. After
@@ -158,7 +157,7 @@ source plus generated manifest/route text required by the Web registry.
    Never rebuild or rewrite the candidate receipt after manual testing.
 7. During final promotion Control creates `v<version>` as a normal, not
    prerelease, GitHub release at the same exact firmware OID. Only this release
-   is HACS-visible.
+   is Marketplace-visible.
 
 ## 8. Website import and production verification
 
@@ -179,40 +178,42 @@ In `Passion-Wave-web`:
 5. publish through one draft PR and wait for GitHub and Cloudflare preview
    checks, but keep the PR unmerged; merging would advance the global stable
    firmware pointer before the matching integration is installed;
-6. after the Control promotion in section 9 has installed HACS first and
+6. after the Control promotion in section 9 has installed Marketplace first and
    deployed/verified the candidate, merge the byte-identical Web PR, wait for
    the production Worker check and verify both stable manifests and both OTA
    hashes with a cache-busting query parameter.
 
-## 9. HACS integration rollout
+## 9. Marketplace integration rollout
 
 Run the canonical promotion from the Control repository with the authoritative
-Hosted-CI run ID, approved receipt/hash, bound authorization, HACS entity and
+Hosted-CI run ID, approved receipt/hash, bound authorization, optional Marketplace entity override and
 serial production device entities. The publisher
-creates the normal HACS-visible release, installs and verifies the integration
+creates the normal Marketplace-visible release, installs and verifies the integration
 through the Home Assistant restart, and only then deploys the stable firmware
 manifests. Any later manifest, payload or device failure restores the previous
 Cloudflare deployment.
 
-Use the reusable skill helper only for diagnostics or documented manual
-recovery rather than rewriting WebSocket messages. It
-authenticates with `HOME_ASSISTANT_TOKEN`, never prints the token and supports:
+The Control publisher checks that Home Assistant 2026.11 or later has
+Marketplace running, Passion Wave is tracked there and its exact update
+entity can install a selected version. It refreshes the Marketplace repository
+explicitly and installs GitHub tag `v<version>`. The integration manifest
+separately carries the PEP 440 version, such as `4.0.0b2`.
+
+For a new instance, install the integration via **Settings → Marketplace**
+and accept the Marketplace prompt in Home Assistant. For diagnostics on an
+existing installation, run from Control:
 
 ```bash
-python scripts/ha_release.py hacs-info --repository-id <id>
-python scripts/ha_release.py hacs-refresh --repository-id <id>
-python scripts/ha_release.py hacs-install --repository-id <id> --version v<version>
-python scripts/ha_release.py restart
-python scripts/ha_release.py wait-core
+node tools/marketplace-status.mjs status passion-wave/Passion-Wave-rotaryknob
+node tools/marketplace-status.mjs refresh passion-wave/Passion-Wave-rotaryknob
 ```
 
-The helper requires `aiohttp`; execute it inside a pinned Home Assistant
-container when it is unavailable on the host. Refresh the HACS repository
-explicitly so a newly published GitHub tag is not hidden by cached metadata;
-`hacs-install` performs this refresh and verifies both offered and installed
-versions. After restart, wait for Core state `RUNNING`, not merely a responding
-HTTP socket. Confirm the local custom integration manifest and HACS
-`installed_version` both match the release.
+Set `PW_HA_URL` and `PW_HA_TOKEN` in the environment. The required
+`hacs.json` repository manifest keeps its filename and declares the minimum
+Marketplace version. After installing, complete a restart if Marketplace
+reports one. Require Core `RUNNING`, the installed GitHub tag, a loaded
+`passion_wave` component and no pending integration restart before firmware
+deployment.
 
 ## 10. Device rollout through Home Assistant
 
@@ -249,7 +250,7 @@ both displays. Record results in `docs/known-issues.md` immediately.
 
 ## 12. Recovery and rollback
 
-- If HACS is newer but firmware is not offered, refresh the logical entity and
+- If Marketplace is newer but firmware is not offered, refresh the logical entity and
   verify public manifests before touching device registrations.
 - If one ECU fails, preserve the successful ECU, inspect its transport status
   and retry only through the logical transaction when safe.
@@ -262,6 +263,6 @@ both displays. Record results in `docs/known-issues.md` immediately.
 ## 13. Completion record
 
 A release is complete only when source PRs, immutable releases, production
-manifests, HACS state, both processors of every requested product and physical
+manifests, Marketplace state, both processors of every requested product and physical
 acceptance are accounted for. Final reporting must distinguish automated,
 remote live and directly observed visual evidence.

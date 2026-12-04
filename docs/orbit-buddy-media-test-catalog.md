@@ -28,6 +28,15 @@ Home Assistant, Music Assistant und einen isolierten Player. Die
 | P05 | Typische und lange Titel, Künstler und Unicode-Namen, kurze und lange Bibliotheken sowie leere Kategorien auf dem runden Panel ansehen. | Titel und Künstler sind beim Scannen unterscheidbar. Sehr lange Zeilen enden mit Auslassungspunkten. Die vier Kategorien, das Schließen-Symbol und die Zeilen bleiben mit dem Finger gut erreichbar. |
 | P06 | Kategorie wechseln, rasch in beide Richtungen scrollen, schließen und erneut öffnen. Währenddessen am Drehknopf drehen. | Scrollen ändert die Wiedergabe und die Lautstärke nicht. Die Liste zeigt keine Zeilen der vorherigen Kategorie. Bei erneutem Öffnen zeigt der Dialog die aktuelle Titelliste oder Playlists. |
 
+## Kundeninstallation und Backend
+
+| ID | Durchführung | Soll |
+| --- | --- | --- |
+| K01 | Auf Home Assistant ab 2026.11 PassionWave im Marketplace installieren. Die installierte GitHub-Version prüfen und einen gegebenenfalls angezeigten Neustart abschließen. | Core ist bereit und meldet die erwartete geladene Integrationsversion. Der Marketplace zeigt die Installation ohne ausstehenden Neustart. |
+| K02 | Beide Chips per Standard-Browserassistent installieren. WLAN im S3-Dialog und nach dem USB-Neustart im Bridge-WLAN-Dialog bereitstellen. | Der Assistent akzeptiert nur den jeweils passenden Chip. Beide melden sich mit derselben Firmwareversion und sind für die Kopplung erreichbar. |
+| K03 | In Geräte & Dienste PassionWave hinzufügen und die beiden Prozessoren anhand von Rolle und Geräte-ID bestätigen. Die vorgesehenen Lampen und den Music-Assistant-Player zuweisen. | Eine logische Komponente mit zwei verschlüsselten Transporten. S3 und Bridge kehren nach einem Neustart zurück. Bestehende Geräte liefern weiterhin ihren Status. |
+| K04 | Ein späteres koordiniertes Firmwareupdate aus dem logischen Update-Eintrag starten. | Bridge, dann S3. Der Eintrag meldet Abschluss, beide Zielversionen und keinen Fehler. |
+
 ## Integrierte Medienwiedergabe
 
 | ID | Durchführung | Soll |
@@ -35,7 +44,7 @@ Home Assistant, Music Assistant und einen isolierten Player. Die
 | M01 | Je einen Titel, eine Playlist, einen Radiosender und einen Podcast aus dem verbundenen Katalog antippen. | Der Name erscheint sofort im Startzustand. Genau die gewählte Quelle startet. Der Dialog schließt nach Erfolg oder beim vorgesehenen Rückfall nach bestätigter Bridge-Annahme. |
 | M02 | Eine Playlist mit mindestens 48 Titeln und eine Bibliothek mit mehreren Katalogseiten verwenden. Während des Ladens in beide Richtungen scrollen und einen neu geladenen Eintrag antippen. | Der Viewport behält den sichtbaren Anker. Weitere Einträge werden geladen und passen zum gewählten Eintrag. Der Encoder ändert nur den Fokus in der Liste. |
 | M03 | Verbindungsfehler der Bridge und Ablehnung von Music Assistant separat reproduzieren. In derselben Kategorie erneut versuchen. | Die Fehlermeldung ist lesbar. Keine falsche Wiedergabe, Endlosschleife oder Änderung der Lautstärke. Die Liste bleibt bedienbar und der zweite Versuch wählt die angetippte Zeile. |
-| M04 | Nach einer Auswahl den Dialog sofort schließen, wieder öffnen und eine andere Quelle starten. | Eine verspätete Bestätigung der alten Auswahl darf den neueren Vorgang nicht beenden. |
+| M04 | Nach einer Auswahl den Dialog sofort schließen, wieder öffnen und eine andere Quelle starten. | Eine verspätete Bestätigung der alten Auswahl darf den neueren Vorgang nicht beenden. Auch dieselbe Katalogzeile mit einer neuen Auswahlkennung erneut wählen. |
 
 Geräte-Screenshots und Messwerte werden unter `.hil/runs/` abgelegt.
 Die Avatar-Karten im Wetterbild werden pixelgenau verglichen. Für die

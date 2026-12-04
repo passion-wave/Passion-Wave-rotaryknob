@@ -39,8 +39,8 @@ trap pw_cleanup_example_secrets EXIT INT TERM
 grep -Fqx "INTEGRATION_VERSION = \"${version}\"" custom_components/passion_wave/const.py
 
 if has_scope integration; then
-  run ha-current docker run --rm -e PYTHONPATH=/work -v "${repo_dir}":/work -w /work \
-    "${HA_IMAGE_CURRENT:-${HA_IMAGE_CURRENT_DEFAULT}}" pytest -q tests
+  run ha-current "${repo_dir}/tools/test-ha-integration.sh" \
+    "${HA_IMAGE_CURRENT:-${HA_IMAGE_CURRENT_DEFAULT}}"
 fi
 if has_scope s3; then
   for profile in esphome/factory-s3.yaml esphome/managed-production-s3.yaml esphome/managed-test-s3.yaml; do

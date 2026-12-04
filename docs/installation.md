@@ -16,32 +16,26 @@ iOS browsers cannot do this flow.
 
 This is the intended after-purchase flow:
 
-1. Connect the RotaryKnob to the browser device with USB in the orientation
-   that exposes the ESP32-S3.
-2. Open `https://www.passion-wave.com/install/`; maintainers may append the
-   exact value from `VERSION` as the cache-safe `?v=` query.
-3. Press `Install RotaryKnob`.
-4. Let the installer perform a clean erase, verify the ESP32-S3 and flash
-   `PassionWave RotaryKnob`.
-5. At 100 percent keep the ESP Web Tools dialog open, press `Next`, provision
-   Wi-Fi and verify the S3.
-6. Unplug the cable, reverse the USB-C plug and reconnect it.
-7. Let the installer perform a clean erase, verify the classic ESP32 and flash
-   `PassionWave RotaryKnob Bridge`.
-8. Keep the dialog open, press `Next`, provision Wi-Fi and verify both
-   processors. If the browser does not reconnect Improv automatically, use the
-   separate bridge Wi-Fi button; it reconnects without another flash.
-9. Install PassionWave through HACS and restart Home Assistant.
-10. Power-cycle the RotaryKnob. Home Assistant shows one discovered
-    `PassionWave RotaryKnob`, not two technical ESPHome setup tiles.
-11. Open that tile within 20 minutes and select the matching S3 and Bridge.
-    PassionWave creates one unique API encryption key per endpoint and keeps
-    the two ESPHome transports behind the logical PassionWave component.
-12. Enter one product/location name such as `Wohnzimmer`. Before saving,
-    confirm the role, MAC/ID suffix and host of both processors. Home Assistant
-    then shows `Wohnzimmer_rotaryknob_Display` and
-    `Wohnzimmer_rotaryknob_Bridge`; a processor already assigned to another
-    PassionWave product cannot be selected or overwritten.
+1. In Home Assistant 2026.11 or later, open **Settings → Marketplace** and
+   install [PassionWave](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Passion-Wave&repository=Passion-Wave-rotaryknob&category=integration).
+   Complete a restart if Home Assistant requests one.
+2. Open `https://www.passion-wave.com/install/` in desktop Chrome or Edge.
+   Connect USB-C in the orientation for ESP32-S3.
+3. Choose ESP32-S3. Let the installer perform a clean erase and flash
+   `PassionWave RotaryKnob`. After installation, select **Next** and
+   provision Wi-Fi in the same dialog.
+4. Reverse the USB-C plug, select ESP32 and install
+   `PassionWave RotaryKnob Bridge`. Disconnect USB for two seconds and
+   reconnect in the same orientation. Open the separate bridge Wi-Fi button
+   and provision the same network over Improv.
+5. In **Settings → Devices & services**, add PassionWave. If the device is
+   offered in **Discovered**, that tile opens the same setup. Power-cycle
+   the RotaryKnob if the 20-minute provisioning window expired.
+6. Enter one product/location name, for example `Wohnzimmer`. Confirm role,
+   MAC/ID suffix and host for both processors. Home Assistant shows
+   `Wohnzimmer_rotaryknob_Display` and `Wohnzimmer_rotaryknob_Bridge`.
+   PassionWave installs an individual API encryption key on each processor.
+7. Select Music Assistant, the playback device and up to four lights.
 
 Wi-Fi credentials entered in this flow are sent over USB to the device. They are
 not sent to Passion Wave.
@@ -96,8 +90,7 @@ Beta.19.1 therefore returns an immediate recovery instruction. Install the
 matching Beta.19 image once with ESPHome OTA, then use only the single
 PassionWave update for later releases.
 
-The HACS integration update remains separate. Install a newly offered
-PassionWave HACS update first; afterwards install the single device update.
+Install the PassionWave integration update from Marketplace first. Complete any Home Assistant restart shown under Repairs, then install the single RotaryKnob firmware update.
 
 The hidden source entities read the stable chip-specific `manifest.json` from
 the Passion Wave website. `tools/build-public-release.sh` produces versioned
@@ -187,8 +180,8 @@ Settings page, enables or disables this offline promo behavior.
 
 ## 4. Select Targets In Home Assistant
 
-After the device connects, install PassionWave through HACS, restart Home
-Assistant, power-cycle the RotaryKnob and add the PassionWave integration.
+Install PassionWave from Home Assistant Marketplace before pairing. Complete
+any restart requested in Repairs, then add PassionWave under Devices & services.
 Select `PassionWave RotaryKnob` and `PassionWave RotaryKnob Bridge` as the two
 processors of the same physical device.
 

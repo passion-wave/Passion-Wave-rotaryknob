@@ -16,7 +16,7 @@ tools/fast-check.sh --scope bridge
 tools/fast-check.sh --scope integration,s3
 ```
 
-The integration scope runs the current Home Assistant container. S3 and Bridge
+The integration scope runs the current Marketplace-capable Home Assistant container. The full Beta and RC matrix also tests the older Home Assistant runtime. Both use the pinned pytest tools from `tools/test-ha-integration.sh`. S3 and Bridge
 each validate Factory, Managed Production and Managed Test configuration, then
 compile one representative Factory profile. `--scope all` covers all three
 areas. Containers are digest-pinned in `tools/release-toolchain.env`; build and
