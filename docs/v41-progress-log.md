@@ -145,3 +145,28 @@ Befehlskette wie im Brainstorming (5.2), ergänzt um die gelesenen Dienstwerte:
   Leeren der Warteschlange und die 100 von `AddURIToQueue` gemeldeten Titel.
 - Noch offen: Hörbestätigung, Album und Einzeltitel, ein zweites Konto,
   derselbe Inhalt über Music Assistant.
+
+## 2026-12-04 · Schritt 8: A1 Teil 5 – große Hörspiel-Playlist
+
+Zweiter, sicher anderer Inhalt: Nutzer-Playlist mit „Die drei ??? Kids“,
+gleiche Befehlskette wie in Schritt 7, Roam 2, Konto `sn=5`.
+
+| Messung | Ergebnis |
+| --- | --- |
+| `AddURIToQueue` | Antwort nicht innerhalb von 4 s (Zeitlimit des Skripts). Sonos lud die Playlist trotzdem vollständig: **3.830 Titel**. |
+| Lautsprecher während des Ladens | Weitere SOAP-Anfragen liefen ebenfalls in das 4-s-Zeitlimit. Ping und Gerätebeschreibung antworteten normal. |
+| Start danach (`Seek` Titel 1, `Play`) | `PLAYING` nach 1,2 s, Titel 1 „Die drei ??? Kids Titelsong“, Konto `sn=5` |
+
+Folgerungen für den Sonos-Client auf dem Knob:
+
+- `AddURIToQueue` blockiert bei großen Playlists mehrere Sekunden. Der Knob
+  braucht dafür ein eigenes, langes Zeitlimit (Skript jetzt 120 s), darf
+  währenddessen keine weiteren Befehle an den Lautsprecher senden und muss
+  im Kinder-UI „wird geladen“ zeigen.
+- Ein Zeitlimit beim Einreihen ist kein Fehler. Vor einem Wiederholversuch
+  die Warteschlange abfragen, sonst wird doppelt eingereiht.
+- Genaue Ladedauer für 3.830 Titel noch nicht gemessen. Das Skript misst sie
+  jetzt beim nächsten Lauf.
+- Ergebnis A1 bis hier: Radio und Spotify (kuratierte und eigene Playlist)
+  über Sonos direkt nachgewiesen. Offen: Hörbestätigung der Playlists, Album
+  und Einzeltitel, Music-Assistant-Weg.

@@ -33,7 +33,7 @@ def tag(xml, name):
     return m.group(1) if m else ""
 
 
-def soap(ip, path, service, action, args=""):
+def soap(ip, path, service, action, args="", timeout=4):
     body = (
         '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
         's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
@@ -45,7 +45,7 @@ def soap(ip, path, service, action, args=""):
         headers={"Content-Type": 'text/xml; charset="utf-8"',
                  "SOAPACTION": f'"urn:schemas-upnp-org:service:{service}:1#{action}"'},
     )
-    with urllib.request.urlopen(req, timeout=4) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode(errors="replace")
 
 

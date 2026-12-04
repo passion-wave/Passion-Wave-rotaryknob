@@ -69,8 +69,8 @@ def main():
     )
     print(f"Spotify {kind} {sp_id} | sid={sid} Diensttyp={stype} sn={sn}")
 
-    def avt(action, args=""):
-        return p.soap(ip, *AVT, action, I + args)
+    def avt(action, args="", timeout=4):
+        return p.soap(ip, *AVT, action, I + args, timeout=timeout)
 
     def rc(action, args=""):
         return p.soap(ip, *RC, action, I + "<Channel>Master</Channel>" + args)
@@ -83,10 +83,12 @@ def main():
     rc("SetVolume", f"<DesiredVolume>{min(vol, int(base_vol))}</DesiredVolume>")
     rc("SetMute", "<DesiredMute>0</DesiredMute>")
     avt("RemoveAllTracksFromQueue")
-    added = avt("AddURIToQueue",
+    t_add = time.monotonic()
+    added = avt("AddURIToQueue", timeout=120, args=
                 f"<EnqueuedURI>{escape(uri)}</EnqueuedURI><EnqueuedURIMetaData>{escape(meta)}</EnqueuedURIMetaData>"
                 "<DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>")
-    print(f"Eingereiht: {p.tag(added, 'NumTracksAdded')} Titel, Warteschlange {p.tag(added, 'NewQueueLength')}")
+    print(f"Eingereiht: {p.tag(added, 'NumTracksAdded')} Titel in {time.monotonic() - t_add:.1f} s, "
+          f"Warteschlange {p.tag(added, 'NewQueueLength')}")
     avt("SetAVTransportURI", f"<CurrentURI>x-rincon-queue:{udn}#0</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
     avt("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>")
     avt("Play", "<Speed>1</Speed>")
