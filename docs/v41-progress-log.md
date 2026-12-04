@@ -263,3 +263,52 @@ Folgerungen:
     Eltern-Webinterface übernehmen ihren Stil.
   - Flashen per USB erlaubt, mit HIL-Rücksicherung. Jeder Flash wird vorher
     angekündigt.
+
+## 2026-12-04 · Schritt 14: A2 Teil 1 – Sonos-Weg auf dem S3, geflasht
+
+Ziel: Der V4-Knob steuert den Roam 2 direkt, ohne HA und ohne Bridge. Die
+Orbit-Oberfläche aus `4.0.0-beta.5` bleibt unverändert. Der Weg ist für den
+Nutzer unsichtbar.
+
+Aufbau:
+
+| Datei | Aufgabe |
+| --- | --- |
+| `esphome/pw_sonos_protocol.h` | Reine Text-Helfer (Spotify-Link, Enqueue-URI, DIDL, SOAP, SSDP). Hosttest `tests/test_sonos_protocol.py` prüft die in A1 hörbar belegten Zeichenketten. |
+| `esphome/media_route.h` | Weiche für Auswahl, Play/Pause, Vor/Zurück und Lautstärke. Ohne installierte Route bleibt der Bridge-Weg unverändert. |
+| `esphome/pw_sonos.h` | Eigener FreeRTOS-Task: Lautsprecher per UUID über SSDP finden, aus einer Gruppe lösen (E7), Shuffle aus, Enqueue mit 120 s Zeitfenster, Zustand alle 1–3 s abfragen. Die LVGL-Schleife wartet nie auf das Netz. |
+| `esphome/sonos-route.yaml` | Testkatalog (2 Playlists, 2 Sender) in die V4-Picker-Caches; Lautsprecherzustand in dieselben Variablen wie die Bridge (Lautstärke-Bestätigung, Zustand, Titel, Position). |
+| `esphome/hil-sonos-s3.yaml` | USB-Laborimage: `hil-s3.yaml` plus WLAN, ohne Demo-Modus, plus Sonos-Paket. Bauen mit `PW_HIL_PROFILE=hil-sonos-s3.yaml`. |
+
+Haken im V4-Kern (`rotaryknob-s3-ui-core.yaml`, `orbit/controls.yaml`):
+`start_selected_media`, `media_toggle_play`, `ui_next_media_previous/next`,
+`media_sync_remote` (gleiche Orbit-Profilgrenze wie V4),
+`request_selected_playlist_tracks` (keine HA-Titelseiten auf diesem Weg) und
+`media_ready`. Neu ist das Skript `media_route_play_finished`. Es schließt das
+Lade-Fenster wie das Ergebnis der Bridge. Lange Playlists nutzen den
+32-s-Watchdog.
+
+Echte Werte (Lautsprecher-UUID, `sn`, private Playlist) stehen nur in der
+ungetrackten `esphome/secrets.yaml`. In `secrets.example.yaml` stehen
+Platzhalter.
+
+Ergebnis:
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Build (ESPHome 2026.7.0, Docker) | erfolgreich, ohne Warnungen aus den neuen Dateien; App-Flash 92,7 % (7,53 von 8,13 MB), RAM 55,5 % |
+| Flash per HIL, Image `d58540a6…` | geschrieben, Firmware antwortet über USB |
+| Laufzeit | kein Neustart (Uptime 6 s → 25 s), Heap intern ~62 KB frei |
+| Sonos gefunden | ja: angezeigte Lautstärke wechselt von 42 (Standard) auf 12, den Wert des Roam 2 |
+| Wiedergabe vom Knob | **offen:** wartet auf Freigabe für einen hörbaren Test |
+
+Hinweise:
+
+- Der App-Flash ist zu 92,7 % belegt. Das Webinterface (A4) und die
+  Spotify-Suche (A5) brauchen Platz. Vor A4 klären, was im Laborimage
+  entfallen kann.
+- Ohne HA bleibt die Wetterseite leer. Das ist erwartet und folgt mit dem
+  HA-Weg.
+- Die HA-Einrichtung des Testgeräts ist durch den Flash überschrieben. Das
+  16-MB-Backup in `.hil/baseline` stellt sie wieder her
+  (`python -m tools.hil restore`).
