@@ -3,6 +3,7 @@
 import re
 import socket
 import sys
+import urllib.error
 import urllib.request
 
 MSEARCH = (
@@ -45,8 +46,12 @@ def soap(ip, path, service, action, args="", timeout=4):
         headers={"Content-Type": 'text/xml; charset="utf-8"',
                  "SOAPACTION": f'"urn:schemas-upnp-org:service:{service}:1#{action}"'},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read().decode(errors="replace")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read().decode(errors="replace")
+    except urllib.error.HTTPError as exc:
+        code = tag(exc.read().decode(errors="replace"), "errorCode") or "?"
+        raise RuntimeError(f"{action} abgelehnt: HTTP {exc.code}, UPnP-Fehler {code}") from None
 
 
 def main():

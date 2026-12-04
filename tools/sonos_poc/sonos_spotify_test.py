@@ -75,6 +75,12 @@ def main():
     def rc(action, args=""):
         return p.soap(ip, *RC, action, I + "<Channel>Master</Channel>" + args)
 
+    current = html.unescape(p.tag(avt("GetMediaInfo"), "CurrentURI"))
+    if current.startswith("x-rincon:"):
+        # Group member: transport commands are rejected. Leave the group like the Sonos app does for one room.
+        print(f"Lautsprecher folgt Gruppe {current[9:]}; löse ihn als eigenen Raum heraus.")
+        avt("BecomeCoordinatorOfStandaloneGroup")
+        time.sleep(1)
     base_vol = p.tag(rc("GetVolume"), "CurrentVolume")
     base_mute = p.tag(rc("GetMute"), "CurrentMute")
     t0 = time.monotonic()

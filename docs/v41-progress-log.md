@@ -170,3 +170,30 @@ Folgerungen für den Sonos-Client auf dem Knob:
 - Ergebnis A1 bis hier: Radio und Spotify (kuratierte und eigene Playlist)
   über Sonos direkt nachgewiesen. Offen: Hörbestätigung der Playlists, Album
   und Einzeltitel, Music-Assistant-Weg.
+
+## 2026-12-04 · Schritt 9: A1 Teil 6 – Ladezeit gemessen, Gruppenfall
+
+Wiederholung der „Die drei ??? Kids“-Playlist mit Zeitmessung, freigegeben vom
+Produkteigentümer.
+
+| Messung | Ergebnis |
+| --- | --- |
+| Ausgangslage | Roam 2 war inzwischen **Mitglied einer Gruppe** mit dem Move 2 (Quelle `x-rincon:<Koordinator>`; Move 2 spielte zuvor per AirPlay). |
+| Befehl an ein Gruppenmitglied | `AddURIToQueue` usw. werden mit HTTP 500 abgelehnt. |
+| Lösung im Test | `BecomeCoordinatorOfStandaloneGroup` am Roam 2, wie die Sonos-App bei Auswahl eines einzelnen Raums. Move 2 blieb unverändert (pausierte AirPlay-Wiedergabe). |
+| `AddURIToQueue`, 3.830 Titel | **18,7 s** |
+| `PLAYING` ab Tippen | **20,4 s** |
+| Titel / Konto | „Die drei ??? Kids Titelsong“, `sn=5` |
+
+Folgerungen:
+
+- **Gruppen:** Der Sonos-Client muss vor jedem Abspielen prüfen, ob das Ziel
+  einer Gruppe folgt. Produktentscheidung nötig: Ziel aus der Gruppe lösen
+  (wie im Test) oder die ganze Gruppe über ihren Koordinator bespielen.
+  Empfehlung: lösen, denn der Knob gehört zu einem Raum.
+- **Ladezeit:** 20 s Wartezeit nach dem Tippen ist für ein Kind zu lang.
+  Vorschlag zur Prüfung: Titelliste über die direkte Spotify-Suche (E5) holen,
+  die ersten Titel einzeln einreihen und sofort abspielen, den Rest im
+  Hintergrund in Blöcken nachladen (`AddMultipleURIsToQueue`). Kleine Inhalte
+  wie Alben bleiben beim direkten Container-Einreihen.
+- Skripte melden jetzt den UPnP-Fehlercode statt eines Python-Tracebacks.
