@@ -17,7 +17,6 @@ from custom_components.passion_wave.config_flow import (
 from custom_components.passion_wave.const import (
     BRIDGE_PROJECT_NAME,
     BRIDGE_REGISTRATION_ORIGINAL_NAME,
-    CONF_BRIDGE_HOST,
     CONF_BRIDGE_REGISTRATION_ENTITY,
     CONF_LIGHT_SLOT_1,
     CONF_LIGHT_SLOT_2,
@@ -25,9 +24,9 @@ from custom_components.passion_wave.const import (
     CONF_LIGHT_SLOT_4,
     CONF_MA_CONFIG_ENTRY_ID,
     CONF_MEDIA_PLAYER,
+    CONF_ONBOARDING_PAIR,
     CONF_PRODUCT_NAME,
     CONF_S3_CONFIG_ENTRY_ID,
-    CONF_S3_HOST,
     LIGHT_ENTITY_ORIGINAL_NAMES,
     MEDIA_ALLOW_ALL_EXCEPT,
     MEDIA_ALLOW_SELECTED,
@@ -36,7 +35,9 @@ from custom_components.passion_wave.const import (
 )
 from custom_components.passion_wave.entity import target_options
 from custom_components.passion_wave.pairing import (
+    DiscoveredEndpoint,
     async_suppress_pending_esphome_discovery,
+    discovered_rotaryknobs,
 )
 
 
@@ -150,27 +151,21 @@ def test_bridge_discovery_stays_hidden_behind_passion_wave():
         properties={
             "mac": "44:1d:64:91:8d:3c",
             "project_name": BRIDGE_PROJECT_NAME,
+            "pw_pair": "a" * 64,
+            "pw_name": "Test",
         },
         hostname="passionwave-knob-bridge-918d3c.local.",
+        port=6053,
     )
 
-    with (
-        patch(
-            "custom_components.passion_wave.config_flow."
-            "schedule_esphome_discovery_suppression"
-        ) as suppress,
-        patch(
-            "custom_components.passion_wave.config_flow.cache_discovered_endpoint"
-        ) as cache_endpoint,
-    ):
+    with patch(
+        "custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"
+    ) as suppress:
         result = asyncio.run(flow.async_step_zeroconf(discovery_info))
 
     assert result["type"] == "abort"
     assert result["reason"] == "bridge_transport"
     suppress.assert_called_once_with(flow.hass, "44:1d:64:91:8d:3c")
-    cached = cache_endpoint.call_args.args[1]
-    assert cached.host == "passionwave-knob-bridge-918d3c.local"
-    assert cached.project_name == BRIDGE_PROJECT_NAME
 
 
 def test_delayed_esphome_discovery_is_suppressed():
@@ -187,7 +182,7 @@ def test_delayed_esphome_discovery_is_suppressed():
             new=AsyncMock(),
         ),
         patch(
-            "custom_components.passion_wave.pairing._existing_esphome_entry",
+            "custom_components.passion_wave.pairing.existing_esphome_entry",
             side_effect=[None, None, None, object()],
         ),
     ):
@@ -467,10 +462,13 @@ def test_connection_requires_final_processor_confirmation():
     flow.hass = hass
     flow.async_set_unique_id = AsyncMock()
     flow._abort_if_unique_id_configured = lambda: None
-    user_input = {
+    flow._processor_data = {
         CONF_PRODUCT_NAME: "Wohnzimmer",
+        CONF_ONBOARDING_PAIR: "a" * 64,
         CONF_S3_CONFIG_ENTRY_ID: "s3-timo",
         CONF_BRIDGE_REGISTRATION_ENTITY: registration.entity_id,
+    }
+    user_input = {
         CONF_MA_CONFIG_ENTRY_ID: "ma-entry",
         CONF_MEDIA_PLAYER: "media_player.move_2",
     }
@@ -565,6 +563,7 @@ def test_connection_form_routes_submit_to_connection_step():
     )
     flow = PassionWaveConfigFlow()
     flow.hass = hass
+    flow._processor_data = {CONF_PRODUCT_NAME: "Test", CONF_ONBOARDING_PAIR: "a" * 64}
 
     with patch(
         "custom_components.passion_wave.config_flow.er.async_get",
@@ -573,6 +572,73 @@ def test_connection_form_routes_submit_to_connection_step():
         result = asyncio.run(flow.async_step_connection())
 
     assert result["step_id"] == "connection"
+    assert set(map(str, result["data_schema"].schema)) == {
+        CONF_MA_CONFIG_ENTRY_ID,
+        CONF_MEDIA_PLAYER,
+    }
+
+
+def _flashed_endpoint(role, mac_suffix, pair_hash, product_name="Test"):
+    return DiscoveredEndpoint(
+        host=f"device-{mac_suffix}.local",
+        port=6053,
+        project_name=role,
+        friendly_name=product_name,
+        mac_address=f"00:00:00:00:00:{mac_suffix}",
+        pair_hash=pair_hash,
+        product_name=product_name,
+    )
+
+
+def test_pair_hash_never_links_foreign_or_duplicate_processors():
+    """Names alone are insufficient, and ambiguous hashes never reach provisioning."""
+    display = _flashed_endpoint(S3_PROJECT_NAME, "01", "a" * 64)
+    bridge = _flashed_endpoint(BRIDGE_PROJECT_NAME, "02", "a" * 64)
+    foreign = _flashed_endpoint(BRIDGE_PROJECT_NAME, "03", "b" * 64)
+    duplicate = _flashed_endpoint(BRIDGE_PROJECT_NAME, "04", "a" * 64)
+    assert not discovered_rotaryknobs([display, foreign])
+    assert not discovered_rotaryknobs([display, bridge, foreign, duplicate])
+    assert list(discovered_rotaryknobs([display, bridge, foreign])) == [display.pair_hash]
+
+
+def test_setup_shows_one_choice_per_complete_rotaryknob():
+    display = _flashed_endpoint(S3_PROJECT_NAME, "01", "a" * 64)
+    bridge = _flashed_endpoint(BRIDGE_PROJECT_NAME, "02", "a" * 64)
+    foreign = _flashed_endpoint(BRIDGE_PROJECT_NAME, "03", "b" * 64)
+    flow = PassionWaveConfigFlow()
+    flow.hass = SimpleNamespace()
+    with (
+        patch(
+            "custom_components.passion_wave.config_flow.async_discover_endpoints",
+            new=AsyncMock(return_value=[display, bridge, foreign]),
+        ),
+        patch("custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"),
+        patch.object(flow, "_pair_already_owned", return_value=False),
+    ):
+        result = asyncio.run(flow.async_step_pair())
+    schema = result["data_schema"].schema
+    assert list(map(str, schema)) == [CONF_ONBOARDING_PAIR]
+    choice = next(iter(schema.values()))
+    assert choice.config["options"] == [{"value": "a" * 64, "label": "Test · AAAAAAAA"}]
+
+
+def test_pairing_with_missing_bridge_does_not_provision_a_foreign_one():
+    display = _flashed_endpoint(S3_PROJECT_NAME, "01", "a" * 64)
+    foreign = _flashed_endpoint(BRIDGE_PROJECT_NAME, "03", "b" * 64)
+    flow = PassionWaveConfigFlow()
+    flow.hass = SimpleNamespace()
+    with (
+        patch(
+            "custom_components.passion_wave.config_flow.async_discover_endpoints",
+            new=AsyncMock(return_value=[display, foreign]),
+        ),
+        patch("custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"),
+        patch("custom_components.passion_wave.config_flow.async_secure_pair_endpoint") as provision,
+    ):
+        result = asyncio.run(flow.async_step_pair({CONF_ONBOARDING_PAIR: display.pair_hash}))
+    assert result["errors"] == {"base": "endpoint_unavailable"}
+    assert result["data_schema"].schema == {}
+    provision.assert_not_called()
 
 
 def test_pairing_waits_for_selected_devices_when_another_knob_is_connected():
@@ -609,17 +675,22 @@ def test_pairing_waits_for_selected_devices_when_another_knob_is_connected():
 
     flow = PassionWaveConfigFlow()
     flow.hass = SimpleNamespace(config_entries=FakeConfigEntries([s3, bridge]))
-    s3_endpoint, bridge_endpoint = object(), object()
-    flow._discovered_endpoints = {
-        "s3.local": s3_endpoint,
-        "bridge.local": bridge_endpoint,
-    }
+    s3_endpoint = _flashed_endpoint(S3_PROJECT_NAME, "01", "a" * 64)
+    bridge_endpoint = _flashed_endpoint(BRIDGE_PROJECT_NAME, "02", "a" * 64)
 
     with (
         patch(
             "custom_components.passion_wave.config_flow.er.async_get",
             return_value=SimpleNamespace(entities=entities),
         ),
+        patch(
+            "custom_components.passion_wave.config_flow.async_discover_endpoints",
+            new=AsyncMock(return_value=[s3_endpoint, bridge_endpoint]),
+        ),
+        patch("custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"),
+        patch.object(flow, "_pair_already_owned", return_value=False),
+        patch.object(flow, "async_set_unique_id", new=AsyncMock()),
+        patch.object(flow, "_abort_if_unique_id_configured"),
         patch(
             "custom_components.passion_wave.config_flow.async_secure_pair_endpoint",
             new=AsyncMock(side_effect=[s3, bridge]),
@@ -634,7 +705,7 @@ def test_pairing_waits_for_selected_devices_when_another_knob_is_connected():
     ):
         result = asyncio.run(
             flow.async_step_pair(
-                {CONF_S3_HOST: "s3.local", CONF_BRIDGE_HOST: "bridge.local"}
+                {CONF_ONBOARDING_PAIR: s3_endpoint.pair_hash}
             )
         )
 
@@ -644,6 +715,12 @@ def test_pairing_waits_for_selected_devices_when_another_knob_is_connected():
         (flow.hass, bridge_endpoint, BRIDGE_PROJECT_NAME),
     ]
     assert sleep.await_count == 2
+    assert flow._processor_data == {
+        CONF_PRODUCT_NAME: "Test",
+        CONF_ONBOARDING_PAIR: s3_endpoint.pair_hash,
+        CONF_S3_CONFIG_ENTRY_ID: "s3-new",
+        CONF_BRIDGE_REGISTRATION_ENTITY: "text.new_bridge_registration",
+    }
 
 
 def test_light_schema_supports_order_and_empty_positions():

@@ -1,0 +1,14 @@
+esphome:
+  includes:
+    - onboarding_identity.h
+
+mdns:
+  services:
+    - service: "_passionwave"
+      protocol: "_tcp"
+      port: 6053
+      txt:
+        project_name: "${project_name}"
+        mac: !lambda 'return esphome::get_mac_address();'
+        pw_name: !lambda 'return passionwave::onboarding_identity().name;'
+        pw_pair: !lambda 'return passionwave::onboarding_identity().hash;'

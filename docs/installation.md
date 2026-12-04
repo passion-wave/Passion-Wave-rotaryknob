@@ -20,7 +20,8 @@ This is the intended after-purchase flow:
    install [PassionWave](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Passion-Wave&repository=Passion-Wave-rotaryknob&category=integration).
    Complete a restart if Home Assistant requests one.
 2. Open `https://www.passion-wave.com/install/` in desktop Chrome or Edge.
-   Connect USB-C in the orientation for ESP32-S3.
+   Enter the name once and connect USB-C in the orientation for ESP32-S3.
+   The installer writes one shared setup ID and name onto both processors.
 3. Choose ESP32-S3. Let the installer perform a clean erase and flash
    `PassionWave RotaryKnob`. After installation, select **Next** and
    provision Wi-Fi in the same dialog.
@@ -31,8 +32,8 @@ This is the intended after-purchase flow:
 5. In **Settings → Devices & services**, add PassionWave. If the device is
    offered in **Discovered**, that tile opens the same setup. Power-cycle
    the RotaryKnob if the 20-minute provisioning window expired.
-6. Enter one product/location name, for example `Wohnzimmer`. Confirm role,
-   MAC/ID suffix and host for both processors. Home Assistant shows
+6. Select the RotaryKnob by the name and setup ID shown in the installer.
+   Home Assistant shows
    `Wohnzimmer_rotaryknob_Display` and `Wohnzimmer_rotaryknob_Bridge`.
    PassionWave installs an individual API encryption key on each processor.
 7. Select Music Assistant, the playback device and up to four lights.
@@ -239,9 +240,9 @@ Copy `custom_components/passion_wave` into
 `/config/custom_components/passion_wave`, restart Home Assistant and add
 **PassionWave** under **Settings > Devices & services**.
 
-Create one Config Entry per physical RotaryKnob. Select its Display/S3, Bridge
-entity **PassionWave Integration Entry ID**, Music Assistant instance, Music
-Assistant player and four light positions. The integration synchronizes its
+Create one Config Entry per physical RotaryKnob. Prepare both processors in
+one web installer session and select the product by its setup ID. Then choose
+the Music Assistant instance, player and four light positions. The integration synchronizes its
 stable Config Entry ID to the Bridge and all customer targets to the display,
 then bounds every library/track page before it reaches firmware.
 Playlist entries themselves are maintained in Music Assistant, not duplicated

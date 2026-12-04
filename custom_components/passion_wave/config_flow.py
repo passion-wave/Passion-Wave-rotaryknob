@@ -12,7 +12,6 @@ from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
-    device_registry as dr,
     entity_registry as er,
     selector,
 )
@@ -21,17 +20,15 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from .const import (
     BRIDGE_PROJECT_NAME,
     BRIDGE_REGISTRATION_ORIGINAL_NAME,
-    CONF_BRIDGE_HOST,
     CONF_BRIDGE_REGISTRATION_ENTITY,
     CONF_BRIDGE_REGISTRATION_UNIQUE_ID,
     CONF_MA_CONFIG_ENTRY_ID,
     CONF_MEDIA_PLAYER,
+    CONF_ONBOARDING_PAIR,
     CONF_ORBIT_PROFILE,
     CONF_PRODUCT_NAME,
     CONF_S3_CONFIG_ENTRY_ID,
-    CONF_S3_HOST,
     DOMAIN,
-    ESPHOME_API_PORT,
     LIGHT_ENTITY_ORIGINAL_NAMES,
     LIGHT_SLOT_KEYS,
     LIBRARY_EXCLUSION_KEYS,
@@ -55,13 +52,14 @@ from .identity import (
 )
 from .media import configured_media_uris, normalize_library_page
 from .pairing import (
-    DiscoveredEndpoint,
+    DiscoveredRotaryKnob,
     PairingError,
     ProvisioningWindowClosed,
     async_discover_endpoints,
     async_secure_pair_endpoint,
-    cache_discovered_endpoint,
-    endpoint_is_configured,
+    discovered_rotaryknobs,
+    endpoint_from_discovery,
+    existing_esphome_entry,
     schedule_esphome_discovery_suppression,
 )
 
@@ -71,6 +69,7 @@ def _connection_schema(
     defaults: dict[str, Any] | None = None,
     *,
     owner_entry_id: str | None = None,
+    allow_processor_selection: bool = True,
 ) -> vol.Schema:
     values = defaults or {}
 
@@ -90,6 +89,26 @@ def _connection_schema(
         if state and (friendly_name := state.attributes.get("friendly_name")):
             return str(friendly_name)
         return entry.name or entry.original_name or entry.entity_id
+
+    ma_entry_options: list[selector.SelectOptionDict] = [
+        {"value": entry.entry_id, "label": entry.title}
+        for entry in hass.config_entries.async_entries("music_assistant")
+    ]
+    media_player_options: list[selector.SelectOptionDict] = [
+        {"value": entry.entity_id, "label": entity_label(entry)}
+        for entry in registry.entities.values()
+        if entry.platform == "music_assistant" and entry.domain == "media_player"
+    ]
+    media_fields = {
+        required(
+            CONF_MA_CONFIG_ENTRY_ID, ma_entry_options
+        ): selector.SelectSelector(selector.SelectSelectorConfig(options=ma_entry_options)),
+        required(CONF_MEDIA_PLAYER, media_player_options): selector.SelectSelector(
+            selector.SelectSelectorConfig(options=media_player_options)
+        ),
+    }
+    if not allow_processor_selection:
+        return vol.Schema(media_fields)
 
     def entry_host(entry: config_entries.ConfigEntry | None) -> str:
         if entry is None:
@@ -169,16 +188,6 @@ def _connection_schema(
         )
         is None
     ]
-    ma_entry_options: list[selector.SelectOptionDict] = [
-        {"value": entry.entry_id, "label": entry.title}
-        for entry in hass.config_entries.async_entries("music_assistant")
-    ]
-    media_player_options: list[selector.SelectOptionDict] = [
-        {"value": entry.entity_id, "label": entity_label(entry)}
-        for entry in registry.entities.values()
-        if entry.platform == "music_assistant" and entry.domain == "media_player"
-    ]
-
     return vol.Schema(
         {
             vol.Required(
@@ -197,14 +206,7 @@ def _connection_schema(
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=registration_options)
             ),
-            required(
-                CONF_MA_CONFIG_ENTRY_ID, ma_entry_options
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(options=ma_entry_options)
-            ),
-            required(CONF_MEDIA_PLAYER, media_player_options): selector.SelectSelector(
-                selector.SelectSelectorConfig(options=media_player_options)
-            ),
+            **media_fields,
         }
     )
 
@@ -496,225 +498,189 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._entry_title = "PassionWave RotaryKnob"
         self._catalogs: dict[str, list[dict[str, str]]] = {}
         self._library_error = False
-        self._discovered_endpoints: dict[str, DiscoveredEndpoint] = {}
-        self._discovery_unique_id: str | None = None
-        self._suggested_s3_host: str | None = None
+        self._suggested_pair_hash: str | None = None
+        self._paired: tuple[DiscoveredRotaryKnob, str, str] | None = None
+        self._processor_data: dict[str, Any] | None = None
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
     ) -> ConfigFlowResult:
-        """Expose one PassionWave discovery tile per physical RotaryKnob."""
-        mac_address = str(discovery_info.properties.get("mac", ""))
-        if not mac_address:
-            return self.async_abort(reason="endpoints_not_found")
-
-        normalized_mac = dr.format_mac(mac_address)
-        project_name = str(discovery_info.properties.get("project_name", ""))
-        if project_name not in {S3_PROJECT_NAME, BRIDGE_PROJECT_NAME}:
-            return self.async_abort(reason="endpoints_not_found")
-
-        host = discovery_info.hostname.removesuffix(".")
-        cache_discovered_endpoint(
-            self.hass,
-            DiscoveredEndpoint(
-                host=host,
-                port=getattr(discovery_info, "port", None) or ESPHOME_API_PORT,
-                project_name=project_name,
-                friendly_name=str(
-                    discovery_info.properties.get("friendly_name", "") or host
-                ),
-                mac_address=normalized_mac,
-            ),
+        """Use the identified display to suggest one complete RotaryKnob."""
+        endpoint = endpoint_from_discovery(
+            discovery_info.hostname,
+            discovery_info.port,
+            discovery_info.properties,
         )
-        schedule_esphome_discovery_suppression(self.hass, normalized_mac)
-        if project_name == BRIDGE_PROJECT_NAME:
+        if endpoint is None or not endpoint.pair_hash:
+            return self.async_abort(reason="setup_identity_missing")
+
+        schedule_esphome_discovery_suppression(self.hass, endpoint.mac_address)
+        if endpoint.project_name == BRIDGE_PROJECT_NAME:
             return self.async_abort(reason="bridge_transport")
 
-        self._discovery_unique_id = f"rotaryknob_{normalized_mac}"
-        self._suggested_s3_host = host
-        s3_entry = self.hass.config_entries.async_entry_for_domain_unique_id(
-            "esphome", normalized_mac
-        )
-        if s3_entry and any(
-            entry.options.get(
-                CONF_S3_CONFIG_ENTRY_ID, entry.data.get(CONF_S3_CONFIG_ENTRY_ID)
-            )
-            == s3_entry.entry_id
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-        ):
-            return self.async_abort(reason="already_configured")
-        await self.async_set_unique_id(self._discovery_unique_id)
+        self._suggested_pair_hash = endpoint.pair_hash
+        await self.async_set_unique_id(f"rotaryknob_{endpoint.mac_address}")
         self._abort_if_unique_id_configured()
-
-        discovered = await async_discover_endpoints(self.hass)
-        self._discovered_endpoints = {item.host: item for item in discovered}
-        for endpoint in discovered:
-            schedule_esphome_discovery_suppression(self.hass, endpoint.mac_address)
         return await self.async_step_pair()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Start secure pairing or continue with already paired endpoints."""
-        has_registration = any(
-            entry.platform == "esphome"
-            and entry.original_name == BRIDGE_REGISTRATION_ORIGINAL_NAME
-            for entry in er.async_get(self.hass).entities.values()
-        )
-        discovered = await async_discover_endpoints(self.hass)
-        self._discovered_endpoints = {item.host: item for item in discovered}
-        if has_registration and not any(
-            not endpoint_is_configured(self.hass, endpoint) for endpoint in discovered
-        ):
-            return await self.async_step_connection(user_input)
+        """Start the one-device setup."""
         return await self.async_step_pair()
+
+    def _bridge_registration(self, bridge_entry_id: str) -> er.RegistryEntry | None:
+        return next(
+            (
+                entry
+                for entry in er.async_get(self.hass).entities.values()
+                if entry.platform == "esphome"
+                and entry.config_entry_id == bridge_entry_id
+                and entry.original_name == BRIDGE_REGISTRATION_ORIGINAL_NAME
+            ),
+            None,
+        )
+
+    def _pair_already_owned(self, pair: DiscoveredRotaryKnob) -> bool:
+        display = existing_esphome_entry(self.hass, pair.display.mac_address)
+        if display and _assignment_owner(
+            self.hass, CONF_S3_CONFIG_ENTRY_ID, display.entry_id, owner_entry_id=None
+        ):
+            return True
+
+        bridge = existing_esphome_entry(self.hass, pair.bridge.mac_address)
+        return bool(
+            bridge
+            and (registration := self._bridge_registration(bridge.entry_id))
+            and _assignment_owner(
+                self.hass,
+                CONF_BRIDGE_REGISTRATION_ENTITY,
+                registration.entity_id,
+                owner_entry_id=None,
+            )
+        )
 
     async def async_step_pair(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Pair both processors without exposing their API keys."""
+        """Offer one choice per verified installer identity."""
+        endpoints = await async_discover_endpoints(self.hass)
+        for endpoint in endpoints:
+            if endpoint.pair_hash:
+                schedule_esphome_discovery_suppression(self.hass, endpoint.mac_address)
+        pairs = {
+            pair_hash: pair
+            for pair_hash, pair in discovered_rotaryknobs(endpoints).items()
+            if not self._pair_already_owned(pair)
+        }
         errors: dict[str, str] = {}
-        if user_input is not None:
-            s3 = self._discovered_endpoints.get(user_input[CONF_S3_HOST])
-            bridge = self._discovered_endpoints.get(user_input[CONF_BRIDGE_HOST])
-            if s3 is None or bridge is None:
+
+        if user_input and (selected := user_input.get(CONF_ONBOARDING_PAIR)):
+            if (pair := pairs.get(selected)) is None:
                 errors["base"] = "endpoint_unavailable"
             else:
+                await self.async_set_unique_id(f"rotaryknob_{pair.display.mac_address}")
+                self._abort_if_unique_id_configured()
                 try:
-                    s3_entry = await async_secure_pair_endpoint(
-                        self.hass, s3, S3_PROJECT_NAME
+                    display_entry = await async_secure_pair_endpoint(
+                        self.hass, pair.display, S3_PROJECT_NAME
                     )
                     bridge_entry = await async_secure_pair_endpoint(
-                        self.hass, bridge, BRIDGE_PROJECT_NAME
+                        self.hass, pair.bridge, BRIDGE_PROJECT_NAME
                     )
                 except ProvisioningWindowClosed:
                     errors["base"] = "provisioning_window_closed"
                 except PairingError:
                     errors["base"] = "pairing_failed"
                 else:
-                    # Wait for the selected processors to register their entities.
-                    for _ in range(20):
-                        display_ready = _s3_config_entry_is_valid(
-                            self.hass, s3_entry.entry_id
-                        )
-                        bridge_ready = any(
-                            entry.platform == "esphome"
-                            and entry.config_entry_id == bridge_entry.entry_id
-                            and entry.original_name == BRIDGE_REGISTRATION_ORIGINAL_NAME
-                            for entry in er.async_get(self.hass).entities.values()
-                        )
-                        if display_ready and bridge_ready:
-                            return await self.async_step_connection()
-                        await asyncio.sleep(0.5)
-                    return self.async_abort(reason="pairing_complete")
+                    self._paired = (pair, display_entry.entry_id, bridge_entry.entry_id)
+                    return await self.async_step_pair_wait()
 
-        def choices(project_name: str) -> list[selector.SelectOptionDict]:
-            role = (
-                "DISPLAY / S3"
-                if project_name == S3_PROJECT_NAME
-                else "BRIDGE / ESP32"
-            )
-            return [
+        schema = vol.Schema({})
+        if pairs:
+            choices = [
                 {
-                    "value": endpoint.host,
-                    "label": (
-                        f"{role} — {endpoint.friendly_name} — "
-                        f"MAC {endpoint.mac_address[-8:].upper()} — {endpoint.host}"
-                    ),
+                    "value": pair_hash,
+                    "label": f"{pair.display.product_name} · {pair_hash[:8].upper()}",
                 }
-                for endpoint in self._discovered_endpoints.values()
-                if endpoint.project_name == project_name
+                for pair_hash, pair in sorted(
+                    pairs.items(),
+                    key=lambda item: (item[1].display.product_name.casefold(), item[0]),
+                )
             ]
+            if self._suggested_pair_hash in pairs:
+                choice = vol.Required(CONF_ONBOARDING_PAIR, default=self._suggested_pair_hash)
+            elif len(choices) == 1:
+                choice = vol.Required(CONF_ONBOARDING_PAIR, default=choices[0]["value"])
+            else:
+                choice = vol.Required(CONF_ONBOARDING_PAIR)
+            schema = vol.Schema(
+                {choice: selector.SelectSelector(selector.SelectSelectorConfig(options=choices))}
+            )
+        elif not errors:
+            errors["base"] = "pair_incomplete"
 
-        s3_choices = choices(S3_PROJECT_NAME)
-        bridge_choices = choices(BRIDGE_PROJECT_NAME)
-        if not s3_choices or not bridge_choices:
-            errors["base"] = "endpoints_not_found"
-        s3_hosts = {item["value"] for item in s3_choices}
-        suggested_s3 = (
-            self._suggested_s3_host
-            if self._suggested_s3_host in s3_hosts
-            else s3_choices[0]["value"]
-            if len(s3_choices) == 1
-            else None
-        )
-        s3_field = (
-            vol.Required(CONF_S3_HOST, default=suggested_s3)
-            if suggested_s3
-            else vol.Required(CONF_S3_HOST)
-        )
-        return self.async_show_form(
-            step_id="pair",
-            data_schema=vol.Schema(
-                {
-                    s3_field: selector.SelectSelector(
-                        selector.SelectSelectorConfig(options=s3_choices)
-                    ),
-                    vol.Required(CONF_BRIDGE_HOST): selector.SelectSelector(
-                        selector.SelectSelectorConfig(options=bridge_choices)
-                    ),
+        return self.async_show_form(step_id="pair", data_schema=schema, errors=errors)
+
+    async def async_step_pair_wait(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Resume the selected pair as soon as both ESPHome entries are ready."""
+        if self._paired is None:
+            return await self.async_step_pair()
+
+        pair, display_entry_id, bridge_entry_id = self._paired
+        for _ in range(20):
+            registration = self._bridge_registration(bridge_entry_id)
+            if registration and _s3_config_entry_is_valid(self.hass, display_entry_id):
+                self._processor_data = {
+                    CONF_PRODUCT_NAME: pair.display.product_name,
+                    CONF_ONBOARDING_PAIR: pair.display.pair_hash,
+                    CONF_S3_CONFIG_ENTRY_ID: display_entry_id,
+                    CONF_BRIDGE_REGISTRATION_ENTITY: registration.entity_id,
                 }
-            ),
-            errors=errors,
-        )
+                return await self.async_step_connection()
+            await asyncio.sleep(0.5)
+
+        return self.async_show_form(step_id="pair_wait", data_schema=vol.Schema({}))
 
     async def async_step_connection(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Create one PassionWave entry per physical dual-MCU system."""
+        """Configure the media source for the already selected RotaryKnob."""
+        if self._processor_data is None:
+            return await self.async_step_pair()
+
         errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                user_input[CONF_PRODUCT_NAME] = normalized_product_name(
-                    user_input.get(CONF_PRODUCT_NAME, "RotaryKnob")
-                )
-            except ValueError:
-                errors["base"] = "invalid_product_name"
-            registry = er.async_get(self.hass)
+            data = {**user_input, **self._processor_data}
             registration = _registration_entry(
-                registry, user_input[CONF_BRIDGE_REGISTRATION_ENTITY]
+                er.async_get(self.hass), data[CONF_BRIDGE_REGISTRATION_ENTITY]
             )
-            if errors:
-                pass
-            elif not _s3_config_entry_is_valid(
-                self.hass, user_input[CONF_S3_CONFIG_ENTRY_ID]
-            ):
+            if not _s3_config_entry_is_valid(self.hass, data[CONF_S3_CONFIG_ENTRY_ID]):
                 errors["base"] = "invalid_s3_device"
             elif registration is None:
                 errors["base"] = "invalid_bridge_registration_entity"
-            elif assignment_error := _assignment_error(
-                self.hass, user_input, owner_entry_id=None
-            ):
+            elif assignment_error := _assignment_error(self.hass, data, owner_entry_id=None):
                 errors["base"] = assignment_error
+            elif (product_unique_id := s3_product_unique_id(
+                self.hass, data[CONF_S3_CONFIG_ENTRY_ID]
+            )) is None:
+                errors["base"] = "invalid_s3_device"
             else:
-                product_unique_id = s3_product_unique_id(
-                    self.hass, user_input[CONF_S3_CONFIG_ENTRY_ID]
-                )
-                if product_unique_id is None:
-                    errors["base"] = "invalid_s3_device"
-                    return self.async_show_form(
-                        step_id="connection",
-                        data_schema=_connection_schema(self.hass, user_input),
-                        errors=errors,
-                    )
-                _abort_matching_discovery_flows(
-                    self.hass, self.flow_id, product_unique_id
-                )
+                _abort_matching_discovery_flows(self.hass, self.flow_id, product_unique_id)
                 await self.async_set_unique_id(product_unique_id)
                 self._abort_if_unique_id_configured()
-                user_input[CONF_BRIDGE_REGISTRATION_UNIQUE_ID] = registration.unique_id
-                s3_entry = self.hass.config_entries.async_get_entry(
-                    user_input[CONF_S3_CONFIG_ENTRY_ID]
-                )
-                self._entry_title = logical_product_title(
-                    user_input[CONF_PRODUCT_NAME]
-                )
-                self._pending_data = user_input
+                data[CONF_BRIDGE_REGISTRATION_UNIQUE_ID] = registration.unique_id
+                self._entry_title = logical_product_title(data[CONF_PRODUCT_NAME])
+                self._pending_data = data
                 return await self.async_step_confirm()
 
         return self.async_show_form(
             step_id="connection",
-            data_schema=_connection_schema(self.hass, user_input),
+            data_schema=_connection_schema(
+                self.hass, user_input, allow_processor_selection=False
+            ),
             errors=errors,
         )
 

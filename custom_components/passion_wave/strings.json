@@ -3,26 +3,22 @@
     "step": {
       "pair": {
         "title": "RotaryKnob sicher verbinden",
-        "description": "Wähle die beiden Prozessoren desselben RotaryKnob. PassionWave erzeugt für jeden Prozessor einen individuellen Schlüssel und richtet ESPHome ohne manuelle Schlüsseleingabe ein.",
+        "description": "Wähle den RotaryKnob anhand des Namens und der Einrichtungs-ID aus dem Web-Installer. PassionWave verbindet das Display und die Bridge sicher.",
         "data": {
-          "s3_host": "Display / S3",
-          "bridge_host": "Bridge / ESP32"
+          "onboarding_pair": "RotaryKnob"
         }
       },
       "connection": {
         "title": "PassionWave RotaryKnob einrichten",
-        "description": "Ordne das Display und die Bridge dieses RotaryKnob sowie Music Assistant zu. Alle Zuordnungen können später am PassionWave-Eintrag unter „Konfigurieren“ geändert werden.",
+        "description": "Wähle Music Assistant und das Wiedergabegerät für den ausgewählten RotaryKnob.",
         "data": {
-          "product_name": "Produktname / Standort (z. B. Wohnzimmer)",
-          "s3_config_entry_id": "Display / S3",
-          "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
           "music_assistant_config_entry_id": "Music-Assistant-Instanz",
           "media_player": "Wiedergabegerät"
         }
       },
       "confirm": {
-        "title": "Prozessor-Zuordnung bestätigen",
-        "description": "Prüfe die beiden Identitäten am Gerät, bevor PassionWave sie verbindet.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBeide Prozessoren müssen zum selben RotaryKnob gehören."
+        "title": "RotaryKnob bestätigen",
+        "description": "PassionWave hat deinem RotaryKnob diese beiden Prozessoren zugeordnet.\n\nDisplay: {display}\n\nBridge: {bridge}"
       },
       "lights": {
         "title": "Lichter auf dem RotaryKnob anordnen",
@@ -48,10 +44,13 @@
           "visible_podcasts": "Freigegebene Podcasts",
           "excluded_podcasts": "Ausgeschlossene Podcasts"
         }
+      },
+      "pair_wait": {
+        "title": "Auf den RotaryKnob warten",
+        "description": "Home Assistant wartet auf beide Prozessoren. Lass den RotaryKnob eingeschaltet und bestätige, um es erneut zu versuchen."
       }
     },
     "error": {
-      "endpoints_not_found": "S3 und Bridge wurden noch nicht gemeinsam im Netzwerk gefunden. Prüfe das WLAN und öffne die Einrichtung erneut.",
       "endpoint_unavailable": "Mindestens ein ausgewählter Prozessor ist nicht mehr erreichbar. Öffne die Einrichtung erneut.",
       "provisioning_window_closed": "Das sichere Einrichtungsfenster ist abgelaufen. Schalte den RotaryKnob aus und wieder ein und starte die Einrichtung innerhalb von 20 Minuten erneut.",
       "pairing_failed": "Die sichere Kopplung konnte nicht abgeschlossen werden. Prüfe, ob beide Prozessoren online sind, und versuche es erneut.",
@@ -60,12 +59,13 @@
       "invalid_product_name": "Gib einen Produktnamen mit höchstens 32 Zeichen ein.",
       "s3_already_owned": "Dieses Display ist bereits einem anderen PassionWave RotaryKnob zugeordnet.",
       "bridge_already_owned": "Diese Bridge ist bereits einem anderen PassionWave RotaryKnob zugeordnet und wird nicht überschrieben.",
-      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut."
+      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut.",
+      "pair_incomplete": "Es wurde kein vollständiger, freier RotaryKnob gefunden. Beide Prozessoren müssen online sein und dieselbe Einrichtungs-ID aus dem Web-Installer haben. Bestätige, um erneut zu suchen."
     },
     "abort": {
       "already_configured": "Dieser PassionWave RotaryKnob ist bereits konfiguriert.",
       "bridge_transport": "Die Bridge wird automatisch hinter der PassionWave-Komponente eingerichtet.",
-      "pairing_complete": "S3 und Bridge wurden sicher mit ESPHome verbunden. Öffne PassionWave nach wenigen Sekunden erneut, um Music Assistant zuzuordnen."
+      "setup_identity_missing": "Die Einrichtungs-ID fehlt. Bereite beide Prozessoren in derselben Sitzung des Web-Installers vor."
     }
   },
   "options": {

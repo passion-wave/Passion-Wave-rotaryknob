@@ -1,30 +1,25 @@
-# Firmware and integration 4.0.0-beta.4
+# Firmware and integration 4.0.0-beta.5
 
-This beta brings the Buddy media picker, media permissions, control settings
-and radar recovery into one review candidate.
+The Web installer writes the same customer name and setup SHA-256 to a dedicated
+flash sector on both processors. The records survive OTA and the qualified
+factory files remain immutable.
 
 ## Repository scope
 
-- All profiles share the configured media selection. Each category supports an
-  explicit allowlist or allowing the catalog with exclusions. Playback started
-  outside the knob still supplies its title and cover.
-- Buddy has configurable day and night volume limits. The assigned light in
-  Buddy Night can reach 100%.
-- Home Assistant can render the radar from a recent Bright Sky observation if
-  the camera has no overlay. The package includes an offline Natural Earth map.
-  The S3 checks its JPEG allocation budget and avoids an intermediate allocation
-  when decoding library pages.
-- Radio and podcast requests use their respective media types.
+- Both processors announce their installer identity over local discovery.
+- Home Assistant offers one verified pair by name and setup ID and provisions
+  the two independent API keys automatically.
+- Installed devices retain their existing logical identity, keys and OTA slots.
 
 ## Automated evidence
 
-The Control candidate receipt records the exact source revisions, toolchain,
-qualification gates and verified firmware hashes.
+Run the channel pipeline and attach the resulting receipt. Do not paste or
+manually transcribe checksums; promotion verifies the receipt bytes directly.
 
 ## Manual acceptance
 
-Verify both permission modes in Buddy and Precision, repeated media selection,
-the configured volume limits, and long scrolling. Open and refresh the radar
-while the media catalog is loading. Verify the Marketplace installation and
-the logical update from Beta.2 with Bridge first, followed by the display.
-Restore Buddy Night after the living-room retest.
+Install a device with Chrome or Edge, starting with a fresh installer session.
+Use a WLAN with another RotaryKnob already configured. Confirm both roles
+advertise the installer ID, select the device once, and verify both encrypted
+connections. Repeat with the test device's bridge absent and verify that the
+other device's bridge is never offered as a match.

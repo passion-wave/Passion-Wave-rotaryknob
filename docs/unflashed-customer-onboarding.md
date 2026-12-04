@@ -46,7 +46,9 @@ Factory-Builds.
 
 ## Kundenweg mit minimalen Handgriffen
 
-1. Website in Chrome oder Edge auf einem Desktop öffnen.
+1. Website in Chrome oder Edge auf einem Desktop öffnen und den Namen einmal
+   eingeben. Dieselbe Registerkarte schreibt den Namen und dieselbe
+   Einrichtungs-ID auf beide Prozessoren.
 2. USB-Datenkabel anschließen und im Portdialog `ESP32-S3` wählen.
 3. `PassionWave RotaryKnob` installieren, nach 100 Prozent `Next` wählen und
    WLAN per Improv setzen. Der Factory-Assistent erzwingt Clean Erase.
@@ -58,11 +60,12 @@ Factory-Builds.
    Bridge-WLAN-Button öffnen, denselben Port wählen, bis zu zehn Sekunden auf
    Improv warten und dasselbe WLAN setzen. Ein zweiter Flash ist nicht nötig.
 7. PassionWave in Home Assistant ab 2026.11 über **Einstellungen → Marketplace** installieren und einen gegebenenfalls angezeigten Neustart ausführen. Die Integration kann bereits vor dem USB-Flash installiert werden.
-8. Für eine eindeutige Zuordnung nur diesen neuen RotaryKnob einschalten. Unter **Geräte & Dienste → Integration hinzufügen** PassionWave öffnen. Eine vorhandene Kachel `PassionWave RotaryKnob` unter **Entdeckt** führt zur selben Einrichtung. Die technischen ESPHome-Einrichtungen werden
+8. Unter **Geräte & Dienste → Integration hinzufügen** PassionWave öffnen. Eine
+   vorhandene PassionWave-Kachel unter **Entdeckt** führt zur selben Einrichtung.
+   Die technischen ESPHome-Einrichtungen werden
    von PassionWave übernommen und ausgeblendet.
-9. PassionWave innerhalb von 20 Minuten hinzufügen, einmal den Standort-/
-   Produktnamen eingeben, zum Beispiel `Wohnzimmer`, und S3 sowie Bridge
-   desselben RotaryKnob anhand von Rolle, MAC/ID und Host auswählen. Die
+9. PassionWave innerhalb von 20 Minuten hinzufügen und den RotaryKnob einmal
+   anhand des Namens und der Einrichtungs-ID im Web-Installer auswählen. Die
    Bestätigungsseite muss exakt `Wohnzimmer_rotaryknob_Display` und
    `Wohnzimmer_rotaryknob_Bridge` zeigen.
    PassionWave erzeugt je Controller einen individuellen Encryption-Key,

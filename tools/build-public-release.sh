@@ -152,6 +152,13 @@ cp "${repo_dir}/esphome/.esphome/build/passion_wave_factory_s3/build/firmware.ot
 cp "${repo_dir}/esphome/.esphome/build/passion_wave_factory_esp32/build/firmware.ota.bin" \
   "${output_dir}/esp32/${esp32_ota_binary}"
 
+s3_setup="$(python3 "${repo_dir}/tools/factory-onboarding-partition.py" \
+  "${output_dir}/s3/${s3_binary}" \
+  "${repo_dir}/esphome/.esphome/build/passion_wave_factory_s3/build/partition_table/partition-table.bin")"
+esp32_setup="$(python3 "${repo_dir}/tools/factory-onboarding-partition.py" \
+  "${output_dir}/esp32/${esp32_binary}" \
+  "${repo_dir}/esphome/.esphome/build/passion_wave_factory_esp32/build/partition_table/partition-table.bin")"
+
 if command -v md5sum >/dev/null 2>&1; then
   s3_ota_md5="$(md5sum "${output_dir}/s3/${s3_ota_binary}" | awk '{print $1}')"
   esp32_ota_md5="$(md5sum "${output_dir}/esp32/${esp32_ota_binary}" | awk '{print $1}')"
@@ -171,6 +178,7 @@ cat > "${output_dir}/s3/${s3_manifest}" <<EOF
   "builds": [
     {
       "chipFamily": "ESP32-S3",
+      "passion_wave_setup": ${s3_setup},
       "parts": [
         { "path": "${s3_binary}", "offset": 0 }
       ],
@@ -194,6 +202,7 @@ cat > "${output_dir}/esp32/${esp32_manifest}" <<EOF
   "builds": [
     {
       "chipFamily": "ESP32",
+      "passion_wave_setup": ${esp32_setup},
       "parts": [
         { "path": "${esp32_binary}", "offset": 0 }
       ],

@@ -35,11 +35,14 @@ esphome:
   build_path: build/passion_wave_factory_esp32
   project:
     name: "passion-wave.rotaryknob-bridge"
-    version: "4.0.0-beta.4"
+    version: "4.0.0-beta.5"
 
 dashboard_import:
   package_import_url: github://passion-wave/Passion-Wave-rotaryknob/esphome/factory-esp32.yaml@main
   import_full_config: false
+
+esp32:
+  partitions: factory-esp32-partitions.csv
 
 # Provisioning-only profile: the PassionWave Home Assistant integration
 # generates and installs a unique key before it creates the ESPHome entry.

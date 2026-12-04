@@ -3,26 +3,22 @@
     "step": {
       "pair": {
         "title": "Securely connect the RotaryKnob",
-        "description": "Select both processors belonging to the same RotaryKnob. PassionWave generates an individual key for each processor and configures ESPHome without manual key entry.",
+        "description": "Choose the RotaryKnob by the name and setup ID shown in the web installer. PassionWave securely connects its display and bridge.",
         "data": {
-          "s3_host": "Display / S3",
-          "bridge_host": "Bridge / ESP32"
+          "onboarding_pair": "RotaryKnob"
         }
       },
       "connection": {
         "title": "Set up PassionWave RotaryKnob",
-        "description": "Assign this RotaryKnob display and bridge plus Music Assistant. Every assignment can be changed later from Configure on the PassionWave entry.",
+        "description": "Choose Music Assistant and a playback device for the selected RotaryKnob.",
         "data": {
-          "product_name": "Product name / location (for example Living room)",
-          "s3_config_entry_id": "Display / S3",
-          "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
           "music_assistant_config_entry_id": "Music Assistant instance",
           "media_player": "Playback device"
         }
       },
       "confirm": {
-        "title": "Confirm processor assignment",
-        "description": "Check both identities on the product before PassionWave connects them.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBoth processors must belong to the same RotaryKnob."
+        "title": "Confirm RotaryKnob",
+        "description": "PassionWave assigned these two processors to your RotaryKnob.\n\nDisplay: {display}\n\nBridge: {bridge}"
       },
       "lights": {
         "title": "Arrange lights on the RotaryKnob",
@@ -48,10 +44,13 @@
           "visible_podcasts": "Approved podcasts",
           "excluded_podcasts": "Excluded podcasts"
         }
+      },
+      "pair_wait": {
+        "title": "Wait for the RotaryKnob",
+        "description": "Home Assistant is waiting for the two processors. Keep the RotaryKnob powered on and submit to retry."
       }
     },
     "error": {
-      "endpoints_not_found": "S3 and Bridge were not both found on the network. Check Wi-Fi and reopen setup.",
       "endpoint_unavailable": "At least one selected processor is no longer reachable. Reopen setup.",
       "provisioning_window_closed": "The secure setup window has expired. Power the RotaryKnob off and on, then restart setup within 20 minutes.",
       "pairing_failed": "Secure pairing could not be completed. Verify that both processors are online and try again.",
@@ -60,12 +59,13 @@
       "invalid_product_name": "Enter a product name with no more than 32 characters.",
       "s3_already_owned": "This display is already assigned to another PassionWave RotaryKnob.",
       "bridge_already_owned": "This Bridge is already assigned to another PassionWave RotaryKnob and will not be overwritten.",
-      "library_unavailable": "The Music Assistant library could not be loaded. Save your selection and reopen this step later."
+      "library_unavailable": "The Music Assistant library could not be loaded. Save your selection and reopen this step later.",
+      "pair_incomplete": "No complete unassigned RotaryKnob found. Both processors must be online and have the same setup ID from the web installer. Submit to search again."
     },
     "abort": {
       "already_configured": "This PassionWave RotaryKnob is already configured.",
       "bridge_transport": "The Bridge is configured automatically behind the PassionWave component.",
-      "pairing_complete": "S3 and Bridge are now securely connected to ESPHome. Reopen PassionWave after a few seconds to assign Music Assistant."
+      "setup_identity_missing": "The setup identity is missing. Prepare both processors in the same web installer session."
     }
   },
   "options": {

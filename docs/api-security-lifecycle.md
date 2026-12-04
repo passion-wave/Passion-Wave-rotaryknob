@@ -8,9 +8,12 @@ RotaryKnob.
 
 The customer Marketplace workflow requires Home Assistant 2026.11 or newer. The existing ESPHome security lifecycle is:
 
-1. flash a credential-free public factory image;
+1. enter the product name in the web installer and flash the credential-free
+   factory images. The browser writes the same name and random SHA-256 setup
+   identifier into a dedicated data sector on each processor;
 2. provision Wi-Fi locally with Improv Serial;
-3. install PassionWave and select both discovered processors;
+3. install PassionWave and select the RotaryKnob once using the name and short
+   setup ID. PassionWave matches the two announced roles by their full setup ID;
 4. let PassionWave generate and provision one unique 32-byte API encryption
    key for each processor over the zero-PSK Noise provisioning connection and
    create the matching ESPHome entries;
@@ -21,6 +24,12 @@ The customer Marketplace workflow requires Home Assistant 2026.11 or newer. The 
 
 Factory and managed firmware share the same versioned S3 and ESP32 cores. They
 are deployment profiles, not separate product revisions.
+
+The setup ID is public discovery metadata and stays in the dedicated sector
+through OTA updates. It is separate from the independent API keys. The local
+browser prepares the sector and leaves the qualified firmware download intact.
+The standard bootloader and OTA application offsets are the same in both factory
+and managed partition layouts.
 
 ## Why the factory image starts without a key
 
