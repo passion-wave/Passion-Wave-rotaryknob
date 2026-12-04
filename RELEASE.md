@@ -1,25 +1,31 @@
-# Firmware and integration 4.0.0-beta.5
+# Firmware und Integration 4.1.0-alpha.1
 
-The Web installer writes the same customer name and setup SHA-256 to a dedicated
-flash sector on both processors. The records survive OTA and the qualified
-factory files remain immutable.
+**Kanal: Alpha. Nicht für Kundengeräte.** 4.1 ist die Entwicklungslinie für
+den zweiten Wiedergabeweg: Der RotaryKnob soll Spotify und Radio wahlweise
+über Home Assistant/Music Assistant **oder** direkt über einen Sonos-Lautsprecher
+im Heimnetz steuern, konfiguriert über ein Webinterface auf dem Knob. Analyse,
+Diskrepanzen und offene Entscheidungen stehen in
+[docs/v41-dual-route-analysis.md](docs/v41-dual-route-analysis.md).
 
-## Repository scope
+## Status der Versionslinien
 
-- Both processors announce their installer identity over local discovery.
-- Home Assistant offers one verified pair by name and setup ID and provisions
-  the two independent API keys automatically.
-- Installed devices retain their existing logical identity, keys and OTA slots.
+| Linie | Status | Bedeutung |
+| --- | --- | --- |
+| `4.0.0-beta.*` | **Zurückgestellt** | Letzter Stand `4.0.0-beta.5` (Branch `codex/v4-onboarding-pair`, Commit `1849985`). Keine weiteren 4.0-Betas geplant. Der Stand bleibt unverändert als Basis und Rückfallpunkt erhalten; veröffentlichte Artefakte bleiben gültig. |
+| `4.1.0-alpha.*` | **Aktiv** | Startet inhaltlich identisch mit `4.0.0-beta.5`, nur die Versionsmetadaten sind angehoben. |
 
-## Automated evidence
+## Änderungen gegenüber 4.0.0-beta.5
 
-Run the channel pipeline and attach the resulting receipt. Do not paste or
-manually transcribe checksums; promotion verifies the receipt bytes directly.
+- Versionsmetadaten auf `4.1.0-alpha.1` (Integration PEP 440: `4.1.0a1`).
+- Keine Funktionsänderung an Firmware oder Integration.
+- Neue Planungsdokumente unter `docs/v41-*`.
 
-## Manual acceptance
+## Automatisierte Nachweise
 
-Install a device with Chrome or Edge, starting with a fresh installer session.
-Use a WLAN with another RotaryKnob already configured. Confirm both roles
-advertise the installer ID, select the device once, and verify both encrypted
-connections. Repeat with the test device's bridge absent and verify that the
-other device's bridge is never offered as a match.
+- `tools/fast-check.sh --scope integration`: bestanden (122 Tests, HA-Referenzimage).
+- S3- und Bridge-Builds für diese Alpha wurden noch nicht ausgeführt.
+
+## Manuelle Abnahme
+
+Keine. Diese Alpha wird nicht geflasht oder veröffentlicht, bevor der
+Zwei-Wege-Umbau einen prüfbaren Stand erreicht.

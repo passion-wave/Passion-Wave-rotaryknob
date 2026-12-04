@@ -85,6 +85,10 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | `docs/ui-next-framework.md` | `evergreen` | LVGL pages, input, popups and rendering ownership. |
 | `docs/unflashed-customer-onboarding.md` | `evergreen` | Clean-device two-stage browser onboarding. |
 | `docs/ux-assurance-report.md` | `historical` | Frozen static UI audit and remaining physical checks. |
+| `docs/v41-dual-route-analysis.md` | `current` | 4.1 dual playback route (HA/MA and direct Sonos): discrepancies and open decisions. |
+| `docs/v41-kinder-puck-framework.md` | `historical` | Frozen product-owner brainstorming input for the standalone Sonos route. |
+| `docs/v41-progress-log.md` | `current` | 4.1-alpha step-by-step implementation log. |
+| `docs/v41-token-log.md` | `generated` | Session token usage, appended every five minutes. |
 <!-- docs-index:end -->
 
 ## Change handoff

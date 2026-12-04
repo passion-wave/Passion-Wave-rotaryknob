@@ -1,5 +1,12 @@
 # V4 Prüfstand – Entwicklungsstand
 
+> **4. Dezember 2026: Die Linie `4.0.0-beta.*` ist zurückgestellt.** Letzter
+> Stand `4.0.0-beta.5` (`1849985`). Die Entwicklung läuft als
+> `4.1.0-alpha.*` auf `codex/v4.1-alpha` weiter. Siehe
+> [RELEASE.md](RELEASE.md) und
+> [Zwei-Wege-Analyse](docs/v41-dual-route-analysis.md). Die folgenden
+> Abschnitte sind der unveränderte V4-Prüfstandsbericht.
+
 Stand 3. Dezember 2026. V4-Quelle `7561de9` auf `codex/v4-orbit`.
 Entwicklung im separaten Worktree `Passion-Wave-rotaryknob-v4-hil`
 auf `codex/v4-hil`. Version 4.0.0-beta.1.
