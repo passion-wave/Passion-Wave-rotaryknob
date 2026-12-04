@@ -72,6 +72,33 @@ int main() {
   CHECK_EQ(find_service_id(services), 9u);
   CHECK_EQ(find_service_id(services, "TuneIn"), 0u);
 
+  // Fast start: queue entries read back from Browse(Q:0), re-enqueued as tracks.
+  const std::string browse =
+      "<s:Envelope><s:Body><u:BrowseResponse><Result>"
+      "&lt;DIDL-Lite&gt;&lt;item id=&quot;Q:0/1&quot; parentID=&quot;Q:0&quot;&gt;"
+      "&lt;res protocolInfo=&quot;sonos.com-spotify:*:audio/x-spotify:*&quot;&gt;"
+      "x-sonos-spotify:spotify%3atrack%3a7xWvRVssTTECvWCDNgCzSH?sid=9&amp;amp;flags=8224&amp;amp;sn=5&lt;/res&gt;"
+      "&lt;dc:title&gt;Kapitel 01: Teuflische K&#252;che&lt;/dc:title&gt;&lt;/item&gt;"
+      "&lt;item id=&quot;Q:0/2&quot;&gt;&lt;res&gt;x-rincon-mp3radio://example/a.mp3&lt;/res&gt;"
+      "&lt;dc:title&gt;Radio &amp;amp; Co&lt;/dc:title&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;"
+      "</Result><NumberReturned>2</NumberReturned><TotalMatches>3830</TotalMatches></u:BrowseResponse>"
+      "</s:Body></s:Envelope>";
+  const auto queued = parse_queue_tracks(browse);
+  CHECK_EQ(queued.size(), static_cast<size_t>(2));
+  CHECK_EQ(queued[0].id, std::string("7xWvRVssTTECvWCDNgCzSH"));
+  CHECK_EQ(queued[0].title, std::string("Kapitel 01: Teuflische K\xC3\xBC" "che"));
+  CHECK_EQ(queued[1].id, std::string(""));
+  CHECK_EQ(queued[1].title, std::string("Radio & Co"));
+  const Enqueue first_track = spotify_enqueue({Kind::SPOTIFY_TRACK, queued[0].id}, 9, 5, "A & B");
+  CHECK_EQ(first_track.metadata.find("<item id=\"00032020spotify%3atrack%3a7xWvRVssTTECvWCDNgCzSH\"") !=
+               std::string::npos, true);
+  CHECK_EQ(first_track.metadata.find("<dc:title>A &amp; B</dc:title>") != std::string::npos, true);
+  CHECK_EQ(browse_queue(3, 3).body.find("<ObjectID>Q:0</ObjectID>") != std::string::npos, true);
+  CHECK_EQ(browse_queue(3, 3).body.find("<StartingIndex>3</StartingIndex><RequestedCount>3</RequestedCount>") !=
+               std::string::npos, true);
+  CHECK_EQ(remove_track_range(4, 3).body.find("<StartingIndex>4</StartingIndex><NumberOfTracks>3</NumberOfTracks>") !=
+               std::string::npos, true);
+
   // XML helpers and time.
   CHECK_EQ(xml_unescape("a&amp;b&lt;c&gt;&#252;&#x20AC;"), std::string("a&b<c>\xC3\xBC\xE2\x82\xAC"));
   CHECK_EQ(xml_tag("<r><dc:title>Die drei ??? Kids</dc:title><dc:titleX>no</dc:titleX></r>", "dc:title"),

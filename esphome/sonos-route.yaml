@@ -68,6 +68,7 @@ interval:
             if (id(media_picker_visible)) id(refresh_media_picker_popup).execute();
           }
 
+          pw_sonos::client.loop();  // persist learned playlist starts
           static uint32_t seen = 0;
           static pw_sonos::Snapshot s;
           if (!pw_sonos::client.snapshot_if_newer(&seen, &s)) return;

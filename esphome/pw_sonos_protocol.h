@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace pw_sonos {
 
@@ -181,7 +182,7 @@ struct Enqueue {
   std::string metadata;  // DIDL-Lite, not yet escaped for SOAP
 };
 
-inline Enqueue spotify_enqueue(const SpotifyRef &ref, uint32_t sid, uint32_t sn) {
+inline Enqueue spotify_enqueue(const SpotifyRef &ref, uint32_t sid, uint32_t sn, const std::string &title = "") {
   const char *kind = ref.kind == Kind::SPOTIFY_PLAYLIST ? "playlist"
                      : ref.kind == Kind::SPOTIFY_ALBUM  ? "album" : "track";
   const char *item_prefix = ref.kind == Kind::SPOTIFY_PLAYLIST ? "1006206c"
@@ -204,9 +205,46 @@ inline Enqueue spotify_enqueue(const SpotifyRef &ref, uint32_t sid, uint32_t sn)
       "xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" "
       "xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">"
       "<item id=\"" + std::string(item_prefix) + encoded + "\" parentID=\"\" restricted=\"true\">"
-      "<dc:title></dc:title><upnp:class>" + upnp_class + "</upnp:class>"
+      "<dc:title>" + xml_escape(title) + "</dc:title><upnp:class>" + upnp_class + "</upnp:class>"
       "<desc id=\"cdudn\" nameSpace=\"urn:schemas-rinconnetworks-com:metadata-1-0/\">SA_RINCON" +
       std::to_string(type) + "_X_#Svc" + std::to_string(type) + "-0-Token</desc></item></DIDL-Lite>";
+  return out;
+}
+
+// Fast start for long playlists (docs/v41-progress-log.md, step 15): the
+// first queue entries of a playlist, read back from the speaker's queue.
+struct QueueTrack {
+  std::string id;     // Spotify track id (22 characters)
+  std::string title;  // shown until Sonos reports its own metadata
+};
+
+// Parses a ContentDirectory Browse(Q:0) answer. Entries that are not Sonos
+// Spotify tracks are returned with an empty id, so positions stay aligned.
+inline std::vector<QueueTrack> parse_queue_tracks(const std::string &browse_response) {
+  std::vector<QueueTrack> out;
+  const std::string didl = xml_unescape(xml_tag(browse_response, "Result"));
+  size_t at = 0;
+  while ((at = didl.find("<item ", at)) != std::string::npos) {
+    const size_t end = didl.find("</item>", at);
+    if (end == std::string::npos) break;
+    const std::string item = didl.substr(at, end - at);
+    at = end;
+    QueueTrack track;
+    track.title = xml_unescape(xml_tag(item, "dc:title"));
+    const size_t res = item.find("<res");
+    const size_t open = res == std::string::npos ? res : item.find('>', res);
+    const size_t close = open == std::string::npos ? open : item.find("</res>", open);
+    if (close != std::string::npos) {
+      const std::string uri = xml_unescape(item.substr(open + 1, close - open - 1));
+      static const std::string marker = "spotify%3atrack%3a";
+      const size_t id = uri.find(marker);
+      if (id != std::string::npos && uri.rfind("x-sonos-spotify:", 0) == 0) {
+        const std::string candidate = uri.substr(id + marker.size(), 22);
+        if (is_base62_id(candidate)) track.id = candidate;
+      }
+    }
+    out.push_back(track);
+  }
   return out;
 }
 
@@ -275,6 +313,19 @@ inline Soap add_to_queue(const Enqueue &e) {
                                   xml_escape(e.metadata) +
                                   "</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>0"
                                   "</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>");
+}
+static constexpr const char *CONTENT_DIRECTORY_PATH = "/MediaServer/ContentDirectory/Control";
+inline Soap browse_queue(uint32_t start, uint32_t count) {
+  return soap(CONTENT_DIRECTORY_PATH, "ContentDirectory", "Browse",
+              "<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter>"
+              "<StartingIndex>" + std::to_string(start) + "</StartingIndex><RequestedCount>" +
+              std::to_string(count) + "</RequestedCount><SortCriteria></SortCriteria>");
+}
+// Positions are 1-based.
+inline Soap remove_track_range(uint32_t first_position, uint32_t count) {
+  return avt("RemoveTrackRangeFromQueue", "<UpdateID>0</UpdateID><StartingIndex>" + std::to_string(first_position) +
+                                              "</StartingIndex><NumberOfTracks>" + std::to_string(count) +
+                                              "</NumberOfTracks>");
 }
 inline Soap play() { return avt("Play", "<Speed>1</Speed>"); }
 inline Soap set_volume(int pct) {

@@ -1,17 +1,22 @@
 #pragma once
 // Direct Sonos route for the ESP32-S3 (4.1, step A2).
 //
-// A single background task owns all network I/O so the LVGL loop never waits
-// on the speaker: enqueueing a large Spotify playlist blocks the Sonos for up
-// to ~20 s (docs/v41-progress-log.md, step 9). The ESPHome loop only posts
-// commands and copies an immutable snapshot.
+// Network I/O runs in two FreeRTOS tasks so the LVGL loop never waits on the
+// speaker. The command task plays, sets volume and polls. The background task
+// appends the rest of a long playlist after a fast start: the speaker needs
+// ~18 s for 3,830 tracks and keeps playing meanwhile (progress log, step 15).
+// The ESPHome loop only posts commands, copies a snapshot and persists the
+// learned playlist starts.
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "esp_http_client.h"
 #include "freertos/FreeRTOS.h"
@@ -20,7 +25,9 @@
 #include "lwip/sockets.h"
 
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 
 #include "media_route.h"
 #include "pw_sonos_protocol.h"
@@ -31,10 +38,13 @@ static const char *const TAG = "pw_sonos";
 
 enum class PlayResult : uint8_t { NONE = 0, OK = 1, FAILED = 2, UNSUPPORTED = 3 };
 
+// Tracks enqueued before playback starts; the rest follows in the background.
+static constexpr size_t FAST_START_TRACKS = 3;
+
 struct Snapshot {
   uint32_t version{0};
   bool reachable{false};
-  bool busy{false};             // a long command (enqueue) is running
+  bool busy{false};             // a play command is running
   std::string transport_state;  // PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING
   std::string title;
   std::string artist;
@@ -46,18 +56,26 @@ struct Snapshot {
   int learned_sn{-1};           // learn mode: account of a Sonos-app Spotify track
 };
 
+// Flash record of a playlist's first tracks (one preference per playlist).
+struct StoredStart {
+  uint8_t count;
+  char ids[FAST_START_TRACKS][23];
+  char titles[FAST_START_TRACKS][48];
+};
+
 class Client {
  public:
-  void configure(const std::string &target_uuid, uint32_t spotify_sn, uint32_t spotify_sid_fallback) {
+  void configure(const std::string &target_uuid, uint32_t spotify_sn, uint32_t spotify_sid) {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->target_uuid_ = target_uuid;
     this->sn_ = spotify_sn;
-    this->sid_fallback_ = spotify_sid_fallback;
+    this->sid_ = spotify_sid;
   }
 
   void start() {
     if (this->task_ != nullptr) return;
     xTaskCreatePinnedToCore(&Client::task_entry_, "pw_sonos", 10240, this, 2, &this->task_, 0);
+    xTaskCreatePinnedToCore(&Client::background_entry_, "pw_sonos_bg", 8192, this, 1, &this->background_task_, 0);
   }
 
   bool ready() {
@@ -65,8 +83,8 @@ class Client {
     return this->snapshot_.reachable;
   }
 
-  // Returns the play sequence number, or 0 when the content cannot be played
-  // on this route (unknown type or reference).
+  // Loop thread. Returns the play sequence number, or 0 when the content
+  // cannot be played on this route (unknown type or reference).
   uint32_t play(const std::string &type, const std::string &uri, const std::string &title) {
     Command cmd;
     cmd.op = Op::PLAY;
@@ -79,6 +97,7 @@ class Client {
       if (ref.kind == Kind::UNKNOWN) return 0;
       cmd.kind = ref.kind;
       cmd.uri = ref.id;
+      if (ref.kind == Kind::SPOTIFY_PLAYLIST) cmd.first = load_start_(ref.id);
     }
     std::lock_guard<std::mutex> lock(this->mutex_);
     cmd.sequence = ++this->play_sequence_;
@@ -86,7 +105,7 @@ class Client {
     for (auto it = this->queue_.begin(); it != this->queue_.end();)
       it = it->op == Op::PLAY ? this->queue_.erase(it) : it + 1;
     this->queue_.push_back(cmd);
-    this->wake_.notify_one();
+    this->wake_.notify_all();
     return cmd.sequence;
   }
 
@@ -102,7 +121,7 @@ class Client {
     cmd.op = Op::VOLUME;
     cmd.value = pct;
     this->queue_.push_back(cmd);
-    this->wake_.notify_one();
+    this->wake_.notify_all();
     return true;
   }
 
@@ -112,7 +131,7 @@ class Client {
     cmd.value = static_cast<int>(action);
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->queue_.push_back(cmd);
-    this->wake_.notify_one();
+    this->wake_.notify_all();
     return true;
   }
 
@@ -125,18 +144,75 @@ class Client {
     return true;
   }
 
+  // Loop thread: persists playlist starts the tasks learned. Preferences are
+  // not thread-safe, so the tasks only hand them over.
+  void loop() {
+    std::pair<std::string, std::vector<QueueTrack>> item;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      if (this->learned_.empty()) return;
+      item = std::move(this->learned_.front());
+      this->learned_.pop_front();
+    }
+    StoredStart stored{};
+    stored.count = static_cast<uint8_t>(std::min(item.second.size(), FAST_START_TRACKS));
+    for (size_t i = 0; i < stored.count; i++) {
+      std::strncpy(stored.ids[i], item.second[i].id.c_str(), sizeof(stored.ids[i]) - 1);
+      std::strncpy(stored.titles[i], item.second[i].title.c_str(), sizeof(stored.titles[i]) - 1);
+    }
+    auto pref = esphome::global_preferences->make_preference<StoredStart>(start_key_(item.first), true);
+    if (pref.save(&stored)) ESP_LOGI(TAG, "Fast start stored (%u tracks)", stored.count);
+  }
+
  private:
   enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT };
   struct Command {
     Op op{Op::PLAY};
     Kind kind{Kind::UNKNOWN};
-    std::string uri;
+    std::string uri;  // radio URL or Spotify id
     std::string title;
+    std::vector<QueueTrack> first;  // learned playlist start (fast start)
     int value{0};
     uint32_t sequence{0};
   };
+  struct Append {
+    uint32_t sequence{0};
+    std::string playlist;
+    Enqueue container;
+    std::vector<QueueTrack> first;
+  };
+
+  static uint32_t start_key_(const std::string &playlist) { return esphome::fnv1_hash("pw_sonos_start_" + playlist); }
+
+  static std::vector<QueueTrack> load_start_(const std::string &playlist) {
+    StoredStart stored{};
+    auto pref = esphome::global_preferences->make_preference<StoredStart>(start_key_(playlist), true);
+    std::vector<QueueTrack> out;
+    if (!pref.load(&stored) || stored.count == 0 || stored.count > FAST_START_TRACKS) return out;
+    for (size_t i = 0; i < stored.count; i++) {
+      stored.ids[i][sizeof(stored.ids[i]) - 1] = '\0';
+      stored.titles[i][sizeof(stored.titles[i]) - 1] = '\0';
+      if (!is_base62_id(stored.ids[i])) return {};
+      out.push_back({stored.ids[i], stored.titles[i]});
+    }
+    return out;
+  }
 
   static void task_entry_(void *arg) { static_cast<Client *>(arg)->run_(); }
+  static void background_entry_(void *arg) { static_cast<Client *>(arg)->run_background_(); }
+
+  // Next command to run. A new playlist waits while the background task still
+  // appends the previous one, so both never write the queue; volume and
+  // transport commands pass it.
+  bool take_runnable_(Command *out) {
+    for (auto it = this->queue_.begin(); it != this->queue_.end(); ++it) {
+      if (it->op == Op::PLAY && this->appending_) continue;
+      *out = std::move(*it);
+      this->queue_.erase(it);
+      return true;
+    }
+    return false;
+  }
 
   void run_() {
     uint32_t next_poll = 0;
@@ -145,13 +221,12 @@ class Client {
       bool have = false;
       {
         std::unique_lock<std::mutex> lock(this->mutex_);
+        have = this->take_runnable_(&cmd);
         const uint32_t now = esphome::millis();
         const uint32_t wait = static_cast<int32_t>(next_poll - now) > 0 ? next_poll - now : 0;
-        if (this->queue_.empty() && wait > 0) this->wake_.wait_for(lock, std::chrono::milliseconds(wait));
-        if (!this->queue_.empty()) {
-          cmd = this->queue_.front();
-          this->queue_.pop_front();
-          have = true;
+        if (!have && wait > 0) {
+          this->wake_.wait_for(lock, std::chrono::milliseconds(wait));
+          have = this->take_runnable_(&cmd);
         }
       }
       if (have) {
@@ -161,12 +236,33 @@ class Client {
       }
       if (static_cast<int32_t>(esphome::millis() - next_poll) >= 0) {
         const bool playing = this->poll_();
-        next_poll = esphome::millis() + (playing ? 1000 : (this->host_.empty() ? 10000 : 3000));
+        next_poll = esphome::millis() + (playing ? 1000 : (this->host_copy_().empty() ? 10000 : 3000));
       }
     }
   }
 
+  void run_background_() {
+    for (;;) {
+      Append job;
+      {
+        std::unique_lock<std::mutex> lock(this->mutex_);
+        this->background_wake_.wait(lock, [this] { return this->append_pending_; });
+        job = std::move(this->append_);
+        this->append_pending_ = false;
+      }
+      this->append_rest_(job);
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      this->appending_ = false;
+      this->wake_.notify_all();
+    }
+  }
+
   // ------------------------------------------------------------- network --
+
+  std::string host_copy_() {
+    std::lock_guard<std::mutex> lock(this->host_mutex_);
+    return this->host_;
+  }
 
   bool resolve_() {
     std::string target;
@@ -197,6 +293,7 @@ class Client {
     }
     lwip_close(sock);
     if (found.empty()) return false;
+    std::lock_guard<std::mutex> lock(this->host_mutex_);
     if (found != this->host_) ESP_LOGI(TAG, "Sonos target resolved");
     this->host_ = found;
     return true;
@@ -204,9 +301,13 @@ class Client {
 
   // POST one SOAP action. Keeps at most `max_bytes` of the response body.
   bool request_(const Soap &s, std::string *response = nullptr, int timeout_ms = 4000, size_t max_bytes = 16384) {
-    if (this->host_.empty() && !this->resolve_()) return false;
+    std::string host = this->host_copy_();
+    if (host.empty()) {
+      if (!this->resolve_()) return false;
+      host = this->host_copy_();
+    }
     esp_http_client_config_t cfg{};
-    cfg.host = this->host_.c_str();
+    cfg.host = host.c_str();
     cfg.port = 1400;
     cfg.path = s.path.c_str();
     cfg.method = HTTP_METHOD_POST;
@@ -233,17 +334,22 @@ class Client {
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
     if (!ok) {
-      this->host_.clear();  // re-resolve: DHCP may have moved the speaker
+      bool appending;
+      {
+        std::lock_guard<std::mutex> lock(this->mutex_);
+        appending = this->appending_;
+      }
+      // A busy speaker (background append) answers late; that is no reason
+      // to re-resolve. Otherwise DHCP may have moved it.
+      if (!appending) {
+        std::lock_guard<std::mutex> lock(this->host_mutex_);
+        this->host_.clear();
+      }
       return false;
     }
     if (status != 200) ESP_LOGW(TAG, "%s rejected: HTTP %d", s.action.c_str(), status);
     return status == 200;
   }
-
-  // Spotify service id. ListAvailableServices is not read on the device: its
-  // answer (~100 KB) exceeds the free heap and aborted the S3 (step 15). The
-  // id is learned on the host (tools/sonos_poc) and configured.
-  uint32_t spotify_sid_() { return this->sid_fallback_; }
 
   // E7: a grouped target leaves its group before it plays.
   bool ensure_standalone_() {
@@ -257,6 +363,12 @@ class Client {
   // ------------------------------------------------------------ commands --
 
   void execute_(const Command &cmd) {
+    bool appending;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      appending = this->appending_;
+    }
+    const uint32_t started = esphome::millis();
     switch (cmd.op) {
       case Op::PLAY: {
         this->set_busy_(true);
@@ -270,28 +382,47 @@ class Client {
           this->station_uri_ = cmd.kind == Kind::RADIO ? radio_transport_uri(cmd.uri) : "";
         }
         this->snapshot_.version++;
-        break;
+        ESP_LOGW(TAG, "Play %s after %u ms (%s)", result == PlayResult::OK ? "started" : "failed",
+                 static_cast<unsigned>(esphome::millis() - started),
+                 cmd.first.empty() ? "full enqueue" : "fast start");
+        return;
       }
-      case Op::VOLUME:
-        this->request_(set_volume(cmd.value));
-        break;
+      case Op::VOLUME: {
+        const bool ok = this->request_(set_volume(cmd.value));
+        // Step 15 left open whether volume blocks during the background append.
+        if (appending)
+          ESP_LOGW(TAG, "Volume during background append: %s after %u ms", ok ? "ok" : "failed",
+                   static_cast<unsigned>(esphome::millis() - started));
+        return;
+      }
       case Op::TRANSPORT: {
         const auto action = static_cast<media_route::Transport>(cmd.value);
+        bool ok;
         if (action == media_route::Transport::NEXT) {
-          this->request_(avt("Next"));
+          ok = this->request_(avt("Next"));
         } else if (action == media_route::Transport::PREVIOUS) {
-          this->request_(avt("Previous"));
+          ok = this->request_(avt("Previous"));
         } else {
           std::string state;
           {
             std::lock_guard<std::mutex> lock(this->mutex_);
             state = this->snapshot_.transport_state;
           }
-          this->request_(state == "PLAYING" ? avt("Pause") : pw_sonos::play());
+          ok = this->request_(state == "PLAYING" ? avt("Pause") : pw_sonos::play());
         }
-        break;
+        if (appending)
+          ESP_LOGW(TAG, "Transport during background append: %s after %u ms", ok ? "ok" : "failed",
+                   static_cast<unsigned>(esphome::millis() - started));
+        return;
       }
     }
+  }
+
+  bool start_queue_() {
+    if (!this->request_(set_uri("x-rincon-queue:" + this->target_uuid_copy_() + "#0", ""))) return false;
+    this->request_(avt("SetPlayMode", "<NewPlayMode>NORMAL</NewPlayMode>"));  // shuffle off: episodes from part 1
+    this->request_(avt("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>"));
+    return this->request_(pw_sonos::play());
   }
 
   PlayResult play_(const Command &cmd) {
@@ -300,27 +431,85 @@ class Client {
       if (!this->request_(set_uri(radio_transport_uri(cmd.uri), radio_metadata(cmd.title)))) return PlayResult::FAILED;
       return this->request_(pw_sonos::play()) ? PlayResult::OK : PlayResult::FAILED;
     }
-    uint32_t sn;
+    uint32_t sn, sid;
     {
       std::lock_guard<std::mutex> lock(this->mutex_);
       sn = this->sn_;
+      sid = this->sid_;
     }
-    const uint32_t sid = this->spotify_sid_();
     if (sid == 0 || sn == 0) return PlayResult::UNSUPPORTED;
-    const Enqueue enqueue = spotify_enqueue({cmd.kind, cmd.uri}, sid, sn);
-    std::string udn = "x-rincon-queue:" + this->target_uuid_copy_() + "#0";
+    const Enqueue container = spotify_enqueue({cmd.kind, cmd.uri}, sid, sn);
     if (!this->request_(avt("RemoveAllTracksFromQueue"))) return PlayResult::FAILED;
-    // Large playlists block the speaker while it expands them (3,830 tracks:
-    // 18.7 s). A timeout here is not a failure: check the queue before retrying.
+
+    // Fast start: the learned first tracks play at once (1.1 s on the Roam 2),
+    // the background task appends the whole playlist and removes the duplicates.
+    if (cmd.kind == Kind::SPOTIFY_PLAYLIST && !cmd.first.empty()) {
+      bool queued = true;
+      for (const auto &track : cmd.first)
+        queued = queued && this->request_(add_to_queue(spotify_enqueue({Kind::SPOTIFY_TRACK, track.id}, sid, sn,
+                                                                       track.title)));
+      if (queued && this->start_queue_()) {
+        std::lock_guard<std::mutex> lock(this->mutex_);
+        this->append_ = {cmd.sequence, cmd.uri, container, cmd.first};
+        this->append_pending_ = true;
+        this->appending_ = true;
+        this->background_wake_.notify_one();
+        return PlayResult::OK;
+      }
+      ESP_LOGW(TAG, "Fast start failed; enqueueing the whole playlist");
+      if (!this->request_(avt("RemoveAllTracksFromQueue"))) return PlayResult::FAILED;
+    }
+
+    // Full enqueue: the speaker expands the whole container before it answers
+    // (3,830 tracks: ~18 s).
     std::string added;
-    if (!this->request_(add_to_queue(enqueue), &added, 120000)) {
+    if (!this->request_(add_to_queue(container), &added, 120000)) {
       ESP_LOGW(TAG, "Enqueue did not answer in time");
       return PlayResult::FAILED;
     }
-    if (!this->request_(set_uri(udn, ""))) return PlayResult::FAILED;
-    this->request_(avt("SetPlayMode", "<NewPlayMode>NORMAL</NewPlayMode>"));  // shuffle off: episodes from part 1
-    this->request_(avt("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>"));
-    return this->request_(pw_sonos::play()) ? PlayResult::OK : PlayResult::FAILED;
+    if (!this->start_queue_()) return PlayResult::FAILED;
+    if (cmd.kind == Kind::SPOTIFY_PLAYLIST) this->learn_start_(cmd.uri, 0);
+    return PlayResult::OK;
+  }
+
+  // Reads the playlist's first tracks from the queue, starting at `offset`.
+  std::vector<QueueTrack> read_queue_(uint32_t offset) {
+    std::string response;
+    if (!this->request_(browse_queue(offset, FAST_START_TRACKS), &response, 8000)) return {};
+    return parse_queue_tracks(response);
+  }
+
+  void learn_start_(const std::string &playlist, uint32_t offset) {
+    std::vector<QueueTrack> tracks = this->read_queue_(offset);
+    if (tracks.empty()) return;
+    for (const auto &track : tracks)
+      if (track.id.empty()) return;  // only Spotify tracks can be re-enqueued
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->learned_.emplace_back(playlist, std::move(tracks));
+  }
+
+  // Background task: append the whole playlist behind the fast-start tracks.
+  void append_rest_(const Append &job) {
+    const uint32_t started = esphome::millis();
+    const bool ok = this->request_(add_to_queue(job.container), nullptr, 120000);
+    ESP_LOGW(TAG, "Background append %s after %u ms", ok ? "done" : "failed",
+             static_cast<unsigned>(esphome::millis() - started));
+    if (!ok) return;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      if (this->play_sequence_ != job.sequence) return;  // a newer selection replaces this queue
+    }
+    const uint32_t n = job.first.size();
+    const std::vector<QueueTrack> appended = this->read_queue_(n);
+    bool same = appended.size() == n;
+    for (size_t i = 0; same && i < n; i++) same = appended[i].id == job.first[i].id;
+    if (same) {
+      this->request_(remove_track_range(n + 1, n), nullptr, 8000);
+    } else {
+      // The playlist changed since it was learned: keep the queue, store the new start.
+      ESP_LOGW(TAG, "Playlist start changed; relearning");
+      this->learn_start_(job.playlist, n);
+    }
   }
 
   std::string target_uuid_copy_() {
@@ -336,11 +525,18 @@ class Client {
 
   // Returns true while the speaker plays (faster polling).
   bool poll_() {
+    {
+      // The speaker answers late while it appends; keep the command task free
+      // for volume and transport and show the last state meanwhile.
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      if (this->appending_) return true;
+    }
     std::string transport, position, volume;
     const bool ok = this->request_(avt("GetTransportInfo"), &transport) &&
                     this->request_(avt("GetPositionInfo"), &position) &&
                     this->request_(rc("GetVolume"), &volume);
     std::lock_guard<std::mutex> lock(this->mutex_);
+    if (!ok && this->appending_) return true;  // append started meanwhile: speaker busy, not gone
     Snapshot next = this->snapshot_;
     next.reachable = ok;
     if (ok) {
@@ -381,16 +577,25 @@ class Client {
   }
 
   std::mutex mutex_;
-  std::condition_variable wake_;
+  std::condition_variable wake_;             // command task
+  std::condition_variable background_wake_;  // background task
   std::deque<Command> queue_;
   Snapshot snapshot_;
   TaskHandle_t task_{nullptr};
+  TaskHandle_t background_task_{nullptr};
   uint32_t play_sequence_{0};
-  // Configuration (mutex) and task-owned state.
+  Append append_;
+  bool append_pending_{false};
+  bool appending_{false};  // background append running: new playlists wait
+  std::deque<std::pair<std::string, std::vector<QueueTrack>>> learned_;  // to persist (loop thread)
+  // Configuration (mutex).
   std::string target_uuid_;
   uint32_t sn_{0};
-  uint32_t sid_fallback_{9};
+  uint32_t sid_{9};
+  // Speaker address (host_mutex_); both tasks use it.
+  std::mutex host_mutex_;
   std::string host_;
+  // Command-task state.
   std::string station_;
   std::string station_uri_;
 };
