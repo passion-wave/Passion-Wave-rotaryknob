@@ -197,3 +197,6 @@ Folgerungen:
   Hintergrund in Blöcken nachladen (`AddMultipleURIsToQueue`). Kleine Inhalte
   wie Alben bleiben beim direkten Container-Einreihen.
 - Skripte melden jetzt den UPnP-Fehlercode statt eines Python-Tracebacks.
+- **Hörbarkeit:** „Die drei ??? Kids“ über `sn=5` vom Produkteigentümer am
+  4.12.2026 hörbar bestätigt. Damit ist Spotify über Sonos direkt auch
+  akustisch nachgewiesen.
