@@ -1,14 +1,22 @@
-# Firmware and integration 4.0.0-beta.2
+# Firmware and integration 4.0.0-beta.3
 
-Buddy Day and Night share one saved choice between four weather avatars. The
-Orbit media picker uses the active profile’s dialog style, opens categories
-directly and preserves the visible list position while loading more results.
-Titles and artists occupy separate rows.
+This candidate advances the integration and both processors to the same
+release version for the customer OTA test from `4.0.0-beta.2`.
 
-The Bridge and Home Assistant carry a playback request ID so that late
-responses cannot resolve a later selection at the same catalog position.
-Older installations continue to use their existing completion action.
+## Repository scope
 
-See the [Buddy and media test catalog](docs/orbit-buddy-media-test-catalog.md)
-for test cases and the Control receipt for automated qualification. Record live
-transport, direct physical observations and release gates separately.
+- Role: S3, Bridge and Home Assistant implementation.
+- Runtime/channel metadata: `VERSION` and the Control release contract.
+- OIDs, toolchain digests, gate durations and payload hashes: generated release receipt.
+
+## Automated evidence
+
+Run the channel pipeline and attach the resulting receipt. Do not paste or
+manually transcribe checksums; promotion verifies the receipt bytes directly.
+
+## Manual acceptance
+
+The logical Home Assistant entry must finish the Bridge update and reconnect
+before it updates the display. Verify both reported processor versions and
+their connectivity, then check the display and restore Buddy Night. The
+podcast start and media recovery findings from the previous beta remain open.
