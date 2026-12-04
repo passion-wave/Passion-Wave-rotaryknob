@@ -200,3 +200,10 @@ Folgerungen:
 - **Hörbarkeit:** „Die drei ??? Kids“ über `sn=5` vom Produkteigentümer am
   4.12.2026 hörbar bestätigt. Damit ist Spotify über Sonos direkt auch
   akustisch nachgewiesen.
+
+## 2026-12-04 · Schritt 10: Entscheidung E7 – Gruppen
+
+Der Produkteigentümer entscheidet: Ist der Ziel-Lautsprecher Mitglied einer
+Sonos-Gruppe, löst der Knob nur diesen Lautsprecher heraus und spielt dann.
+Andere Räume bleiben unverändert. Eingetragen als E7 in der
+[Analyse](v41-dual-route-analysis.md).

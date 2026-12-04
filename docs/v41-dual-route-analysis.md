@@ -107,6 +107,7 @@ Welcher Weg dahinter liegt, sehen sie nicht.
 | E4 | Spotify auf Sonos über UPnP mit `sn` verfolgen (D10)? | **Spotify muss über Music Assistant und über Sonos spielbar sein.** | Beide Wege sind Pflicht. Kein Rückfall auf „nur Radio“. Scheitert der `sn`-Weg im Proof of Concept, wird ein anderer Sonos-Weg für Spotify gesucht, statt den Umfang zu kürzen. |
 | E5 | Spotify-Zugang für die Suche (D9)? | **Ja, direkter Spotify-Zugang für die Suche.** | Der Knob sucht direkt über die Spotify Web API, auf beiden Wegen gleich. Damit gibt es eine Suche und eine Trefferliste für beide Wege, auch einzelne Titel. Offen bleibt die Tokenbeschaffung (siehe unten). |
 | E6 | Partitionstabelle für lokale Cover ändern (D14)? | **Nein.** Zuerst Cover im PSRAM zwischenspeichern. | Partitionstabelle bleibt, OTA-Kompatibilität bleibt erhalten. Cover werden nach Neustart neu geladen. |
+| E7 | Ziel-Lautsprecher ist Mitglied einer Sonos-Gruppe (Befund Schritt 9)? | **Herauslösen** | Vor jedem Abspielen prüft der Sonos-Client die Gruppe. Folgt das Ziel einem Koordinator, wird nur das Ziel per `BecomeCoordinatorOfStandaloneGroup` herausgelöst. Andere Räume bleiben unverändert. |
 
 ### Folgefrage zu E5: Herkunft des Spotify-Tokens
 
