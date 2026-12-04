@@ -69,3 +69,27 @@ Nur lesende Abfragen vom Mac (SSDP, Gerätebeschreibung, `GetTransportInfo`,
 
 Offen für A1 Teil 2: Radio-Stream und Spotify-Playlist mit `sn` schreibend auf
 einem Sonos abspielen, dieselbe Spotify-URI über MA abspielen.
+
+## 2026-12-04 · Schritt 5: A1 Teil 2 – Radio auf Sonos abgespielt
+
+Freigegeben vom Produkteigentümer. Ziel: Sonos Roam 2 (allein in seiner
+Gruppe, Koordinator), Lautstärke für den Test auf 12 begrenzt. Sender aus dem
+Radio-Browser-Verzeichnis (Suche „teddy“, Land DE), also derselbe Weg wie später
+im Webinterface. Skript: `tools/sonos_poc/sonos_radio_test.py <sonos-ip>`.
+
+| Variante | Sender | Befehle angenommen | `PLAYING` nach | Position läuft | Sendername in Sonos | Streamtitel |
+| --- | --- | --- | --- | --- | --- | --- |
+| HTTPS-URL direkt | Radio Teddy Classics | 55 ms | 0,9 s | ja | ja (aus unseren Metadaten) | nein |
+| HTTP mit `x-rincon-mp3radio://` | Radio Teddy Kinder Disco | 1.315 ms | 4,0 s | ja | ja | **ja** |
+| HTTP-URL direkt | Radio Teddy Kinder Disco | 317 ms | 2,5 s | ja | ja | nein |
+
+- Wiederherstellung per Rücklesen bestätigt: Zustand, Lautstärke, Stummschaltung,
+  Quell-URI und Metadaten exakt wie vorher.
+- Folgerung für den Sonos-Client: MP3-Streams mit `x-rincon-mp3radio://` und
+  ohne Schema-Präfix setzen, weil nur so der laufende Titel geliefert wird.
+  Die direkte URL bleibt als Rückfall. Sendername immer als DIDL-Metadaten
+  mitsenden.
+- **Hörbarkeit:** technisch belegt (Zustand `PLAYING`, fortlaufende Position),
+  vom Produkteigentümer noch nicht bestätigt.
+- Noch offen: AAC- und HLS-Sender, Verhalten im Standby, Lautsprecher in einer
+  Gruppe als Mitglied statt Koordinator.
