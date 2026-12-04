@@ -19,10 +19,24 @@ Tokenverbrauch der Sitzung: [v41-token-log.md](v41-token-log.md).
 
 - Brainstorming unverändert abgelegt:
   [v41-kinder-puck-framework.md](v41-kinder-puck-framework.md).
-- Abgleich mit V4 (`4.0.0-beta.5`) und der Spotify-Edition (`0.1.0-dev.22`):
+- Abgleich mit V4 (`4.0.0-beta.5`), ursprünglich zusätzlich mit dem Repository
+  `Passion-Wave-rotaryknob-spotify` (in Schritt 2 entfernt):
   [v41-dual-route-analysis.md](v41-dual-route-analysis.md). 20 Diskrepanzen,
   davon 9 mit Schwere A (zwei nur bedingt), dazu sechs offene Entscheidungen E1–E6.
 - Wichtigste Befunde: Konfigurationshoheit liegt heute in HA (D3). Der S3 hat
   keine Anwendungs-Netzwerkoberfläche (D2) und keine Dateisystem-Partition
   (D14). Spotify über Sonos mit `sn` ist bisher nirgends getestet (D10).
 - Nächster Schritt: Entscheidungen E1–E6, dann Proof of Concept A1.
+
+## 2026-12-04 · Schritt 2: Grundlage korrigiert
+
+- Der Produkteigentümer stellt klar: `Passion-Wave-rotaryknob-spotify` ist ein
+  altes Projekt und wird ignoriert. Grundlage ist allein dieses Repository.
+- Verifiziert: `codex/v4-onboarding-pair` (`1849985`, `4.0.0-beta.5`) ist der
+  neueste 4.0-Stand, lokal gleich `origin`. Er enthält alle älteren V4-Branches
+  (`v4-hil`, `v4-orbit-ui`, `v4-wohnzimmer`, `wohnzimmer-4.0.0-beta.4`).
+- Analyse ohne das alte Repository neu geschrieben. Entfernt wurden die
+  daraus stammenden Belege (Sonos-Radiotest am Roam 2, Spotify-Connect-Befund,
+  Spotify-Quotenangaben, HTTPS-Onboarding, Code-Übernahme). Diese Punkte sind
+  jetzt als „im V4-Projekt nicht nachgewiesen“ geführt und gehören in den
+  Proof of Concept A1. Anzahl und Schwere der Diskrepanzen bleiben gleich.
