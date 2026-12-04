@@ -78,6 +78,7 @@ interval:
           if (!s.reachable) {
             id(media_ui_dirty) = true;
             id(refresh_media_ui_if_needed).execute();
+            id(refresh_ui_next_media_runtime).execute();
             return;
           }
 
@@ -138,3 +139,4 @@ interval:
           if (s.learned_sn >= 0) ESP_LOGD("pw_sonos", "Spotify account on speaker: sn=%d", s.learned_sn);
           id(media_ui_dirty) = true;
           id(refresh_media_ui_if_needed).execute();
+          id(refresh_ui_next_media_runtime).execute();  // Orbit media page, as the bridge does

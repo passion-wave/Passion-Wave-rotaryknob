@@ -57,7 +57,7 @@ class Client {
 
   void start() {
     if (this->task_ != nullptr) return;
-    xTaskCreatePinnedToCore(&Client::task_entry_, "pw_sonos", 8192, this, 2, &this->task_, 0);
+    xTaskCreatePinnedToCore(&Client::task_entry_, "pw_sonos", 10240, this, 2, &this->task_, 0);
   }
 
   bool ready() {
@@ -240,17 +240,10 @@ class Client {
     return status == 200;
   }
 
-  // Spotify service id from the speaker; falls back to the configured value.
-  uint32_t spotify_sid_() {
-    if (this->sid_ != 0) return this->sid_;
-    std::string services;
-    if (this->request_(soap(MUSIC_SERVICES_PATH, "MusicServices", "ListAvailableServices", ""), &services, 6000,
-                       96 * 1024)) {
-      this->sid_ = find_service_id(xml_unescape(services));
-    }
-    if (this->sid_ == 0) this->sid_ = this->sid_fallback_;
-    return this->sid_;
-  }
+  // Spotify service id. ListAvailableServices is not read on the device: its
+  // answer (~100 KB) exceeds the free heap and aborted the S3 (step 15). The
+  // id is learned on the host (tools/sonos_poc) and configured.
+  uint32_t spotify_sid_() { return this->sid_fallback_; }
 
   // E7: a grouped target leaves its group before it plays.
   bool ensure_standalone_() {
@@ -397,7 +390,6 @@ class Client {
   std::string target_uuid_;
   uint32_t sn_{0};
   uint32_t sid_fallback_{9};
-  uint32_t sid_{0};
   std::string host_;
   std::string station_;
   std::string station_uri_;

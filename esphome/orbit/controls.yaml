@@ -382,11 +382,17 @@ script:
           const bool bridge = id(dual_mcu_ha_bridge_ready);
           const bool demo = id(demo_mode_active);
           const uint32_t now = millis();
-          if ((!bridge && !demo) || id(display_sleeping)) {
+          // 4.1: a direct media route (Sonos) carries volume without the bridge.
+          const bool route = media_route::ready();
+          if ((!bridge && !demo && !route) || id(display_sleeping)) {
             id(light_pending_brightness_sync) = false;
             id(orbit_kelvin_pending) = false;
             id(media_pending_volume_sync) = false;
             return;
+          }
+          if (!bridge && !demo) {
+            id(light_pending_brightness_sync) = false;
+            id(orbit_kelvin_pending) = false;
           }
           if (id(orbit_opt_light_active) && id(light_pending_brightness_sync) &&
               orbit::due(now, id(light_sync_deadline_ms))) {
