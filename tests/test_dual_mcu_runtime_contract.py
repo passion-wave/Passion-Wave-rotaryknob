@@ -148,7 +148,7 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("MEDIA_PRESENTATION_BEGIN", protocol)
         self.assertIn("MEDIA_PRESENTATION_COMMIT", protocol)
         self.assertIn("id: queue_bridge_media_presentation", BRIDGE)
-        self.assertIn("id(bridge_api_connected) ? 0x07 : 0x00", BRIDGE)
+        self.assertIn("(frame.payload[1] & 0x04) != 0", S3)
 
         commit = S3.split(
             "case dual_mcu::MessageType::MEDIA_PRESENTATION_COMMIT:", 1
@@ -359,6 +359,15 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("mutation_lock", worker)
         self.assertIn('"enqueue": "replace"', execute)
         self.assertIn("_async_wait_for_track", execute)
+
+    def test_new_playback_results_match_the_request_as_well_as_the_row(self) -> None:
+        self.assertIn("(frame.payload[1] & 0x08) != 0", S3)
+        handler = S3.split("case dual_mcu::MessageType::MEDIA_LIBRARY_PLAY_RESULT:", 1)[1]
+        handler = handler.split("case dual_mcu::MessageType::LIBRARY_PAGE_FETCH_RESULT:", 1)[0]
+        self.assertIn("frame.length == 4 || frame.length == 6", handler)
+        self.assertIn("id(media_selection_request_id) == request", handler)
+        self.assertIn("if (request == 0) id(media_selection_accept_settle).execute()", handler)
+        self.assertIn("id(bridge_play_pending_request) != request", BRIDGE)
 
     def test_normal_mode_uses_event_updates_with_fifteen_minute_guard(self) -> None:
         self.assertIn("timedelta(minutes=15)", INTEGRATION)
