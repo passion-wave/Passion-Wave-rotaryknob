@@ -1,21 +1,14 @@
-# Firmware and integration 4.0.0-beta.1
+# Firmware and integration 4.0.0-beta.2
 
-Orbit brings Glass, Drive, Precision, Hearth and Buddy to the RotaryKnob in
-Day and Night. The display retains the V3 light, media, weather, timer, alarm,
-radar, photos and house routes. Kelvin is available for assigned lights that
-report a colour-temperature range.
+Buddy Day and Night share one saved choice between four weather avatars. The
+Orbit media picker uses the active profile’s dialog style, opens categories
+directly and preserves the visible list position while loading more results.
+Titles and artists occupy separate rows.
 
-The knob applies continuous edits immediately on screen and sends the latest
-value after 250 milliseconds without rotation. Buddy enforces its local
-brightness and volume bounds and limits indirect commands. Home Assistant
-keeps the existing V3 runtime envelope and sends Orbit capabilities only to
-Bridges that advertise the additional action.
+The Bridge and Home Assistant carry a playback request ID so that late
+responses cannot resolve a later selection at the same catalog position.
+Older installations continue to use their existing completion action.
 
-## Test evidence
-
-- The browser reference generates 80 RGB565 frames from the supplied simulator.
-- The Home Assistant suite runs the V3 runtime-envelope and V4 Kelvin tests.
-- Consult the Control receipt for the supported ESPHome configurations, binary
-  hashes and automated distribution checks.
-- Physical colour, input, rendered transition and live adoption checks are
-  tracked independently from automated checks.
+See the [Buddy and media test catalog](docs/orbit-buddy-media-test-catalog.md)
+for test cases and the Control receipt for automated qualification. Record live
+transport, direct physical observations and release gates separately.
