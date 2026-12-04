@@ -207,3 +207,16 @@ Der Produkteigentümer entscheidet: Ist der Ziel-Lautsprecher Mitglied einer
 Sonos-Gruppe, löst der Knob nur diesen Lautsprecher heraus und spielt dann.
 Andere Räume bleiben unverändert. Eingetragen als E7 in der
 [Analyse](v41-dual-route-analysis.md).
+
+## 2026-12-04 · Schritt 11: Arbeitsort auf `Documents/GitHub` verlegt
+
+- Vorgabe des Produkteigentümers: Das Projekt liegt immer unter
+  `Documents/GitHub/Passion-Wave-rotaryknob`, damit es von dort sauber gepusht
+  werden kann.
+- Temporärer Worktree `temp/pw-v4.1-alpha` entfernt. Der Haupt-Checkout steht
+  jetzt auf `codex/v4.1-alpha` (vorher `codex/release-3.0.1-beta.7`).
+- Token-Logger als `tools/claude_token_log.py` ins Repository übernommen und
+  mit dem neuen Pfad neu gestartet.
+- Noch nicht gepusht. Im Haupt-Checkout liegen ältere, nicht versionierte
+  3.0-Manifeste unter `release/public/`. Sie gehören nicht zu 4.1 und werden
+  beim Push nicht mitgenommen.

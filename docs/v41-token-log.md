@@ -1,6 +1,6 @@
 # 4.1-alpha session token log
 
-Generated every five minutes from the Claude Code session transcript
+Generated every five minutes by `tools/claude_token_log.py` from the Claude Code session transcript
 (`message.usage` per API response). Account quota and remaining plan
 budget are not exposed to the session; check them with `/usage` in the
 client. *Context* is the prompt size of the latest request.
