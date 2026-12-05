@@ -91,6 +91,22 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | `docs/v41-token-log.md` | `generated` | Session token usage, appended every five minutes. |
 <!-- docs-index:end -->
 
+## Product-owner input during development
+
+Whenever a development task needs information, a decision or a physical
+action from the product owner (also small ones such as turning a USB plug, and
+also when the question is already in the chat):
+
+1. Write the request on the Home Assistant dashboard page `claude-auftraege`
+   (view `jetzt`, sidebar "Claude"): numbered steps, expected result and how
+   to answer. When nothing is pending, the page says so.
+2. Send one short push through the product owner's Home Assistant mobile-app
+   notify service, with `url` and `clickAction` set to
+   `/claude-auftraege/jetzt` so a tap opens that page.
+
+One push per request, not for progress updates. The notify service name is
+local configuration and stays out of tracked files.
+
 ## Change handoff
 
 Report the affected processor/integration, exact checks run, receipt or input

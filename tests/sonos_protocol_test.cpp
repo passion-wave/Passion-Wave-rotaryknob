@@ -95,7 +95,7 @@ int main() {
 
   // Learn mode: Sonos-app playback has sn, Spotify Connect has none.
   CHECK_EQ(learned_account("x-sonos-spotify:spotify%3atrack%3a7xWvRVssTTECvWCDNgCzSH?sid=9&flags=8232&sn=5"), 5);
-  CHECK_EQ(learned_account("x-sonos-vli:RINCON_0000000000001400:2,spotify:f070c792218e9fc212f3e00a437e745e"), -1);
+  CHECK_EQ(learned_account("x-sonos-vli:RINCON_0000000000001400:2,spotify:00000000000000000000000000000000"), -1);
   CHECK_EQ(learned_account("x-rincon-mp3radio://example/stream.mp3"), -1);
 
   // Service discovery from ListAvailableServices.
