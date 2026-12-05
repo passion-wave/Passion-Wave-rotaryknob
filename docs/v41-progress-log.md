@@ -437,3 +437,21 @@ gemessen, weil das Webinterface zusätzlichen internen Speicher braucht.
 **A2 abgeschlossen.** Offen bleibt aus A2 nur: Eine lautere Einstellung aus
 der Sonos-App regelt der Knob noch nicht auf das Profil-Limit herunter.
 Nächster Schritt: A3.
+
+## 2026-12-05 · Schritt 19: A3 Bestandsaufnahme – Freigaben und Katalog
+
+Geprüft (nur lesend): HA-Integration `passion_wave`, Optionen der echten
+HA-Instanz, gepinntes HA-Image 2026.11.2, Testkatalog in `sonos-route.yaml`.
+
+| Befund | Beleg | Folge für A3 |
+| --- | --- | --- |
+| HA speichert je Kategorie nur URIs, ohne Titel und Cover (`visible_*`, `excluded_*`, `*_approval_mode`) | `const.py`, `media.py` (`MediaApproval`) | Titel und Cover müssen bei der Migration aus MA geholt werden. |
+| Echte Instanz: zwei Knobs, Playlists nur als bibliothekslokale MA-URIs (`library://playlist/<n>`), 15 bzw. 19 Einträge; Radio und Podcasts nur mit dem alten Platzhalter `__all__` | `core.config_entries`, nur Formen gezählt | Ohne Auflösung ist keine Freigabe auf dem Sonos-Weg nutzbar. `__all__` ergibt heute eine leere Liste (`configured_media_uris`), es gibt also nichts zu migrieren. Kein Knob nutzt den Ausnahmemodus. |
+| Der HA-Dienst `music_assistant.get_library` liefert Name, Bild und `library://`-URI, aber keine Provider-Zuordnung | Aufruf über den HA-MCP | Die Spotify-ID kommt darüber nicht. |
+| Die MA-Integration stellt ihren Client als `entry.runtime_data.mass` bereit. `mass.music.get_item_by_uri()` liefert `provider_mappings` mit `provider_domain` und `item_id`. | HA-Image 2026.11.2, `music_assistant/__init__.py`, `music_assistant_client` | Die Migration kann in der HA-Integration jede `library://`-URI in eine `spotify:`-URI auflösen. Das ist eine interne API und braucht einen Versionstest. |
+| Cover der MA-Playlists sind Spotify-URLs (`mosaic.scdn.co`, `i.scdn.co`) | `get_library` | Auf beiden Wegen direkt nutzbar (PSRAM-Cache, E6). |
+| Der Knob-Katalog besteht heute aus vier Testeinträgen in `sonos-route.yaml`, die in die V4-Picker-Caches geschrieben werden (Name, URI, Typ) | `sonos-route.yaml` | A3 ersetzt sie durch den gespeicherten Katalog. |
+| Speicher auf dem S3: NVS 444 KB, die JSON-Bibliothek ist bereits gelinkt | `factory-s3-partitions.csv`, `rotaryknob-s3-ui-core.yaml` | Ein Katalog mit ~100 Einträgen (~20 KB) braucht keine neue Partition und kaum zusätzlichen App-Flash. |
+
+Vorschlag und offene Entscheidungen: siehe Chat vom 5.12., Übernahme in
+`v41-dual-route-analysis.md` nach Entscheidung.
