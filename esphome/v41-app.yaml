@@ -16,6 +16,7 @@ esphome:
     - pw_sonos_protocol.h
     - pw_sonos.h
     - pw_web_ui.h
+    - pw_version.h
     - pw_web.h
   on_boot:
     - priority: -200
@@ -237,6 +238,10 @@ interval:
               case pw_web::Pending::UPDATE_INSTALL:
                 id(passion_wave_firmware_update)->perform(false);
                 break;
+              case pw_web::Pending::SHOW_QR:
+                id(pw_setup_overlay_until_ms) = millis() + 90000;
+                id(pw_setup_overlay_dismissed) = false;
+                break;
               case pw_web::Pending::REBOOT:
                 App.safe_reboot();
                 break;
@@ -251,9 +256,10 @@ interval:
               live.name = App.get_name();
               auto &u = *id(passion_wave_firmware_update);
               live.latest = u.update_info.latest_version;
-              live.update_state = u.state == update::UPDATE_STATE_AVAILABLE ? "available"
-                                : u.state == update::UPDATE_STATE_INSTALLING ? "installing"
-                                : u.state == update::UPDATE_STATE_NO_UPDATE ? "current" : "unknown";
+              const bool newer = pw_web::newer_version(live.latest, live.firmware);
+              live.update_state = u.state == update::UPDATE_STATE_INSTALLING ? "installing"
+                                : newer ? "available"
+                                : u.state == update::UPDATE_STATE_UNKNOWN ? "unknown" : "current";
               live.update_progress = u.update_info.has_progress ? static_cast<int>(u.update_info.progress) : -1;
               live.bridge = id(dual_mcu_ha_bridge_ready);
               live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
@@ -278,6 +284,12 @@ interval:
                   lv_qrcode_update(id(pw_setup_qr), url.c_str(), url.size());
                   lv_label_set_text(id(pw_setup_url), url.c_str());
                   lv_label_set_text(id(pw_setup_title), needs_setup ? "Einrichten" : "Eltern-Einstellungen");
+                }
+                // Orbit's root also lives on the top layer and is created later,
+                // so the overlay moves to the system layer above everything.
+                if (lv_obj_get_parent(id(pw_setup_overlay)) != lv_layer_sys()) {
+                  lv_obj_set_parent(id(pw_setup_overlay), lv_layer_sys());
+                  lv_obj_align(id(pw_setup_overlay), LV_ALIGN_CENTER, 0, 0);
                 }
                 lv_obj_clear_flag(id(pw_setup_overlay), LV_OBJ_FLAG_HIDDEN);
               } else {
@@ -305,6 +317,15 @@ interval:
 
             // Volume: same confirmation rules as the bridge runtime snapshot.
             if (s.volume_pct >= 0) {
+              // Profile limit also for changes from the Sonos app (children's
+              // profiles): turn a louder speaker back down, at most every 3 s.
+              const int limit = orbit::display.profile().volume_limit();
+              static uint32_t limited_at = 0;
+              if (limit < 100 && s.volume_pct > limit && millis() - limited_at > 3000) {
+                limited_at = millis();
+                media_route::volume(limit);
+                ESP_LOGW("pw41", "Speaker volume %d above profile limit %d: lowered", s.volume_pct, limit);
+              }
               const int confirmed = s.volume_pct;
               id(orbit_confirmed_volume) = confirmed;
               const bool waiting = id(media_volume_confirmation_pending) || id(media_pending_volume_sync);
@@ -363,21 +384,18 @@ interval:
             id(refresh_ui_next_media_runtime).execute();  // Orbit media page, as the bridge does
           }
 
-  # Five quick taps show the setup QR code again for 90 s (parents).
-  - interval: 40ms
-    then:
-      - lambda: |-
-          static bool was_down = false;
-          static uint32_t first_tap = 0;
-          static int taps = 0;
-          const bool down = !id(my_touchscreen)->get_touches().empty();
-          if (down && !was_down) {
-            const uint32_t now = millis();
-            if (taps == 0 || now - first_tap > 3000) { first_tap = now; taps = 0; }
-            if (++taps >= 5) {
-              taps = 0;
-              id(pw_setup_overlay_until_ms) = now + 90000;
-              id(pw_setup_overlay_dismissed) = false;
-            }
-          }
-          was_down = down;
+# Five quick taps show the setup QR code again for 90 s (parents). on_touch
+# fires at the start of every touch, for real fingers and HIL taps alike.
+touchscreen:
+  on_touch:
+    - lambda: |-
+        static uint32_t first_tap = 0;
+        static int taps = 0;
+        const uint32_t now = millis();
+        if (taps == 0 || now - first_tap > 4000) { first_tap = now; taps = 0; }
+        if (++taps >= 5) {
+          taps = 0;
+          ESP_LOGW("pw41", "Five taps: showing the setup QR code");
+          id(pw_setup_overlay_until_ms) = now + 90000;
+          id(pw_setup_overlay_dismissed) = false;
+        }

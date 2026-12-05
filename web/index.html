@@ -122,7 +122,8 @@ a{color:var(--accent)}
   <div class="card">
     <h2>Gerät</h2>
     <p class="sub" id="devText"></p>
-    <button class="ghost" id="rebootBtn">Neu starten</button>
+    <div class="row"><button class="ghost" id="qrBtn">QR-Code auf dem Knob zeigen</button><button class="ghost" id="rebootBtn">Neu starten</button></div>
+    <p class="sub">Der QR-Code bringt weitere Eltern auf diese Seite (90 Sekunden). Am Knob: fünfmal schnell auf den Bildschirm tippen.</p>
   </div>
 </section>
 </div>
@@ -144,7 +145,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j.error||r.status);
   return j;
 }
-const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',pin:'PIN falsch'};
+const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar'};
 const msg=e=>ERR[e.message]||('Fehler: '+e.message);
 
 function showLogin(){
@@ -284,6 +285,7 @@ $('#updCheck').onclick=async()=>{await api('update/check',{});toast('Suche nach 
 $('#updInstall').onclick=async()=>{if(!confirm('Update jetzt installieren? Der Knob startet danach neu.'))return;await api('update/install',{});toast('Update läuft …');const t=setInterval(()=>load().catch(()=>{}),4000);setTimeout(()=>clearInterval(t),300000)};
 $('#clientBtn').onclick=async()=>{try{await api('settings',{spotify_client_id:$('#clientId').value.trim()});toast('Gespeichert');await load()}catch(e){toast(msg(e))}};
 $('#newPinBtn').onclick=async()=>{try{const j=await api('pin',{pin:$('#newPin').value});token=localStorage.pwToken=j.token;$('#newPin').value='';toast('PIN geändert')}catch(e){toast(msg(e))}};
+$('#qrBtn').onclick=async()=>{try{await api('qr',{});toast('QR-Code wird 90 s angezeigt')}catch(e){toast(msg(e))}};
 $('#rebootBtn').onclick=async()=>{if(confirm('Knob neu starten?')){await api('reboot',{});toast('Startet neu …');setTimeout(load,12000)}};
 
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('main section[id^=tab-]').forEach(s=>s.classList.toggle('hidden',s.id!=='tab-'+b.dataset.tab))});

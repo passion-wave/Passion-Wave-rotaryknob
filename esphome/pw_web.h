@@ -19,6 +19,7 @@
 #include "pw_catalog.h"
 #include "pw_sonos.h"
 #include "pw_web_ui.h"
+#include "pw_version.h"
 
 namespace pw_web {
 
@@ -35,7 +36,9 @@ struct Live {
   bool bridge{false};
 };
 
-enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY };
+enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY, SHOW_QR };
+
+
 
 class Handler : public AsyncWebHandler {
  public:
@@ -121,10 +124,19 @@ class Handler : public AsyncWebHandler {
         this->play_id_ = id;
       }
       this->request_(Pending::PLAY);
-      return this->send_(req, 202, "{}");
+      return this->send_(req, 200, "{}");
     }
     if (post && path == "/api/update/check") return this->accept_(req, Pending::UPDATE_CHECK);
-    if (post && path == "/api/update/install") return this->accept_(req, Pending::UPDATE_INSTALL);
+    if (post && path == "/api/update/install") {
+      bool newer;
+      {
+        std::lock_guard<std::mutex> lock(this->mutex_);
+        newer = newer_version(this->live_.latest, this->live_.firmware);
+      }
+      if (!newer) return this->send_(req, 409, "{\"error\":\"no_newer_version\"}");
+      return this->accept_(req, Pending::UPDATE_INSTALL);
+    }
+    if (post && path == "/api/qr") return this->accept_(req, Pending::SHOW_QR);
     if (post && path == "/api/reboot") return this->accept_(req, Pending::REBOOT);
     return this->send_(req, 404, "{\"error\":\"not_found\"}");
   }
@@ -152,7 +164,7 @@ class Handler : public AsyncWebHandler {
   }
   void accept_(AsyncWebServerRequest *req, Pending p) {
     this->request_(p);
-    this->send_(req, 202, "{}");
+    this->send_(req, 200, "{}");
   }
   void request_(Pending p) { this->pending_.store(p); }
 
