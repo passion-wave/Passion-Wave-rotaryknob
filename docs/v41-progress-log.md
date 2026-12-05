@@ -599,3 +599,17 @@ Befunde bei der Kopplung:
 Offen aus diesem Schritt: Senderlogos im WebP-Format (z. B. CHILLOUT ANTENNE)
 zeigt der Knob nicht, er dekodiert nur JPEG und PNG. Die Update-Prüfung meldet
 auf dem Alpha-Kanal 3.0.1-beta.6 als „latest“.
+
+## 2026-12-05 · Schritt 25: Darstellung im Webinterface, Weg aus Buddy
+
+Wunsch des Produkteigentümers: Wie kommt man aus Buddy wieder zu den anderen
+Stilen? Befund: Der Stil war nur die Home-Assistant-Entität „RotaryKnob Orbit
+Profile“. In Sonos Direkt gab es keinen Weg zurück, am Knob selbst auch nicht.
+
+| Teil | Umsetzung |
+| --- | --- |
+| Webinterface | Karte „Darstellung“ im Tab „Gerät“: fünf Stile mit Beispielbild, der aktive ist markiert. Liegt hinter der Eltern-PIN, ein Kind kommt also nicht allein aus Buddy. |
+| Beispielbilder | Wetterseite je Stil aus dem Orbit-Simulator (`tools/render-orbit-reference.mjs`), 144 px WebP in `web/themes/`, von `tools/build-web-ui.py` als Data-URI eingebettet (zusammen 11,5 KB). |
+| API | `POST /api/settings {"theme": 0–4}`; `/api/status` meldet `theme`. Die Hauptschleife setzt das Profil, Tag oder Nacht bleibt. |
+| Website | Abschnitt „6. Display style“ mit den Bildern, Hilfe „How do I get out of Buddy?“ (fünfmal tippen → QR-Code → PIN → Gerät → Darstellung). |
+| Release | Der laufende Kandidaten-Build wurde abgebrochen; 4.1.0-alpha.1 war nicht veröffentlicht und wird mit dieser Funktion neu gebaut. |

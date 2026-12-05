@@ -4,6 +4,7 @@
   tools/build-web-ui.py          write the header
   tools/build-web-ui.py --check  fail if the header is stale
 """
+import base64
 import gzip
 import hashlib
 import sys
@@ -14,8 +15,19 @@ SRC = ROOT / "web/index.html"
 OUT = ROOT / "esphome/pw_web_ui.h"
 
 
+def inline_themes(html: str) -> str:
+    """Replace __THEME_<name>__ with web/themes/<name>.webp as a data URI."""
+    for image in sorted((ROOT / "web/themes").glob("*.webp")):
+        data = base64.b64encode(image.read_bytes()).decode()
+        html = html.replace(f"__THEME_{image.stem}__", f"data:image/webp;base64,{data}")
+    if "__THEME_" in html:
+        sys.exit("web/index.html names a theme image that web/themes/ does not have")
+    return html
+
+
 def render() -> str:
     html = "\n".join(line.strip() for line in SRC.read_text().splitlines() if line.strip())
+    html = inline_themes(html)
     data = gzip.compress(html.encode(), compresslevel=9, mtime=0)
     etag = hashlib.sha256(data).hexdigest()[:16]
     rows = [", ".join(f"0x{b:02x}" for b in data[i:i + 20]) for i in range(0, len(data), 20)]

@@ -257,6 +257,12 @@ interval:
               default:
                 break;
             }
+            // Theme from the page; day or night stays as it is.
+            if (const int theme = pw_web::handler->take_theme(); theme >= 0) {
+              auto call = id(orbit_profile_control).make_call();
+              call.set_index(theme * 2 + (orbit::display.profile().day() ? 1 : 0));
+              call.perform();
+            }
             static uint32_t live_at = 0;
             if (millis() - live_at > 1000) {
               live_at = millis();
@@ -271,6 +277,7 @@ interval:
                                 : u.state == update::UPDATE_STATE_UNKNOWN ? "unknown" : "current";
               live.update_progress = u.update_info.has_progress ? static_cast<int>(u.update_info.progress) : -1;
               live.bridge = id(dual_mcu_ha_bridge_ready);
+              live.theme = orbit::display.profile().theme();
               live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
               if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
                 for (auto &ip : wifi::global_wifi_component->get_ip_addresses()) {

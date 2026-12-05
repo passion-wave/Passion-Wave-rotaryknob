@@ -33,8 +33,10 @@ using pw_catalog::store;
 struct Live {
   std::string firmware, latest, update_state, ip, name, ha;
   int update_progress{-1};
+  int theme{-1};  // Orbit theme: 0 Glass, 1 Drive, 2 Precision, 3 Hearth, 4 Buddy
   bool bridge{false};
 };
+static constexpr int THEMES = 5;
 
 enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY, SHOW_QR };
 
@@ -150,6 +152,8 @@ class Handler : public AsyncWebHandler {
     }
     return p;
   }
+  // Theme chosen on the page (behind the PIN, so only parents leave Buddy).
+  int take_theme() { return this->theme_request_.exchange(-1); }
   void set_live(const Live &live) {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->live_ = live;
@@ -256,7 +260,7 @@ class Handler : public AsyncWebHandler {
              ",\"ip\":\"" + this->live_.ip + "\",\"ha\":\"" + json_escape(this->live_.ha) + "\",\"bridge\":" +
              (this->live_.bridge ? "true" : "false") + ",\"update\":{\"latest\":\"" + json_escape(this->live_.latest) +
              "\",\"state\":\"" + json_escape(this->live_.update_state) + "\",\"progress\":" +
-             std::to_string(this->live_.update_progress) + "}";
+             std::to_string(this->live_.update_progress) + "},\"theme\":" + std::to_string(this->live_.theme);
     }
     return out + "}";
   }
@@ -315,6 +319,11 @@ class Handler : public AsyncWebHandler {
             settings.speaker_name = o["speaker_name"] | "";
           }
         }
+        if (o["theme"].is<int>()) {
+          const int theme = o["theme"].as<int>();
+          ok = ok && theme >= 0 && theme < THEMES;
+          if (ok) this->theme_request_.store(theme);
+        }
         if (o["spotify_client_id"].is<const char *>()) {
           const std::string id = o["spotify_client_id"].as<const char *>();
           ok = ok && id.size() <= 64;
@@ -354,6 +363,7 @@ class Handler : public AsyncWebHandler {
   bool scanning_{false};
   uint32_t scan_done_at_{0};
   std::atomic<Pending> pending_{Pending::NONE};
+  std::atomic<int> theme_request_{-1};
 };
 
 inline Handler *handler = nullptr;
