@@ -15,7 +15,6 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -71,97 +70,105 @@ inline void nvs_erase(const char *key) {
   nvs_close(h);
 }
 
-// Parse catalog JSON into validated, de-duplicated items. Invalid entries are
-// counted in *rejected, not fatal.
-inline bool parse_items(const char *data, size_t len, std::vector<Item> *items, int *rejected) {
-  *rejected = 0;
-  if (len == 0 || len > MAX_JSON) return false;
-  JsonDocument doc = esphome::json::parse_json(reinterpret_cast<const uint8_t *>(data), len);
-  JsonArray array = doc["items"].as<JsonArray>();
-  if (array.isNull()) return false;
-  std::set<std::string> seen;
-  for (JsonObject o : array) {
-    if (items->size() >= MAX_ITEMS) {
-      (*rejected)++;
-      continue;
-    }
-    Item item{o["id"] | "", o["kind"] | "", o["title"] | "", o["cover"] | "", o["stream"] | "",
+inline Item item_from(JsonObject o) {
+  return Item{o["id"] | "", o["kind"] | "", o["title"] | "", o["cover"] | "", o["stream"] | "",
               static_cast<uint8_t>(o["routes"] | 0)};
-    if (!validate(item).empty() || !seen.insert(item.id).second) {
-      (*rejected)++;
-      continue;
-    }
-    items->push_back(std::move(item));
-  }
-  return true;
 }
+
+// Builds canonical catalog JSON in PSRAM, one entry at a time. CONFIG_SPIRAM_
+// USE_CAPS_ALLOC keeps plain malloc internal, so no list of all entries is
+// ever held as std::string objects.
+class Writer {
+ public:
+  Writer() { this->out_ = "{\"v\":1,\"items\":["; }
+  // Returns "" or why the entry was refused.
+  std::string add(Item item) {
+    std::string error = validate(item);
+    if (!error.empty()) return error;
+    if (this->count_ >= MAX_ITEMS) return "limit";
+    const std::string key = "{\"id\":\"" + json_escape(item.id) + "\"";
+    if (this->out_.find(key.c_str()) != pstring::npos) return "duplicate";
+    if (this->count_++) this->out_.push_back(',');
+    append_json(this->out_, item);
+    return "";
+  }
+  pstring finish() { return this->out_ + "]}"; }
+  size_t count() const { return this->count_; }
+
+ private:
+  pstring out_;
+  size_t count_{0};
+};
 
 class Store {
  public:
   void load() {
     pstring text;
-    std::vector<Item> items;
-    int rejected = 0;
-    if (nvs_read("catalog", &text) && parse_items(text.data(), text.size(), &items, &rejected)) {
-      this->set_(items, false);
-      ESP_LOGI(CTAG, "Catalog loaded: %u entries", static_cast<unsigned>(items.size()));
-    }
+    int count = 0, rejected = 0;
+    if (nvs_read("catalog", &text) && this->replace_(text.data(), text.size(), &count, &rejected, false))
+      ESP_LOGI(CTAG, "Catalog loaded: %d entries", count);
   }
 
   // Replace the whole catalog (import, migration, web save).
   bool replace(const char *data, size_t len, int *count, int *rejected) {
-    std::vector<Item> items;
-    if (!parse_items(data, len, &items, rejected)) return false;
-    *count = static_cast<int>(items.size());
-    return this->set_(items, true);
+    return this->replace_(data, len, count, rejected, true);
   }
 
-  bool add(Item item, std::string *error) {
-    *error = validate(item);
-    if (!error->empty()) return false;
-    std::vector<Item> items = this->items();
-    for (const auto &existing : items) {
-      if (existing.id == item.id) {
-        *error = "duplicate";
-        return false;
-      }
+  // Calls f(const Item &) for every entry, in order, one at a time.
+  template<class F> void for_each(F f) const {
+    pstring copy;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      copy = this->json_;
     }
-    if (items.size() >= MAX_ITEMS) {
-      *error = "limit";
-      return false;
+    if (copy.empty()) return;
+    JsonDocument doc = esphome::json::parse_json(reinterpret_cast<const uint8_t *>(copy.data()), copy.size());
+    for (JsonObject o : doc["items"].as<JsonArray>()) {
+      Item item = item_from(o);
+      if (validate(item).empty()) f(item);
     }
-    items.push_back(std::move(item));
-    return this->set_(items, true);
+  }
+
+  bool add(const Item &item, std::string *error) {
+    Writer w;
+    this->for_each([&](const Item &existing) { w.add(existing); });
+    *error = w.add(item);
+    return error->empty() && this->commit_(w, true);
   }
 
   bool remove(const std::string &id) {
-    std::vector<Item> items = this->items();
-    const size_t before = items.size();
-    items.erase(std::remove_if(items.begin(), items.end(), [&](const Item &i) { return i.id == id; }), items.end());
-    return items.size() != before && this->set_(items, true);
+    Writer w;
+    bool found = false;
+    this->for_each([&](const Item &existing) {
+      if (existing.id == id) found = true;
+      else w.add(existing);
+    });
+    return found && this->commit_(w, true);
   }
 
   // Move an entry by `delta` places within the list.
   bool move(const std::string &id, int delta) {
-    std::vector<Item> items = this->items();
-    for (size_t i = 0; i < items.size(); i++) {
-      if (items[i].id != id) continue;
-      const int target = std::max(0, std::min(static_cast<int>(items.size()) - 1, static_cast<int>(i) + delta));
-      if (target == static_cast<int>(i)) return false;
-      Item moving = items[i];
-      items.erase(items.begin() + i);
-      items.insert(items.begin() + target, moving);
-      return this->set_(items, true);
+    int index = -1, n = 0;
+    this->for_each([&](const Item &existing) {
+      if (existing.id == id) index = n;
+      n++;
+    });
+    if (index < 0) return false;
+    const int target = std::max(0, std::min(n - 1, index + delta));
+    if (target == index) return false;
+    // Order of old indices after the move; then write entries in that order.
+    std::vector<int> order;
+    for (int i = 0; i < n; i++)
+      if (i != index) order.push_back(i);
+    order.insert(order.begin() + target, index);
+    Writer w;
+    for (int want : order) {
+      int i = 0;
+      this->for_each([&](const Item &existing) {
+        if (i++ == want) w.add(existing);
+      });
     }
-    return false;
-  }
-
-  std::vector<Item> items() const {
-    std::vector<Item> items;
-    int rejected = 0;
-    std::lock_guard<std::mutex> lock(this->mutex_);
-    if (!this->json_.empty()) parse_items(this->json_.data(), this->json_.size(), &items, &rejected);
-    return items;
+    return this->commit_(w, true);
   }
 
   std::string json() const {
@@ -173,15 +180,29 @@ class Store {
   bool empty() const { return this->size_ == 0; }
 
  private:
-  bool set_(const std::vector<Item> &items, bool persist) {
-    const std::string text = to_json(items);
+  bool replace_(const char *data, size_t len, int *count, int *rejected, bool persist) {
+    *count = *rejected = 0;
+    if (len == 0 || len > MAX_JSON) return false;
+    JsonDocument doc = esphome::json::parse_json(reinterpret_cast<const uint8_t *>(data), len);
+    JsonArray array = doc["items"].as<JsonArray>();
+    if (array.isNull()) return false;
+    Writer w;
+    for (JsonObject o : array) {
+      if (!w.add(item_from(o)).empty()) (*rejected)++;
+    }
+    *count = static_cast<int>(w.count());
+    return this->commit_(w, persist);
+  }
+
+  bool commit_(Writer &w, bool persist) {
+    pstring text = w.finish();
     if (persist && !nvs_write("catalog", text.data(), text.size())) {
       ESP_LOGW(CTAG, "Catalog not saved (NVS)");
       return false;
     }
     std::lock_guard<std::mutex> lock(this->mutex_);
-    this->json_.assign(text.data(), text.size());
-    this->size_ = items.size();
+    this->json_ = std::move(text);
+    this->size_ = w.count();
     this->version_++;
     return true;
   }

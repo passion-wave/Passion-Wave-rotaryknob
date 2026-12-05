@@ -1,4 +1,5 @@
 #pragma once
+#include <esp_heap_caps.h>
 // Direct Sonos route for the ESP32-S3 (4.1, step A2).
 //
 // Network I/O runs in two FreeRTOS tasks so the LVGL loop never waits on the
@@ -746,7 +747,9 @@ struct Speaker {
   std::string uuid, host, room, model;
 };
 
-inline std::string http_get_small(const std::string &host, const char *path, size_t max_bytes = 8192) {
+// First `max_bytes` of a speaker page, read into PSRAM (malloc stays internal
+// under CONFIG_SPIRAM_USE_CAPS_ALLOC; a growing std::string ran it out).
+inline std::string http_get_head(const std::string &host, const char *path, size_t max_bytes = 4096) {
   esp_http_client_config_t cfg{};
   cfg.host = host.c_str();
   cfg.port = 1400;
@@ -755,16 +758,26 @@ inline std::string http_get_small(const std::string &host, const char *path, siz
   cfg.transport_type = HTTP_TRANSPORT_OVER_TCP;
   esp_http_client_handle_t c = esp_http_client_init(&cfg);
   if (c == nullptr) return "";
-  std::string body;
-  if (esp_http_client_open(c, 0) == ESP_OK && esp_http_client_fetch_headers(c) >= 0 &&
+  char *buf = static_cast<char *>(heap_caps_malloc(max_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  size_t len = 0;
+  if (buf != nullptr && esp_http_client_open(c, 0) == ESP_OK && esp_http_client_fetch_headers(c) >= 0 &&
       esp_http_client_get_status_code(c) == 200) {
-    char chunk[512];
     int n;
-    while ((n = esp_http_client_read(c, chunk, sizeof(chunk))) > 0 && body.size() < max_bytes) body.append(chunk, n);
+    while (len < max_bytes && (n = esp_http_client_read(c, buf + len, max_bytes - len)) > 0) len += n;
   }
   esp_http_client_close(c);
   esp_http_client_cleanup(c);
-  return body;
+  std::string head;
+  if (buf != nullptr) {
+    // Keep only the part with the names: a small internal string.
+    const std::string all(buf, len);
+    heap_caps_free(buf);
+    for (const char *tag : {"roomName", "modelName"}) {
+      const std::string value = xml_tag(all, tag);
+      head += "<" + std::string(tag) + ">" + value + "</" + std::string(tag) + ">";
+    }
+  }
+  return head;
 }
 
 inline std::vector<Speaker> scan_speakers() {
@@ -792,7 +805,7 @@ inline std::vector<Speaker> scan_speakers() {
   }
   lwip_close(sock);
   for (auto &s : found) {
-    const std::string xml = http_get_small(s.host, "/xml/device_description.xml");
+    const std::string xml = http_get_head(s.host, "/xml/device_description.xml");
     s.room = xml_unescape(xml_tag(xml, "roomName"));
     s.model = xml_unescape(xml_tag(xml, "modelName"));
   }

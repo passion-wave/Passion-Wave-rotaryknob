@@ -207,6 +207,18 @@ inline std::string json_escape(const std::string &in) {
   return out;
 }
 
+// Appends one entry in canonical form (catalog.dumps() in Python). Works for
+// any string type, e.g. a PSRAM-backed one on the device.
+template<class Str> void append_json(Str &out, const Item &item) {
+  auto put = [&](const std::string &s) { out.append(s.data(), s.size()); };
+  put("{\"id\":\"" + json_escape(item.id) + "\",\"kind\":\"" + item.kind + "\",\"title\":\"" +
+      json_escape(item.title) + "\"");
+  if (!item.cover.empty()) put(",\"cover\":\"" + json_escape(item.cover) + "\"");
+  if (!item.stream.empty()) put(",\"stream\":\"" + json_escape(item.stream) + "\"");
+  if (item.routes != default_routes(item.id)) put(",\"routes\":" + std::to_string(item.routes));
+  out.push_back('}');
+}
+
 // Compact catalog JSON, identical to catalog.dumps() in Python.
 template<class Items> std::string to_json(const Items &items) {
   std::string out = "{\"v\":1,\"items\":[";
@@ -214,12 +226,7 @@ template<class Items> std::string to_json(const Items &items) {
   for (const Item &item : items) {
     if (!first) out += ',';
     first = false;
-    out += "{\"id\":\"" + json_escape(item.id) + "\",\"kind\":\"" + item.kind + "\",\"title\":\"" +
-           json_escape(item.title) + "\"";
-    if (!item.cover.empty()) out += ",\"cover\":\"" + json_escape(item.cover) + "\"";
-    if (!item.stream.empty()) out += ",\"stream\":\"" + json_escape(item.stream) + "\"";
-    if (item.routes != default_routes(item.id)) out += ",\"routes\":" + std::to_string(item.routes);
-    out += '}';
+    append_json(out, item);
   }
   return out + "]}";
 }

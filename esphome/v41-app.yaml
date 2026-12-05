@@ -21,6 +21,8 @@ esphome:
     - priority: -200
       then:
         - lambda: |-
+            ESP_LOGW("pw41", "boot: internal %u psram %u", heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
             pw_catalog::settings.load();
             pw_catalog::store.load();
     # Profiles may seed settings at -210 (lab: secrets.yaml).
@@ -37,14 +39,35 @@ esphome:
               id(media_effective_label) = s.speaker_name.empty() ? std::string("Sonos") : s.speaker_name;
             }
             pw_web::start();
-            ESP_LOGI("pw41", "Mode %s, %u catalog entries", s.mode_name(),
-                     static_cast<unsigned>(pw_catalog::store.size()));
+            ESP_LOGW("pw41", "Mode %s, %u entries; internal %u psram %u", s.mode_name(),
+                     static_cast<unsigned>(pw_catalog::store.size()), heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
 substitutions:
   pw_spotify_service_id: "9"
 
 web_server_base:
   id: pw_web_server_base
+
+# Music Assistant mode: the HA integration migrates the V4 approvals into the
+# knob once and mirrors the catalog for display (E2).
+api:
+  services:
+    - service: pw_catalog_import
+      variables:
+        catalog: string
+      then:
+        - lambda: |-
+            int count = 0, rejected = 0;
+            const bool ok = pw_catalog::store.replace(catalog.c_str(), catalog.size(), &count, &rejected);
+            ESP_LOGW("pw41", "Catalog import %s: %d entries, %d rejected", ok ? "ok" : "failed", count, rejected);
+    - service: pw_catalog_export
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              root["catalog"] = pw_catalog::store.json();
+              root["mode"] = pw_catalog::settings.mode_name();
 
 globals:
   - id: pw_catalog_seeded_version
@@ -130,9 +153,9 @@ interval:
               rn.clear(); id(ma_radios_uris_cache).clear(); id(ma_radios_types_cache).clear();
               id(ma_podcasts_names_cache).clear(); id(ma_podcasts_uris_cache).clear();
               id(ma_podcasts_types_cache).clear();
-              for (const auto &item : store.items()) {
+              store.for_each([&](const pw_catalog::Item &item) {
                 const std::string uri = pw_catalog::play_uri(item, static_cast<pw_catalog::Route>(route));
-                if (uri.empty()) continue;  // other route only (E9)
+                if (uri.empty()) return;  // other route only (E9)
                 if (item.kind == "radio") {
                   rn.push_back(item.title); id(ma_radios_uris_cache).push_back(uri);
                   id(ma_radios_types_cache).push_back("radio");
@@ -145,7 +168,7 @@ interval:
                   id(ma_playlists_item_ids_cache).push_back(item.id);
                   id(ma_playlists_types_cache).push_back("playlist");
                 }
-              }
+              });
               playlists = pn.size(); radios = rn.size();
               first_playlist = pn.empty() ? "" : pn[0];
               first_radio = rn.empty() ? "" : rn[0];
@@ -177,21 +200,21 @@ interval:
                 id(pw_catalog_seeded_version) = 0xFFFFFFFF;
                 break;
               case pw_web::Pending::PLAY: {
-                const auto items = store.items();
-                for (const auto &item : items) {
-                  if (item.id != play_id) continue;
-                  const int mode = item.kind == "radio" ? 2 : item.kind == "podcast" ? 3 : 1;
-                  const auto &names = mode == 2 ? id(ma_radios_names_cache)
-                                    : mode == 3 ? id(ma_podcasts_names_cache) : id(ma_playlists_names_cache);
-                  for (size_t i = 0; i < names.size(); i++) {
-                    if (names[i] != item.title) continue;
-                    id(media_browser_mode) = mode;
-                    if (mode == 1) id(selected_playlist_index) = i;
-                    else if (mode == 2) id(selected_radio_index) = i;
-                    else id(selected_podcast_index) = i;
-                    id(start_selected_media).execute();
-                    break;
-                  }
+                std::string kind, title;
+                store.for_each([&](const pw_catalog::Item &item) {
+                  if (item.id == play_id) { kind = item.kind; title = item.title; }
+                });
+                const int mode = kind == "radio" ? 2 : kind == "podcast" ? 3 : 1;
+                const auto &names = mode == 2 ? id(ma_radios_names_cache)
+                                  : mode == 3 ? id(ma_podcasts_names_cache) : id(ma_playlists_names_cache);
+                for (size_t i = 0; !title.empty() && i < names.size(); i++) {
+                  if (names[i] != title) continue;
+                  id(media_browser_mode) = mode;
+                  if (mode == 1) id(selected_playlist_index) = i;
+                  else if (mode == 2) id(selected_radio_index) = i;
+                  else id(selected_podcast_index) = i;
+                  id(start_selected_media).execute();
+                  break;
                 }
                 break;
               }

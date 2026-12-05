@@ -97,7 +97,7 @@ class Handler : public AsyncWebHandler {
       if (ok) this->request_(Pending::APPLY);
       return this->send_(req, ok ? 200 : 400, store.json());
     }
-    if (path == "/api/speakers") return this->send_(req, 200, this->speakers_());
+    if (path == "/api/speakers") return this->send_(req, 200, this->speakers_());  // starts or reports a scan
     if (post && path == "/api/settings") return this->settings_(req, body);
     if (post && path == "/api/sonos/learn") {
       const auto snap = pw_sonos::client.snapshot();
@@ -249,17 +249,38 @@ class Handler : public AsyncWebHandler {
     return out + "}";
   }
 
+  // The scan needs more stack than the web server task has (it crashed there):
+  // it runs once in its own task; the page polls until `scanning` is false.
   std::string speakers_() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    const bool stale = esphome::millis() - this->scan_done_at_ > 15000;
+    if (!this->scanning_ && (stale || this->scan_result_.empty())) {
+      this->scanning_ = true;
+      xTaskCreatePinnedToCore(&Handler::scan_task_, "pw_scan", 8192, this, 1, nullptr, 0);
+    }
+    return "{\"scanning\":" + std::string(this->scanning_ ? "true" : "false") + ",\"speakers\":" +
+           (this->scan_result_.empty() ? std::string("[]") : this->scan_result_) + "}";
+  }
+
+  static void scan_task_(void *arg) {
+    auto *self = static_cast<Handler *>(arg);
     const auto speakers = pw_sonos::scan_speakers();
     using pw_catalog::json_escape;
-    std::string out = "{\"speakers\":[";
+    std::string out = "[";
     for (size_t i = 0; i < speakers.size(); i++) {
       const auto &s = speakers[i];
       if (i) out += ',';
       out += "{\"uuid\":\"" + json_escape(s.uuid) + "\",\"room\":\"" + json_escape(s.room) + "\",\"model\":\"" +
              json_escape(s.model) + "\"}";
     }
-    return out + "]}";
+    out += "]";
+    {
+      std::lock_guard<std::mutex> lock(self->mutex_);
+      self->scan_result_ = out;
+      self->scanning_ = false;
+      self->scan_done_at_ = esphome::millis();
+    }
+    vTaskDelete(nullptr);
   }
 
   void settings_(AsyncWebServerRequest *req, const std::string &body) {
@@ -317,6 +338,9 @@ class Handler : public AsyncWebHandler {
   int failures_{0};
   uint32_t failed_at_{0};
   std::string play_id_;
+  std::string scan_result_;
+  bool scanning_{false};
+  uint32_t scan_done_at_{0};
   std::atomic<Pending> pending_{Pending::NONE};
 };
 

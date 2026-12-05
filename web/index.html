@@ -271,7 +271,10 @@ $$('#modeSeg button').forEach(b=>b.onclick=async()=>{
 });
 $('#scanBtn').onclick=async()=>{
   $('#speakers').innerHTML='<li class="sub">Suche im WLAN …</li>';
-  try{const j=await api('speakers');$('#speakers').innerHTML=j.speakers.length?j.speakers.sort((a,b)=>a.room.localeCompare(b.room)).map(s=>`<li><div class="grow"><div class="title">${esc(s.room||s.uuid)}</div><div class="sub">${esc(s.model)}</div></div><button data-uuid="${esc(s.uuid)}" data-room="${esc(s.room)}" ${s.uuid===S.speaker.uuid?'disabled':''}>${s.uuid===S.speaker.uuid?'Gewählt':'Wählen'}</button></li>`).join(''):'<li class="sub">Kein Sonos gefunden. Ist der Lautsprecher im selben WLAN?</li>'}catch(e){toast(msg(e))}
+  try{
+    let j;for(let i=0;i<20;i++){j=await api('speakers');if(!j.scanning)break;await new Promise(r=>setTimeout(r,800))}
+    $('#speakers').innerHTML=j.speakers.length?j.speakers.sort((a,b)=>a.room.localeCompare(b.room)).map(s=>`<li><div class="grow"><div class="title">${esc(s.room||s.uuid)}</div><div class="sub">${esc(s.model)}</div></div><button data-uuid="${esc(s.uuid)}" data-room="${esc(s.room)}" ${s.uuid===S.speaker.uuid?'disabled':''}>${s.uuid===S.speaker.uuid?'Gewählt':'Wählen'}</button></li>`).join(''):'<li class="sub">Kein Sonos gefunden. Ist der Lautsprecher im selben WLAN?</li>';
+  }catch(e){toast(msg(e))}
 };
 $('#speakers').onclick=async e=>{const b=e.target.closest('button[data-uuid]');if(!b)return;try{await api('settings',{speaker_uuid:b.dataset.uuid,speaker_name:b.dataset.room});toast('Lautsprecher gewählt');await load();$('#scanBtn').click()}catch(err){toast(msg(err))}};
 $('#learnBtn').onclick=async()=>{try{await api('sonos/learn',{});toast('Spotify-Konto übernommen');await load()}catch(e){toast(msg(e))}};
