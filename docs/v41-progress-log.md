@@ -613,3 +613,15 @@ Profile“. In Sonos Direkt gab es keinen Weg zurück, am Knob selbst auch nicht
 | API | `POST /api/settings {"theme": 0–4}`; `/api/status` meldet `theme`. Die Hauptschleife setzt das Profil, Tag oder Nacht bleibt. |
 | Website | Abschnitt „6. Display style“ mit den Bildern, Hilfe „How do I get out of Buddy?“ (fünfmal tippen → QR-Code → PIN → Gerät → Darstellung). |
 | Release | Der laufende Kandidaten-Build wurde abgebrochen; 4.1.0-alpha.1 war nicht veröffentlicht und wird mit dieser Funktion neu gebaut. |
+
+## 2026-12-05 · Schritt 26: Kandidat 4.1.0-alpha.1 lokal gebaut und geprüft
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Alte, nie veröffentlichte 4.1-Binärdateien vom Vormittag | Website zeigte 3.0.1-beta.6, Datei 404, kein GitHub-Release. Aus `release/public` und Web beiseitegelegt, damit der Build nicht an „Immutable artifact … different bytes“ scheitert. |
+| `tools/release build --channel alpha --version 4.1.0-alpha.1` | Bestanden, 8 Gates, 1253 s (Budget 3300 s). Lokale Diagnose-Quittung, keine Veröffentlichungsgrundlage. |
+| Manifeste | Erzeugte Manifest- und Worker-Texte in Firmware und Web committet, OIDs danach neu gepinnt (Runbook Abschnitt 7). |
+| `tools/release check --channel alpha --version 4.1.0-alpha.1` | Bestanden auf sauberen Bäumen. Beim ersten Lauf nach jedem Pin überschreitet `firmware-fast` mit kaltem Cache das Budget `integration_fast` (160 s > 120 s); der zweite Lauf ist aus dem Cache grün. |
+
+Noch offen und nur nach Zustimmung des Produkteigentümers: Push der drei
+Branches, Hosted-CI-Kandidat und dessen Import, Website-Deploy.
