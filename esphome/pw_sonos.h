@@ -201,12 +201,17 @@ class Client {
   static void task_entry_(void *arg) { static_cast<Client *>(arg)->run_(); }
   static void background_entry_(void *arg) { static_cast<Client *>(arg)->run_background_(); }
 
-  // Next command to run. A new playlist waits while the background task still
-  // appends the previous one, so both never write the queue; volume and
-  // transport commands pass it.
+  // Next command to run. While the background task appends, the speaker does
+  // not answer AVTransport (step 17): a new playlist and Next/Previous wait for
+  // it. Volume (RenderingControl) and Pause/Play (mute, see execute_) pass.
+  static bool waits_for_append_(const Command &cmd) {
+    return cmd.op == Op::PLAY ||
+           (cmd.op == Op::TRANSPORT && cmd.value != static_cast<int>(media_route::Transport::PLAY_PAUSE));
+  }
+
   bool take_runnable_(Command *out) {
     for (auto it = this->queue_.begin(); it != this->queue_.end(); ++it) {
-      if (it->op == Op::PLAY && this->appending_) continue;
+      if (this->appending_ && waits_for_append_(*it)) continue;
       *out = std::move(*it);
       this->queue_.erase(it);
       return true;
@@ -253,6 +258,12 @@ class Client {
       this->append_rest_(job);
       std::lock_guard<std::mutex> lock(this->mutex_);
       this->appending_ = false;
+      if (this->deferred_pause_) {
+        Command pause;
+        pause.op = Op::TRANSPORT;
+        pause.value = DEFERRED_PAUSE;
+        this->queue_.push_front(pause);
+      }
       if (this->volume_retry_ >= 0) {  // volume the busy speaker did not apply
         bool queued = false;
         for (auto &cmd : this->queue_) {
@@ -433,6 +444,8 @@ class Client {
           ok = this->request_(avt("Next"));
         } else if (action == media_route::Transport::PREVIOUS) {
           ok = this->request_(avt("Previous"));
+        } else if (appending || cmd.value == DEFERRED_PAUSE) {
+          ok = this->pause_while_appending_(cmd.value == DEFERRED_PAUSE);
         } else {
           std::string state;
           {
@@ -457,6 +470,39 @@ class Client {
         return;
       }
     }
+  }
+
+  // Pause/Play while the speaker appends: mute at once (RenderingControl still
+  // answers), pause for real when the append is done, then unmute.
+  static constexpr int DEFERRED_PAUSE = 100;
+  bool pause_while_appending_(bool append_done) {
+    bool playing, deferred;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      playing = this->snapshot_.transport_state == "PLAYING";
+      deferred = this->deferred_pause_;
+    }
+    if (append_done) {  // queued by the background task
+      if (!deferred) return true;
+      const bool paused = this->request_(avt("Pause"));
+      this->request_(rc("SetMute", "<DesiredMute>0</DesiredMute>"));
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      this->deferred_pause_ = false;
+      return paused;
+    }
+    const bool ok = this->request_(rc("SetMute", playing ? "<DesiredMute>1</DesiredMute>" : "<DesiredMute>0</DesiredMute>"));
+    if (ok) {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      this->deferred_pause_ = playing;
+      if (playing) {
+        this->position_base_ = this->snapshot_.position_seconds;
+      } else {
+        this->position_at_ms_ = esphome::millis();
+      }
+      this->snapshot_.transport_state = playing ? "PAUSED_PLAYBACK" : "PLAYING";
+      this->snapshot_.version++;
+    }
+    return ok;
   }
 
   bool start_queue_() {
@@ -650,6 +696,7 @@ class Client {
   bool append_pending_{false};
   bool appending_{false};  // background append running: new playlists wait
   int volume_retry_{-1};   // volume to apply again after the append
+  bool deferred_pause_{false};  // muted during the append; pause when it is done
   std::deque<std::pair<std::string, std::vector<QueueTrack>>> learned_;  // to persist (loop thread)
   // Configuration (mutex).
   std::string target_uuid_;

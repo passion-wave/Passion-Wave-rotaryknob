@@ -44,7 +44,8 @@ struct Profile {
   bool day() const { return index % 2 != 0; }
   bool buddy() const { return theme() == 4; }
   int brightness_step() const { return buddy() ? 10 : 2; }
-  int volume_step() const { return buddy() ? 5 : 2; }
+  // 4.1: 2 % in every profile; 5 % per detent was too coarse for children (step 17).
+  int volume_step() const { return 2; }
   int volume_limit() const {
     return buddy() ? (day() ? buddy_day_volume_limit : buddy_night_volume_limit) : 100;
   }
