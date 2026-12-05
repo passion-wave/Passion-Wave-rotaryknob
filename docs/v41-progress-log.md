@@ -573,3 +573,29 @@ minimal 24.024 Bytes (vorher 12–21 KB), PSRAM frei 5,8 MB
 Benachrichtigung: Braucht der Agent den Produkteigentümer, steht die Aufgabe
 auf der Home-Assistant-Seite „Claude“ (`claude-auftraege`), dazu eine kurze
 Push-Nachricht, die diese Seite öffnet.
+
+## 24 – Music-Assistant-Modus: Kopplung mit Home Assistant, Freigaben übernommen
+
+Testgerät: Labor-Knob (S3 und Bridge 4.1.0-alpha.1), Home Assistant mit
+PassionWave 4.1.0a1. Die beiden vorhandenen Knobs blieben unberührt und
+geladen.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Lab-Images `lab-ma-esp32.yaml`, `lab-ma-s3.yaml` | Öffentliche Factory-Images plus Labor-WLAN aus `secrets.yaml`, damit der Test ohne Improv-Schritt auskommt. Kopplung bleibt der Kundenweg. |
+| Einrichtungs-ID | `tools/lab-setup-identity.py` schreibt den `pw_setup`-Datensatz für einen Lab-Flash. |
+| Webinterface | Playlists, Radio, Podcasts als farbige Reiter über der Liste. |
+| Kopplung | HA erkennt den Knob per mDNS; PassionWave installiert je Chip einen eigenen Schlüssel und legt beide ESPHome-Einträge an. |
+| Übernahme der Freigaben | Log `catalog migration … items 9, both_routes 4, music_assistant_only 5, skipped [], pushed True`. Knob `/api/status`: `mode music_assistant`, `ha connected`, `bridge true`, `catalog 9`. |
+
+Befunde bei der Kopplung:
+
+| Befund | Ursache | Behebung |
+| --- | --- | --- |
+| Alte ESPHome-Einträge der Bridge wurden mit totem Schlüssel übernommen | `async_secure_pair_endpoint` gab einen vorhandenen Eintrag ungeprüft zurück. | Ein neu installierter Chip bekommt den neuen Schlüssel in den alten Eintrag. Test `test_reinstalled_processor_rekeys_the_stale_entry`. |
+| PassionWave hing bei „Waiting for the selected PassionWave processors“ | Das Schlüsselfenster der Bridge (20 min nach dem Einschalten) war abgelaufen; der Fehler wurde verdeckt, weil der alte Eintrag als „schon gekoppelt“ galt. | Der alte Eintrag zählt nur, wenn sein Schlüssel verbindet; sonst sieht der Kunde „Fenster geschlossen, Knob neu starten“. Test `test_closed_window_with_a_dead_key_is_reported`. Bridge per USB-Reset neu gestartet, erneut gekoppelt. |
+| ESPHome-Verbindung hing nach dem Schlüsselwechsel | Home Assistant verband sich in der Lücke, bevor der Chip den neuen Schlüssel aktiv hatte. | Kopplung wartet, bis der neue Schlüssel verbindet, und lädt erst dann neu. |
+
+Offen aus diesem Schritt: Senderlogos im WebP-Format (z. B. CHILLOUT ANTENNE)
+zeigt der Knob nicht, er dekodiert nur JPEG und PNG. Die Update-Prüfung meldet
+auf dem Alpha-Kanal 3.0.1-beta.6 als „latest“.
