@@ -1,31 +1,20 @@
-# Firmware und Integration 4.1.0-alpha.1
+# Firmware and integration 4.1.0-alpha.1
 
-**Kanal: Alpha. Nicht für Kundengeräte.** 4.1 ist die Entwicklungslinie für
-den zweiten Wiedergabeweg: Der RotaryKnob soll Spotify und Radio wahlweise
-über Home Assistant/Music Assistant **oder** direkt über einen Sonos-Lautsprecher
-im Heimnetz steuern, konfiguriert über ein Webinterface auf dem Knob. Analyse,
-Diskrepanzen und offene Entscheidungen stehen in
-[docs/v41-dual-route-analysis.md](docs/v41-dual-route-analysis.md).
+Release summary: Sonos Direct and Music Assistant modes, knob catalog, web setup with QR
 
-## Status der Versionslinien
+## Repository scope
 
-| Linie | Status | Bedeutung |
-| --- | --- | --- |
-| `4.0.0-beta.*` | **Zurückgestellt** | Letzter Stand `4.0.0-beta.5` (Branch `codex/v4-onboarding-pair`, Commit `1849985`). Keine weiteren 4.0-Betas geplant. Der Stand bleibt unverändert als Basis und Rückfallpunkt erhalten; veröffentlichte Artefakte bleiben gültig. |
-| `4.1.0-alpha.*` | **Aktiv** | Startet inhaltlich identisch mit `4.0.0-beta.5`, nur die Versionsmetadaten sind angehoben. |
+- Role: S3, Bridge and Home Assistant implementation.
+- Runtime/channel metadata: `VERSION` and the Control release contract.
+- OIDs, toolchain digests, gate durations and payload hashes: generated release receipt.
 
-## Änderungen gegenüber 4.0.0-beta.5
+## Automated evidence
 
-- Versionsmetadaten auf `4.1.0-alpha.1` (Integration PEP 440: `4.1.0a1`).
-- Keine Funktionsänderung an Firmware oder Integration.
-- Neue Planungsdokumente unter `docs/v41-*`.
+Run the channel pipeline and attach the resulting receipt. Do not paste or
+manually transcribe checksums; promotion verifies the receipt bytes directly.
 
-## Automatisierte Nachweise
+## Manual acceptance
 
-- `tools/fast-check.sh --scope integration`: bestanden (122 Tests, HA-Referenzimage).
-- S3- und Bridge-Builds für diese Alpha wurden noch nicht ausgeführt.
-
-## Manuelle Abnahme
-
-Keine. Diese Alpha wird nicht geflasht oder veröffentlicht, bevor der
-Zwei-Wege-Umbau einen prüfbaren Stand erreicht.
+Record only directly observed clean-install, update, rollback and physical UI
+results required by the selected channel. Remote entity state is not visual
+evidence.
