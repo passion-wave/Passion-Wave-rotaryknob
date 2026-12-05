@@ -165,6 +165,32 @@ inline std::string upnp_error(const std::string &fault) {
   return code.empty() ? "-" : code;
 }
 
+// Radio streams that redirect report the redirect target's file name as
+// dc:title ("stream.mp3?cid=...", Bayern 3, step 23). Such a title is never
+// shown; the station name or the stream title is used instead.
+inline bool looks_like_stream_file(const std::string &title) {
+  if (title.empty()) return false;
+  if (title.find("://") != std::string::npos) return true;
+  if (title.find(' ') != std::string::npos) return false;
+  return title.find('?') != std::string::npos || title.find('.') != std::string::npos;
+}
+
+// Album art from TrackMetaData: Sonos sends a path on its own port
+// ("/getaa?s=1&u=..."), services may send an absolute URL. Empty if unusable.
+inline std::string album_art_url(const std::string &host, const std::string &art) {
+  if (art.rfind("http://", 0) == 0 || art.rfind("https://", 0) == 0) return art.size() <= 512 ? art : "";
+  if (art.empty() || art[0] != '/' || host.empty()) return "";
+  const std::string url = "http://" + host + ":1400" + art;
+  return url.size() <= 512 ? url : "";
+}
+
+// Previous (product owner, step 23): a single press restarts the current
+// track; a second press within 2 s goes back one track.
+static constexpr uint32_t PREVIOUS_WINDOW_MS = 2000;
+inline bool previous_goes_back(uint32_t now_ms, uint32_t last_ms, bool had_previous) {
+  return had_previous && now_ms - last_ms < PREVIOUS_WINDOW_MS;
+}
+
 // ------------------------------------------------------------ Spotify ------
 
 // Sonos service type used in the account token: sid * 256 + 7 (sid 9 -> 2311).
@@ -338,6 +364,7 @@ inline Soap remove_track_range(uint32_t first_position, uint32_t count) {
                                               "</NumberOfTracks>");
 }
 inline Soap play() { return avt("Play", "<Speed>1</Speed>"); }
+inline Soap seek_start() { return avt("Seek", "<Unit>REL_TIME</Unit><Target>0:00:00</Target>"); }
 inline Soap set_volume(int pct) {
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;

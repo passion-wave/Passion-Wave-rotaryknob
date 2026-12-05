@@ -64,6 +64,28 @@ int main() {
   CHECK_EQ(upnp_error("<s:Fault><detail><UPnPError><errorCode>714</errorCode></UPnPError></detail></s:Fault>"),
            std::string("714"));
   CHECK_EQ(upnp_error(""), std::string("-"));
+
+  // Redirect targets reported as dc:title are file names, not titles (step 23).
+  CHECK_EQ(looks_like_stream_file("stream.mp3?cid=01FBPVFWX7C216W6WY4M4M7MF7&sid=3N3z"), true);
+  CHECK_EQ(looks_like_stream_file("irm-rtclassics-mp3-128-8111762?sABC=6o1445ps#1#cynl.zc3#jro"), true);
+  CHECK_EQ(looks_like_stream_file("https://example.org/live"), true);
+  CHECK_EQ(looks_like_stream_file("Bayern 3"), false);
+  CHECK_EQ(looks_like_stream_file("Smile"), false);
+  CHECK_EQ(looks_like_stream_file("Mr. Brightside (Live)"), false);
+  CHECK_EQ(looks_like_stream_file(""), false);
+
+  // Previous: first press restarts, a second press within 2 s goes back.
+  CHECK_EQ(previous_goes_back(5000, 0, false), false);
+  CHECK_EQ(previous_goes_back(6500, 5000, true), true);
+  CHECK_EQ(previous_goes_back(7000, 5000, true), false);
+  CHECK_EQ(previous_goes_back(100, 0xFFFFFF00u, true), true);  // millis() wrap
+  CHECK_EQ(album_art_url("192.0.2.10", "/getaa?s=1&u=x-sonos-spotify%3a"),
+           std::string("http://192.0.2.10:1400/getaa?s=1&u=x-sonos-spotify%3a"));
+  CHECK_EQ(album_art_url("h", "https://i.scdn.co/image/ab67"), std::string("https://i.scdn.co/image/ab67"));
+  CHECK_EQ(album_art_url("h", ""), std::string(""));
+  CHECK_EQ(album_art_url("", "/getaa?x"), std::string(""));
+  CHECK_EQ(album_art_url("h", "/" + std::string(600, 'a')), std::string(""));
+  CHECK_EQ(seek_start().body.find("<Unit>REL_TIME</Unit><Target>0:00:00</Target>") != std::string::npos, true);
   CHECK_EQ(radio_metadata("Radio Teddy & Co").find("<dc:title>Radio Teddy &amp; Co</dc:title>") != std::string::npos,
            true);
 

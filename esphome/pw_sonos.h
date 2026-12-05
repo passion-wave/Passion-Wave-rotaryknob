@@ -42,6 +42,11 @@ enum class PlayResult : uint8_t { NONE = 0, OK = 1, FAILED = 2, UNSUPPORTED = 3 
 // Tracks enqueued before playback starts; the rest follows in the background.
 static constexpr size_t FAST_START_TRACKS = 3;
 
+// A catalog station as the speaker reports it (wrapped transport URI).
+struct Station {
+  std::string title, uri;
+};
+
 struct Snapshot {
   uint32_t version{0};
   bool reachable{false};
@@ -55,6 +60,8 @@ struct Snapshot {
   uint32_t play_sequence{0};    // sequence of the last finished play command
   PlayResult play_result{PlayResult::NONE};
   int learned_sn{-1};           // learn mode: account of a Sonos-app Spotify track
+  std::string cover;            // absolute album art URL, empty if none
+  bool radio{false};            // a station the knob started plays
 };
 
 // Flash record of a playlist's first tracks (one preference per playlist).
@@ -66,6 +73,13 @@ struct StoredStart {
 
 class Client {
  public:
+  // Loop thread, on catalog changes: lets the client recognise a station it
+  // did not start itself (after a restart, or from the Sonos app).
+  void stations(std::vector<Station> list) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->stations_ = std::move(list);
+  }
+
   void configure(const std::string &target_uuid, uint32_t spotify_sn, uint32_t spotify_sid) {
     bool moved;
     {
@@ -146,6 +160,17 @@ class Client {
     cmd.op = Op::TRANSPORT;
     cmd.value = static_cast<int>(action);
     std::lock_guard<std::mutex> lock(this->mutex_);
+    if (action == media_route::Transport::PREVIOUS) {
+      const uint32_t now = esphome::millis();
+      if (!previous_goes_back(now, this->last_previous_ms_, this->had_previous_)) cmd.value = RESTART;
+      this->last_previous_ms_ = now;
+      this->had_previous_ = true;
+    }
+    // Only the newest skip counts (step 23): presses that wait for the
+    // background append would otherwise run one after another.
+    if (action != media_route::Transport::PLAY_PAUSE)
+      for (auto it = this->queue_.begin(); it != this->queue_.end();)
+        it = it->op == Op::TRANSPORT && is_skip_(it->value) ? this->queue_.erase(it) : it + 1;
     this->queue_.push_back(cmd);
     this->wake_.notify_all();
     return true;
@@ -427,6 +452,7 @@ class Client {
         if (result == PlayResult::OK) {
           this->station_ = cmd.kind == Kind::RADIO ? cmd.title : "";
           this->station_uri_ = cmd.kind == Kind::RADIO ? radio_transport_uri(cmd.uri) : "";
+          this->station_track_uri_.clear();
         }
         this->snapshot_.version++;
         ESP_LOGW(TAG, "Play %s after %u ms (%s)", result == PlayResult::OK ? "started" : "failed",
@@ -463,7 +489,11 @@ class Client {
       case Op::TRANSPORT: {
         const auto action = static_cast<media_route::Transport>(cmd.value);
         bool ok;
-        if (action == media_route::Transport::NEXT) {
+        if (is_skip_(cmd.value) && !this->station_.empty()) {
+          ok = true;  // a radio station has no tracks to skip (UPnP 701)
+        } else if (cmd.value == RESTART) {
+          ok = this->request_(seek_start());
+        } else if (action == media_route::Transport::NEXT) {
           ok = this->request_(avt("Next"));
         } else if (action == media_route::Transport::PREVIOUS) {
           ok = this->request_(avt("Previous"));
@@ -498,6 +528,11 @@ class Client {
   // Pause/Play while the speaker appends: mute at once (RenderingControl still
   // answers), pause for real when the append is done, then unmute.
   static constexpr int DEFERRED_PAUSE = 100;
+  static constexpr int RESTART = 101;  // Previous pressed once: current track from the start
+  static bool is_skip_(int value) {
+    return value == static_cast<int>(media_route::Transport::NEXT) ||
+           value == static_cast<int>(media_route::Transport::PREVIOUS) || value == RESTART;
+  }
   bool pause_while_appending_(bool append_done) {
     bool playing, deferred;
     {
@@ -667,6 +702,40 @@ class Client {
     const bool ok = this->request_(avt("GetTransportInfo"), &transport) &&
                     this->request_(avt("GetPositionInfo"), &position) &&
                     this->request_(rc("GetVolume"), &volume);
+    const std::string host = this->host_copy_();
+    if (ok && !this->station_.empty()) {
+      // A redirecting stream reports the redirect target as TrackURI while
+      // the transport URI stays ours (Bayern 3, step 23): accept it once.
+      const std::string track = xml_unescape(xml_tag(position, "TrackURI"));
+      if (track != this->station_uri_ && track != this->station_track_uri_) {
+        std::string media;
+        if (this->request_(avt("GetMediaInfo"), &media, 1500) &&
+            xml_unescape(xml_tag(media, "CurrentURI")) == this->station_uri_)
+          this->station_track_uri_ = track;
+      }
+    } else if (ok) {
+      // A stream the knob did not start: one GetMediaInfo per new track tells
+      // whether a catalog station plays (greyed skips, station title, cover).
+      const std::string track = xml_unescape(xml_tag(position, "TrackURI"));
+      const bool streamy = track.rfind("x-rincon-mp3radio:", 0) == 0 ||
+                           xml_unescape(xml_tag(position, "TrackMetaData")).find("r:streamContent>") != std::string::npos;
+      std::string media;
+      if (streamy && track != this->probed_track_uri_) {
+        this->probed_track_uri_ = track;
+        if (this->request_(avt("GetMediaInfo"), &media, 1500)) {
+          const std::string current = xml_unescape(xml_tag(media, "CurrentURI"));
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          for (const auto &station : this->stations_) {
+            if (station.uri != current) continue;
+            this->station_ = station.title;
+            this->station_uri_ = current;
+            this->station_track_uri_ = track == current ? "" : track;
+            ESP_LOGW(TAG, "Radio recognised: %s", station.title.c_str());
+            break;
+          }
+        }
+      }
+    }
     std::lock_guard<std::mutex> lock(this->mutex_);
     if (!ok && this->appending_) return true;  // append started meanwhile: speaker busy, not gone
     Snapshot next = this->snapshot_;
@@ -678,13 +747,20 @@ class Client {
       const std::string title = xml_unescape(xml_tag(meta, "dc:title"));
       const std::string creator = xml_unescape(xml_tag(meta, "dc:creator"));
       const std::string track_uri = xml_unescape(xml_tag(position, "TrackURI"));
-      if (!this->station_.empty() && track_uri != this->station_uri_) {
+      if (!this->station_.empty() && track_uri != this->station_uri_ && track_uri != this->station_track_uri_) {
         this->station_.clear();  // something else plays now (Sonos app, other route)
         this->station_uri_.clear();
+        this->station_track_uri_.clear();
       }
+      next.radio = !this->station_.empty();
+      // Radio art from the speaker is a generic tile: the catalog cover is used.
+      next.cover = next.radio ? "" : album_art_url(host, xml_unescape(xml_tag(meta, "upnp:albumArtURI")));
       if (!this->station_.empty()) {  // radio: station as title, running song as artist line
         next.title = this->station_;
         next.artist = stream;
+      } else if (looks_like_stream_file(title)) {  // a stream the knob did not start
+        next.title = stream;
+        next.artist = "";
       } else {
         next.title = title;
         next.artist = creator;
@@ -736,6 +812,11 @@ class Client {
   uint32_t position_at_ms_{0};   // when it was polled
   std::string station_;
   std::string station_uri_;
+  std::string station_track_uri_;  // redirect target the speaker reports
+  std::string probed_track_uri_;   // last stream checked against stations_
+  std::vector<Station> stations_;
+  uint32_t last_previous_ms_{0};
+  bool had_previous_{false};
 };
 
 inline Client client;

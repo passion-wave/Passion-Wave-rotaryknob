@@ -1,10 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+
+#include <esp_heap_caps.h>
 
 #include "orbit_model.h"
 #include "orbit_assets.h"
@@ -381,8 +384,28 @@ class Display {
     this->title_ = title;
     this->artist_ = artist;
     this->playing_ = playing;
-    if (this->page_ == Page::Media || this->page_ == Page::Menu) this->dirty();
+    if (this->page_ == Page::Media || this->page_ == Page::Menu || this->page_ == Page::Standby) this->dirty();
   }
+
+  // 4.1: cover of the current media; nullptr while it is not decoded. The
+  // decoders keep one descriptor address and swap the pixels, so `key` (the
+  // loaded URLs) tells when the picture changed.
+  void cover(const lv_image_dsc_t *small, const lv_image_dsc_t *large, const std::string &key) {
+    if (small == this->cover_small_ && large == this->cover_large_ && key == this->cover_key_) return;
+    this->cover_small_ = small;
+    this->cover_large_ = large;
+    this->cover_key_ = key;
+    this->disc_small_.build(small != nullptr ? small : large);
+    this->disc_large_.build(large != nullptr ? large : small);
+    if (this->page_ == Page::Media || this->page_ == Page::Standby) this->dirty();
+  }
+  // 4.1: a radio station has no tracks; Previous/Next are drawn disabled.
+  void media_skip(bool enabled) {
+    if (this->skip_enabled_ == enabled) return;
+    this->skip_enabled_ = enabled;
+    if (this->page_ == Page::Media) this->dirty();
+  }
+  bool has_cover() const { return this->disc_small_.ready || this->disc_large_.ready; }
 
   void media_volume(int volume) {
     if (this->volume_ == volume) return;
@@ -509,6 +532,61 @@ class Display {
   int brightness_{0}, volume_{0}, minute_{-1}, day_{0}, focus_{0}, profile_focus_{0};
   int avatar_{0}, avatar_focus_{0};
   int timer_{60}, alarm_hour_{7}, alarm_minute_{0}, direction_{1}, previous_focus_{0};
+  const lv_image_dsc_t *cover_small_{nullptr};
+  const lv_image_dsc_t *cover_large_{nullptr};
+  std::string cover_key_;
+  // The cover at exactly the size of its disc, drawn without LVGL scaling:
+  // a scaled RGB565 image goes through RGB565A8, which ESPHome compiles out
+  // (LV_DRAW_SW_SUPPORT_RGB565A8 0), and showed only scattered dots
+  // (progress log step 23). Box filter, once per new cover, in PSRAM.
+  struct Disc {
+    int side;
+    uint16_t *pixels{nullptr};
+    lv_image_dsc_t dsc{};
+    bool ready{false};
+
+    void build(const lv_image_dsc_t *src) {
+      this->ready = false;
+      if (src == nullptr || src->data == nullptr || src->header.w == 0 || src->header.h == 0 ||
+          src->header.cf != LV_COLOR_FORMAT_RGB565)
+        return;
+      if (this->pixels == nullptr) {
+        this->pixels = static_cast<uint16_t *>(heap_caps_malloc(this->side * this->side * 2, MALLOC_CAP_SPIRAM));
+        if (this->pixels == nullptr) return;
+      }
+      const int sw = src->header.w, sh = src->header.h;
+      const int stride = src->header.stride != 0 ? src->header.stride / 2 : sw;
+      const auto *in = reinterpret_cast<const uint16_t *>(src->data);
+      for (int y = 0; y < this->side; y++) {
+        const int y0 = y * sh / this->side, y1 = std::max(y0 + 1, (y + 1) * sh / this->side);
+        for (int x = 0; x < this->side; x++) {
+          const int x0 = x * sw / this->side, x1 = std::max(x0 + 1, (x + 1) * sw / this->side);
+          uint32_t r = 0, g = 0, b = 0, n = 0;
+          for (int yy = y0; yy < y1; yy++) {
+            for (int xx = x0; xx < x1; xx++) {
+              const uint16_t p = in[yy * stride + xx];
+              r += p >> 11;
+              g += (p >> 5) & 0x3F;
+              b += p & 0x1F;
+              n++;
+            }
+          }
+          this->pixels[y * this->side + x] = static_cast<uint16_t>(((r / n) << 11) | ((g / n) << 5) | (b / n));
+        }
+      }
+      this->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+      this->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+      this->dsc.header.w = this->side;
+      this->dsc.header.h = this->side;
+      this->dsc.header.stride = this->side * 2;
+      this->dsc.data_size = this->side * this->side * 2;
+      this->dsc.data = reinterpret_cast<const uint8_t *>(this->pixels);
+      lv_image_cache_drop(&this->dsc);  // same address, new pixels
+      this->ready = true;
+    }
+  };
+  Disc disc_small_{64}, disc_large_{172};
+  bool skip_enabled_{true};
   bool on_{false}, playing_{false}, light_ready_{false}, media_ready_{false};
   bool kelvin_selected_{false}, light_pending_{false}, media_pending_{false};
   bool running_{false}, finished_{false}, alarm_{false};
@@ -676,6 +754,23 @@ class Display {
     const auto pos = point(draw, x - size / 2, y - size / 2);
     const lv_area_t area{pos.x, pos.y, pos.x + src->header.w - 1, pos.y + src->header.h - 1};
     lv_draw_image(draw.layer, &descriptor, &area);
+  }
+  // Round cover disc with a hairline ring, from the matching pre-sized disc
+  // image. Unscaled also during the short scale transition (0.92-1.0).
+  void cover_disc(Draw draw, int x, int y, int size) const {
+    const Disc &disc = size > this->disc_small_.side ? this->disc_large_ : this->disc_small_;
+    if (!disc.ready) return;
+    lv_draw_image_dsc_t descriptor;
+    lv_draw_image_dsc_init(&descriptor);
+    descriptor.src = &disc.dsc;
+    descriptor.opa = opacity(draw, white);
+    descriptor.clip_radius = LV_RADIUS_CIRCLE;
+    const auto mid = point(draw, x, y);
+    const lv_area_t area{mid.x - disc.side / 2, mid.y - disc.side / 2, mid.x - disc.side / 2 + disc.side - 1,
+                         mid.y - disc.side / 2 + disc.side - 1};
+    descriptor.image_area = area;
+    lv_draw_image(draw.layer, &descriptor, &area);
+    circle(draw, x, y, size / 2, transparent, this->col().line, 1);
   }
   void icon(Draw draw, Icon icon, int x, int y, int size, Ink ink) const {
     image(draw, &this->icons_[this->profile_.theme()][static_cast<size_t>(icon)], x, y, size, ink);
@@ -963,14 +1058,15 @@ class Display {
     } else {
       const char *title = !this->media_ready_ ? "Nicht verfügbar" :
           this->title_.empty() ? "Keine Wiedergabe" : this->title_.c_str();
+      if (this->media_ready_ && !this->title_.empty()) this->cover_disc(draw, center, 58, 64);
       this->text(draw, title, center, 112, this->type().title,
                  this->media_ready_ ? color.fg1 : color.fg3, 248);
       this->text(draw, this->artist_.c_str(), center, 146, caption, color.fg2, 200);
       const bool transport = this->media_ready_ && this->profile_.permits_transport(this->volume_);
-      this->button(draw, 92, 212, touch_radius, Icon::PREV, 24, false, transport);
+      this->button(draw, 92, 212, touch_radius, Icon::PREV, 24, false, transport && this->skip_enabled_);
       this->button(draw, 180, 212, 42, this->playing_ ? Icon::PAUSE : Icon::PLAY, 34, true,
                    transport || (this->media_ready_ && this->playing_));
-      this->button(draw, 268, 212, touch_radius, Icon::NEXT, 24, false, transport);
+      this->button(draw, 268, 212, touch_radius, Icon::NEXT, 24, false, transport && this->skip_enabled_);
     }
     const int controls_y = this->media_controls_y();
     this->plate(draw, 124, controls_y, 80, 40, false, this->media_ready_);
@@ -1069,6 +1165,14 @@ class Display {
         if (theme == 1) arc(draw, center, center, 170, angle + 1, angle + 5, 4, ink);
         else tick_mark(draw, 158, i % 5 == 0 ? 170 : 165, angle, i == this->minute_ ? 3 : 1, ink);
       }
+    }
+    if (this->has_cover() && !this->title_.empty()) {
+      // 4.1 (product owner): the screensaver always shows the cover. Disc
+      // inside the minute ring, clock and title below.
+      this->cover_disc(draw, center, 130, 172);
+      this->text(draw, this->clock_.c_str(), center, 248, type.title, color.fg1, 200);
+      this->text(draw, this->title_.c_str(), center, 282, type.caption, color.fg2, 220);
+      return;
     }
     if (theme == 3)
       rect(draw, 0, 296, 360, 64, 0, mix(this->temperature_colour(weather.temperature), color.bg, color.fill_mix * 55 / 100));

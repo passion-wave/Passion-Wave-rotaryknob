@@ -15,10 +15,18 @@ esphome:
     - pw_catalog.h
     - pw_sonos_protocol.h
     - pw_sonos.h
+    - pw_cover.h
     - pw_web_ui.h
     - pw_version.h
     - pw_web.h
   on_boot:
+    # 4.1: malloc/new of 4 KB or more go to PSRAM first, as with
+    # CONFIG_SPIRAM_USE_MALLOC (ESPHome's psram component fixes CAPS_ALLOC).
+    # The cover JPEG decoder needs ~25 KB in one piece; the internal heap
+    # minimum is 12-21 KB, so `new` failed and aborted (progress log step 23).
+    - priority: 1000
+      then:
+        - lambda: heap_caps_malloc_extmem_enable(4096);
     - priority: -200
       then:
         - lambda: |-
@@ -41,6 +49,7 @@ esphome:
               pw_sonos::client.configure(s.speaker_uuid, s.spotify_sn, ${pw_spotify_service_id});
               pw_sonos::install_route();
               pw_sonos::client.start();
+              pw_cover::fetcher.start();
               id(media_effective_label) = s.speaker_name.empty() ? std::string("Sonos") : s.speaker_name;
             }
             pw_web::start();
@@ -298,6 +307,45 @@ interval:
             }
           }
 
+          // Catalog stations for Sonos Direkt: the client recognises a
+          // station it did not start (after a restart).
+          if (sonos) {
+            static uint32_t stations_version = UINT32_MAX;
+            if (store.version() != stations_version) {
+              stations_version = store.version();
+              std::vector<pw_sonos::Station> list;
+              store.for_each([&](const pw_catalog::Item &item) {
+                if (item.kind == "radio" && !item.stream.empty())
+                  list.push_back({item.title, pw_sonos::radio_transport_uri(item.stream)});
+              });
+              pw_sonos::client.stations(std::move(list));
+            }
+          }
+
+          // 3. Cover for Orbit (media page and screensaver). Sonos Direkt:
+          // decoded by pw_cover on core 0; Music Assistant: the Bridge route
+          // with online_image as in V4.
+          if (sonos) {
+            static std::shared_ptr<const pw_cover::Frame> shown;
+            auto frame = pw_cover::fetcher.frame();
+            if (frame != shown) {
+              orbit::display.cover(frame ? &frame->small : nullptr, frame ? &frame->large : nullptr,
+                                   frame ? frame->url : std::string());
+              // Orbit no longer points at the old frame: drop LVGL's cache
+              // entries before the pixels are freed.
+              if (shown) {
+                lv_image_cache_drop(&shown->small);
+                lv_image_cache_drop(&shown->large);
+              }
+              shown = frame;
+            }
+          } else {
+            orbit::display.cover(
+              id(media_page_cover_ready) ? id(media_page_cover_image).get_lv_image_dsc() : nullptr,
+              id(media_cover_ready) ? id(media_cover_image).get_lv_image_dsc() : nullptr,
+              id(media_page_cover_loaded_url) + "|" + id(media_full_cover_loaded_url));
+          }
+
           // 4. Sonos speaker state -> the globals the bridge writes in V4.
           if (sonos) {
             pw_sonos::client.loop();  // persist learned playlist starts
@@ -371,6 +419,16 @@ interval:
               id(media_artist_cache) = s.artist;
               if (id(media_runtime_artist_text).state != s.artist) id(media_runtime_artist_text).publish_state(s.artist);
             }
+            orbit::display.media_skip(!s.radio);  // radio: Previous/Next greyed out
+            // Cover: the speaker's album art; for radio the station's catalog
+            // cover (pw_cover decodes JPEG and PNG, whatever the URL says).
+            std::string cover = s.cover;
+            if (s.radio) {
+              store.for_each([&](const pw_catalog::Item &item) {
+                if (cover.empty() && item.kind == "radio" && item.title == s.title) cover = item.cover;
+              });
+            }
+            pw_cover::fetcher.want(cover);  // fetched off the loop (Sonos took up to 13 s)
             const bool position_hold = id(media_track_change_position_hold_until_ms) != 0 &&
               static_cast<int32_t>(millis() - id(media_track_change_position_hold_until_ms)) < 0;
             if (!position_hold || s.position_seconds <= 2) {

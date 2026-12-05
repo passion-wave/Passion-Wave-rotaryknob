@@ -538,3 +538,38 @@ Darstellung: Die Lage von rodata ändert keine Pixel.
 Skripte: `tools/sonos_poc/sonos_radio_check.py` (neu), `tools/v41-smoke.py`
 meldet sich mit `PW_PIN` an und prüft dann auch bei gesetzter PIN alles.
 Website: Moduswechsel und automatische Suche in `docs/index.html` beschrieben.
+
+## 2026-12-05 · Schritt 23: Hörtest, Sprünge, Cover, Katalog nach Art
+
+Hörtest des Produkteigentümers (Radio, Spotify, Auswahl, Sprünge, Lautstärke,
+Moduswechsel): Punkte 2, 3, 5, 6 und 7 bestanden; Punkt 8 (Dauerlauf) aus
+Zeitgründen offen. Befunde und Wünsche:
+
+| Befund oder Wunsch | Ursache | Behebung | Nachweis |
+| --- | --- | --- | --- |
+| Bayern 3 zeigt „stream.mp3?cid=…“ statt des Senders | Der Sender leitet weiter; Sonos meldet das Ziel als TrackURI, der Knob hielt das für fremde Wiedergabe. | Weicht TrackURI ab, fragt der Client einmal `GetMediaInfo`; ist CurrentURI der eigene Sender, gilt das Ziel als Alias. Dateinamen-artige Titel werden als Stream angezeigt. | Display „Bayern 3“, Liedtitel in der zweiten Zeile; Host-Test `looks_like_stream_file`. |
+| Mehrfaches Weiter springt zu weit | Jeder Druck stand in der Warteschlange. | Ein neuer Sprung ersetzt alle wartenden; Zurück startet den Titel neu, nur ein zweites Zurück innerhalb 2 s geht einen Titel zurück. Bei Radio sind Sprünge wirkungslos. | Hörtest-Nachtest bestanden; Host-Test `previous_goes_back`. |
+| Weiter/Zurück bei Radio | – | Tasten ausgegraut, solange ein Sender läuft. | Screenshot `.hil/runs/20261205T184805…`. |
+| Webinterface trennt Inhalte nicht | – | Katalog gruppiert nach Playlists, Radio, Podcasts mit Anzahl; ↑ verschiebt innerhalb der Gruppe. | Hörtest-Nachtest bestanden. |
+| Cover auf Medienseite und Bildschirmschoner | – | Medienseite: Coverscheibe 64 px über dem Titel. Bildschirmschoner: Scheibe 172 px, darunter Uhr und Titel. Quelle: Album-Art des Lautsprechers, bei Radio das Katalogbild (JPEG oder PNG). | Screenshots `…182057…` bis `…184805…` (Spotify, Hörspiel, Bayern 3), `standby.png` in `…183708-suite`. |
+
+Der Weg zum Cover deckte eine Kette von Fehlern auf:
+
+| Befund | Ursache | Behebung |
+| --- | --- | --- |
+| Cover lud nie | Die Speicherprüfung nutzte `esp_get_free_heap_size()` (nur interner RAM). | `heap_caps_get_free_size(MALLOC_CAP_8BIT)`. |
+| Watchdog-Neustart in Schleife | `online_image` öffnet die Verbindung synchron in der Hauptschleife; Sonos lieferte `/getaa` für ein ungecachtes Spotify-Cover erst nach 13 s. | Eigener Task `pw_cover` (Core 0, Stack im PSRAM) lädt das Bild. |
+| `abort()` beim Dekodieren | `JpegDecoder` (~25 KB) wird mit `new` angelegt; der interne Heap hat höchstens ~21 KB am Stück. `CONFIG_SPIRAM_USE_CAPS_ALLOC` (von ESPHomes `psram` fest gesetzt) hält `malloc` intern. | `heap_caps_malloc_extmem_enable(4096)` beim Start: Anforderungen ab 4 KB gehen zuerst in den PSRAM (wie `CONFIG_SPIRAM_USE_MALLOC`). |
+| Deadlock, Watchdog bei leerlaufenden CPUs | Der Webserver hielt beim Ausliefern an `127.0.0.1` die Sperre, die die Hauptschleife ebenfalls braucht. | Entfallen: `pw_cover` dekodiert selbst (JPEGDEC, pngle) direkt auf 368 und 124 px. Kein lokaler Endpunkt mehr. |
+| Hauptschleife 2,5 s blockiert | `online_image` dekodiert 640×640 Pixel einzeln in der Schleife. | Wie oben, Dekodieren dauert 0,5 s (JPEG) bzw. 1 s (PNG) auf Core 0. |
+| Scheibe zeigte nur Punkte | LVGL skaliert RGB565 über RGB565A8; ESPHome kompiliert das Format nicht mit (`LV_DRAW_SW_SUPPORT_RGB565A8 0`). | Orbit legt je Cover einmal eine Scheibe in exakter Größe an (Box-Filter, PSRAM) und zeichnet ohne Skalierung. Gilt auch für Music Assistant. |
+| Nach Neustart kein Sender erkannt | Der Knob kannte nur selbst gestartete Sender. | Der Katalog übergibt Sender mit ihrer Sonos-Adresse; ein fremder Stream wird einmal per `GetMediaInfo` zugeordnet. Log „Radio recognised: Bayern 3“. |
+
+Dauerlauf nach dem letzten Flash (Profil `hil-sonos-s3.yaml`, Bayern 3 mit
+Bayern-3-Logo): 240 s, 0 Fehler, 0 unerwartete Neustarts, interner Heap
+minimal 24.024 Bytes (vorher 12–21 KB), PSRAM frei 5,8 MB
+(`.hil/runs/20261205T184818.695589-soak/report.json`).
+
+Benachrichtigung: Braucht der Agent den Produkteigentümer, steht die Aufgabe
+auf der Home-Assistant-Seite „Claude“ (`claude-auftraege`), dazu eine kurze
+Push-Nachricht, die diese Seite öffnet.

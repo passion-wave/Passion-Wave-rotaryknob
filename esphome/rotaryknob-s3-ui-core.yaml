@@ -2333,6 +2333,7 @@ online_image:
       - script.execute: refresh_media_ui_if_needed
     on_error:
       - lambda: |-
+          ESP_LOGW("pw41", "Cover full download or decode failed");
           id(media_cover_ready) = false;
           id(media_full_cover_loaded_url).clear();
           id(media_cover_failure_count) += 1;
@@ -2381,6 +2382,7 @@ online_image:
       - script.execute: refresh_media_ui_if_needed
     on_error:
       - lambda: |-
+          ESP_LOGW("pw41", "Cover page download or decode failed");
           id(media_page_cover_ready) = false;
           id(media_page_cover_loaded_url).clear();
           id(media_cover_failure_count) += 1;
@@ -5351,7 +5353,10 @@ script:
     then:
       - lambda: |-
           const uint32_t now = millis();
-          const uint32_t heap = esp_get_free_heap_size();
+          // Internal RAM plus PSRAM: with CONFIG_SPIRAM_USE_CAPS_ALLOC the
+          // default heap is internal only (~40 KB) and would block every
+          // cover; the decoders allocate from PSRAM (4.1, step 23).
+          const uint32_t heap = heap_caps_get_free_size(MALLOC_CAP_8BIT);
           const bool loading =
             id(media_cover_pipeline_state) == 2 ||
             id(media_cover_pipeline_state) == 3;
@@ -5396,6 +5401,8 @@ script:
             id(media_page_cover_loaded_url) != id(media_cover_url_cache);
           const bool fullscreen_context =
             id(current_page) == 6 ||
+            // 4.1: the Orbit screensaver shows the cover as a large disc.
+            (orbit::display.visible() && orbit::display.page() == orbit::Page::Standby) ||
             (id(music_state_cache) == "playing" &&
              id(media_cover_fullscreen_due_ms) != 0 &&
              now + 2500 >= id(media_cover_fullscreen_due_ms));
