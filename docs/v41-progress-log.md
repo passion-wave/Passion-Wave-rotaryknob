@@ -388,3 +388,30 @@ Behebung (Image `dc949750…`, geflasht):
 - Lautstärkewert im Log.
 
 Offen: hörbare Bestätigung der Anzeige und der Lautstärke mit diesem Image.
+
+## 2026-12-05 · Schritt 17: A2 Teil 4 – Lautstärke, Pause und Schrittweite
+
+Test des Produkteigentümers nach Schritt 16 (Logs per USB):
+
+| Befund | Ursache | Behebung |
+| --- | --- | --- |
+| Lautstärke wird nicht übernommen (Test ohne Logs) | Im Test aus Schritt 16 bestätigte der Roam 2 `SetVolume` während des Anhängens (HTTP 200), HA zeigte aber weiter 0,08. Ohne Abfragen sprang die Anzeige nach 3 s zurück. | Nach jedem Befehl `GetVolume` zurücklesen und anzeigen. Weicht der Wert während des Anhängens ab, wird er danach erneut gesendet. Jeder Befehl wird mit Soll und Ist geloggt. Image `5c480903…`, Commit `249a0a5`. |
+| Nachtest Lautstärke | – | **Funktioniert**, auch während des Anhängens: Soll = Ist bei jedem Befehl, 72–198 ms. Vom Produkteigentümer bestätigt. |
+| Pause während des Anhängens geht nicht | Der Lautsprecher beantwortet AVTransport (Pause, Weiter, Zurück) nicht, solange er anhängt: zweimal Zeitlimit nach 4 s. RenderingControl (Lautstärke) antwortet weiter. | Pause/Play schaltet während des Anhängens sofort stumm bzw. laut (RenderingControl). Nach dem Anhängen folgt die echte Pause, danach wieder laut. Weiter/Zurück warten auf das Ende des Anhängens. |
+| Lautstärkeschritt zu groß | Kinderprofile (Buddy) drehten 5 % pro Rastung, beschleunigt bis 10 %. Log: 31 → 21 → 11. | `orbit_model.h`: 2 % pro Rastung in allen Profilen (Entscheidung des Produkteigentümers). Gilt für beide Wege. |
+
+Stand: Image `c7749184…` geflasht (Commit `e2c7fee`). Pause per Stummschaltung
+und 2-%-Schritte sind gebaut, aber noch nicht am Gerät getestet.
+
+Prüfungen:
+
+- Hosttests `tests/test_sonos_protocol.py`, `tools/hil/test_host.py`,
+  `tests/test_orbit_backlight.py`: bestanden.
+- `tests/test_passion_wave_orbit.py`: lässt sich hier nicht laden, weil das
+  HA-Python-Umfeld fehlt. Mit und ohne diese Änderung gleich, also vorbestehend.
+
+Betrieb: Am 4.12. lief die Mac-Datenplatte voll (0 GB frei) und Docker hing.
+Gelöscht wurden nur Build-Caches alter Arbeitskopien unter `Documents/temp`
+(108 GB, wiederherstellbar) sowie alte ESPHome- und HA-Images. Quellcode,
+Release-Artefakte, `.release-pipeline` und `.hil` blieben erhalten. Die
+gepinnten Images (ESPHome 2026.7.0, HA 2026.8.2 und 2026.11.2) sind noch da.

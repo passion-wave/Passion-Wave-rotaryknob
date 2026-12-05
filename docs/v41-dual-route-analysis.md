@@ -141,5 +141,16 @@ Spotify-URI selbst, die beide Wege direkt verstehen.
 | A7 | Ersteinrichtung ohne HA: WLAN über Captive Portal, danach Webinterface | Neues Gerät ohne HA in Betrieb genommen |
 | A8 | OTA ohne HA für beide Chips: Manifest-Abfrage, Pair-Update, Rollback | Update und Rollback ohne HA am Gerät |
 
+Stand 5. Dezember 2026:
+
+- **A1 abgeschlossen.**
+- **A2 weitgehend umgesetzt** auf dem USB-Testgerät (`hil-sonos-s3.yaml`,
+  Ziel Roam 2): Radio, Spotify mit Schnellstart, Lautstärke mit Rücklesen,
+  Pause, Weiter/Zurück. Offen sind der Gerätetest der Pause per
+  Stummschaltung und der 2-%-Schritte. Das Profil-Lautstärkelimit greift für
+  Knob-Befehle. Eine lautere Einstellung aus der Sonos-App regelt der Knob noch
+  nicht herunter.
+- **Nächster Schritt: A3.**
+
 Fortschritt und Nachweise je Schritt stehen im
 [Fortschrittsprotokoll](v41-progress-log.md).
