@@ -1,0 +1,17 @@
+# id (@url = radio_url_id(url))	kind	title	cover	stream	routes	error
+spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy		Kinderlieder	https://i.scdn.co/image/ab67706c0000da84		0	
+spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy	radio	Kinderlieder			0	kind
+spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy					0	title
+spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy		XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX			0	title
+spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy		Kinderlieder	javascript:alert(1)		0	cover
+spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy		Kinderlieder		https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	0	stream
+https://open.spotify.com/playlist/37i9dQZF1DXaIrEwuQ3hyy		Kinderlieder			0	id
+radio:rb:9617a958-0601-11e8-ae97-52543be04c81		Radio Teddy		https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	0	
+radio:rb:9617a958-0601-11e8-ae97-52543be04c81		Radio Teddy			0	stream
+@https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	radio	Radio Teddy Disco		https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	3	
+radio:url:0123456789abcdef		Falscher Hash		https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	0	stream
+ma:library://playlist/7	playlist	Lokale Lieder			2	
+ma:library://playlist/7	playlist	Lokale Lieder			3	routes
+ma:library://podcast/3	podcast	Sandmann			0	
+ma:library://playlist/7		Ohne Art			0	kind
+spotify:album:4aawyAB9vmqN3uQ7FjRGTy		MitSteuerzeichen			0	title

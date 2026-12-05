@@ -1,0 +1,17 @@
+# raw	expected_id (@url = radio_url_id(url))	kind	routes
+https://open.spotify.com/playlist/37i9dQZF1DXaIrEwuQ3hyy?si=abc	spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy	playlist	3
+https://open.spotify.com/intl-de/album/4aawyAB9vmqN3uQ7FjRGTy	spotify:album:4aawyAB9vmqN3uQ7FjRGTy	playlist	3
+spotify:track:7xWvRVssTTECvWCDNgCzSH	spotify:track:7xWvRVssTTECvWCDNgCzSH	playlist	3
+spotify:playlist:tooshort			0
+spotify:show:37i9dQZF1DXaIrEwuQ3hyy			0
+radio:rb:9617a958-0601-11e8-ae97-52543be04c81	radio:rb:9617a958-0601-11e8-ae97-52543be04c81	radio	3
+radio:rb:9617A958-0601-11e8-ae97-52543be04c81			0
+https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	radio:url:@https://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3	radio	3
+radio:url:0123456789abcdef	radio:url:0123456789abcdef	radio	3
+radio:url:0123			0
+ma:library://playlist/7	ma:library://playlist/7		2
+ma:library://Playlist/7			0
+ma:library://playlist/			0
+library://playlist/7			0
+ftp://example.org/x			0
+			0
