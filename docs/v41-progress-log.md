@@ -485,7 +485,9 @@ Wiederholbare Skripte: `tools/v41-check.sh` (Host- und HA-Tests),
 `tools/v41-build.sh` (Build, nur Fehler und Speicher), `tools/v41-flash-smoke.sh`
 (Flash, Boot-Log, Smoke-Test, Backtrace-Dekodierung), `tools/build-web-ui.py`.
 
-Stand Laborimage: App-Flash 93,5 %, statischer RAM 55,8 %.
+Stand Laborimage: App-Flash 93,5 %, statischer RAM 55,8 %. Öffentliches
+Factory-Image (`factory-s3.yaml`, Captive Portal plus Webinterface): Build
+erfolgreich, App-Flash 94,3 %, RAM 55,9 %.
 
 Offen:
 
