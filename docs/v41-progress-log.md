@@ -574,7 +574,7 @@ Benachrichtigung: Braucht der Agent den Produkteigentümer, steht die Aufgabe
 auf der Home-Assistant-Seite „Claude“ (`claude-auftraege`), dazu eine kurze
 Push-Nachricht, die diese Seite öffnet.
 
-## 24 – Music-Assistant-Modus: Kopplung mit Home Assistant, Freigaben übernommen
+## 2026-12-05 · Schritt 24: Music-Assistant-Modus, Kopplung, Freigaben übernommen
 
 Testgerät: Labor-Knob (S3 und Bridge 4.1.0-alpha.1), Home Assistant mit
 PassionWave 4.1.0a1. Die beiden vorhandenen Knobs blieben unberührt und
