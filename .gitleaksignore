@@ -1,0 +1,7 @@
+# Avatar identity slugs ("key": "blond-…") in removed design prompt files, not secrets.
+8987d935bc98a595cebd33f085b49c297319c732:docs/design/weather-outfit-boy/avatar-identities-v1/prompts.json:generic-api-key:3
+8987d935bc98a595cebd33f085b49c297319c732:docs/design/weather-outfit-boy/avatar-identities-v1/prompts.json:generic-api-key:11
+8987d935bc98a595cebd33f085b49c297319c732:docs/design/weather-outfit-boy/avatar-identities-v1/prompts.json:generic-api-key:27
+8987d935bc98a595cebd33f085b49c297319c732:docs/design/weather-outfit-boy/avatar-identities-v1/prompts.json:generic-api-key:35
+5b280efb2d7581212b811161a12e671090ff4d94:docs/design/weather-outfit-boy/clay-series-v1/prompts.json:generic-api-key:42
+5b280efb2d7581212b811161a12e671090ff4d94:docs/design/weather-outfit-boy/clay-series-v1/prompts.json:generic-api-key:159
