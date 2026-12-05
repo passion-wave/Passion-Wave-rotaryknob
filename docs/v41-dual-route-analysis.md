@@ -149,7 +149,10 @@ Stand 5. Dezember 2026:
   2-%-Schritten, Pause (auch während des Anhängens), Weiter/Zurück. Das
   Profil-Lautstärkelimit greift für Knob-Befehle. Eine lautere Einstellung aus
   der Sonos-App regelt der Knob noch nicht herunter.
-- **Nächster Schritt: A3.**
+- **A3 bis A8 umgesetzt** (Schritt 20): Katalog und Migration, Webinterface,
+  Betriebsarten, QR-Einrichtung, Update ohne HA, Website. Offen sind die
+  hörbare Abnahme, der Music-Assistant-Betrieb am Testgerät und die
+  Veröffentlichung.
 
 ## Umsetzungsplan 4.1 (5. Dezember 2026)
 

@@ -455,3 +455,44 @@ HA-Instanz, gepinntes HA-Image 2026.11.2, Testkatalog in `sonos-route.yaml`.
 
 Vorschlag und offene Entscheidungen: siehe Chat vom 5.12., Übernahme in
 `v41-dual-route-analysis.md` nach Entscheidung.
+
+## 2026-12-05 · Schritt 20: A3 bis A8 – eine Firmware, zwei Betriebsarten
+
+Auftrag: 4.1 vollständig umsetzen (Plan und Entscheidungen E8–E10 in der
+[Analyse](v41-dual-route-analysis.md#umsetzungsplan-41-5-dezember-2026)).
+
+| Baustein | Dateien | Nachweis |
+| --- | --- | --- |
+| Katalog (A3) | `pw_catalog_core.h`, `pw_catalog.h`, `catalog.py`, `tests/fixtures/catalog/` | Gleiche Regeln in C++ und Python, gemeinsame Beispieldateien, gleiche JSON-Ausgabe. Speicher im NVS (`pw41`), im RAM nur als JSON im PSRAM; Einträge werden einzeln verarbeitet. |
+| Migration (A3) | `catalog_sync.py` | Löst V4-Freigaben über den MA-Client in Spotify-URIs auf, schickt sie einmal an den Knob (`pw_catalog_import`), spiegelt danach (`get_catalog`). 11 Tests, gesamte Integrationssuite 167 bestanden. |
+| Webinterface (A4, A5) | `pw_web.h`, `web/index.html` → `pw_web_ui.h` (7,5 KB gzip) | PIN, Lautsprechersuche (SSDP mit Raumnamen), Katalog, Radio-Browser- und Spotify-Suche im Browser der Eltern, Spotify-Konto übernehmen, Update. Smoke-Test `tools/v41-smoke.py` bestanden. |
+| Betriebsarten (A6) | `v41-app.yaml` | „Sonos Direkt“ und „Music Assistant“; Wechsel über das Webinterface mit Neustart, am Gerät in beide Richtungen geprüft. Ein über OTA aktualisierter V4-Knob und ein Knob mit erster HA-Verbindung starten in „Music Assistant“. |
+| Einrichtung (A7) | `v41-app.yaml` | QR-Code mit der Adresse des Knobs, solange er nicht eingerichtet ist, nach fünf schnellen Tipps oder per Webinterface. Screenshot und Webcam bestätigen die Anzeige. |
+| Update (A8) | `pw_version.h` | Update über das Website-Manifest aus dem Webinterface; nur neuere SemVer-Versionen werden angeboten (das Manifest nennt noch 3.0.1-beta.6). |
+| Website | `Passion-Wave-web`, Branch `codex/v4.1-alpha` | Installer mit Wahl der Betriebsart, Kundendoku 4.1, Spotify-Anleitung, PKCE-Rückrufseite ohne Secret. |
+
+Befunde und Behebungen am Gerät:
+
+| Befund | Ursache | Behebung |
+| --- | --- | --- |
+| Interner Heap nach dem Start nur 320 Bytes minimal | mbedTLS allokierte intern; `CONFIG_SPIRAM_USE_CAPS_ALLOC` hält `malloc` grundsätzlich intern | `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`; Katalog und Puffer explizit im PSRAM. Danach ~38 KB frei, Minimum 12–21 KB. |
+| Absturz bei der Lautsprechersuche (PANIC) | Stack des Webserver-Tasks zu klein, danach Speichermangel beim Lesen der Gerätebeschreibung | Suche in eigenem Task, liest nur die ersten 4 KB in den PSRAM; die Seite fragt das Ergebnis ab. |
+| QR-Code nicht sichtbar | Orbit legt sein Wurzelobjekt später auf dieselbe LVGL-Ebene | Overlay auf `lv_layer_sys()`. |
+| Fünf Tipps ohne Wirkung | Abfrage der Touch-Liste verpasst kurze Tipps | `touchscreen.on_touch`. |
+| Update bot 3.0.1-beta.6 an | `update.http_request` meldet jede abweichende Version | SemVer-Vergleich, Host-Test `tests/web_api_test.cpp`. |
+
+Wiederholbare Skripte: `tools/v41-check.sh` (Host- und HA-Tests),
+`tools/v41-build.sh` (Build, nur Fehler und Speicher), `tools/v41-flash-smoke.sh`
+(Flash, Boot-Log, Smoke-Test, Backtrace-Dekodierung), `tools/build-web-ui.py`.
+
+Stand Laborimage: App-Flash 93,5 %, statischer RAM 55,8 %.
+
+Offen:
+
+- Hörbarer Test der 4.1-App (Wiedergabe aus dem Katalog, Abspielen aus dem
+  Webinterface) durch den Produkteigentümer.
+- Music-Assistant-Betrieb am Testgerät mit HA (Testgerät ist nicht mit HA
+  gekoppelt) und echte Migration der HA-Freigaben.
+- Freigegebenes Firmware-Set 4.1.0-alpha.1 über die Release-Pipeline und
+  Veröffentlichung der Website (braucht Freigabe; „Alpha must never reach
+  production“ im Web-Repo).
