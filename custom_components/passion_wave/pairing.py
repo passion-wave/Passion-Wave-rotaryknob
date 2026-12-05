@@ -34,6 +34,7 @@ PASSIONWAVE_SERVICE_TYPE = "_passionwave._tcp.local."
 # ESPHome reserves the all-zero PSK for the bounded first-use provisioning
 # channel. The session still uses an ephemeral Noise handshake, but does not
 # authenticate the peer until the generated device key has been installed.
+KEY_SWITCH_ATTEMPTS = 10
 ZERO_NOISE_PSK = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 SUPPORTED_PROJECTS = {S3_PROJECT_NAME, BRIDGE_PROJECT_NAME}
 _SUPPRESSION_TASKS_KEY = "passion_wave_esphome_discovery_suppression"
@@ -303,6 +304,13 @@ async def async_secure_pair_endpoint(
         raise ProvisioningWindowClosed(endpoint.host) from err
     finally:
         await client.disconnect()
+
+    # The processor switches to the new key a moment after confirming it. A
+    # reconnect inside that gap hung until the entry was reloaded again.
+    for _ in range(KEY_SWITCH_ATTEMPTS):
+        if await _async_key_works(endpoint, key, zc):
+            break
+        await asyncio.sleep(1)
 
     if stale is not None:
         hass.config_entries.async_update_entry(stale, data={**stale.data, "noise_psk": key})

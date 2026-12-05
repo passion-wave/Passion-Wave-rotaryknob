@@ -54,6 +54,7 @@ def test_reinstalled_processor_rekeys_the_stale_entry():
     data = hass.config_entries.async_update_entry.call_args.kwargs["data"]
     assert data["host"] == "192.0.2.20" and data["noise_psk"] not in ("", "old")
     hass.config_entries.async_reload.assert_awaited_once_with("stale")
+    client.connect.assert_awaited_with(login=True)  # new key confirmed before the reload
     hass.config_entries.flow.async_init.assert_not_called()
 
 
