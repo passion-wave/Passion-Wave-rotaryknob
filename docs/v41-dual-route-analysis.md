@@ -151,5 +151,31 @@ Stand 5. Dezember 2026:
   der Sonos-App regelt der Knob noch nicht herunter.
 - **Nächster Schritt: A3.**
 
+## Umsetzungsplan 4.1 (5. Dezember 2026)
+
+Auftrag des Produkteigentümers: beide Betriebsarten lauffähig, Einrichtung und
+Betrieb so einfach wie möglich, QR-Code auf dem Knob führt in die
+Konfiguration, Flashen über die Website, Kundendoku auf der Website.
+
+Entscheidungen (5.12.):
+
+| Nr. | Frage | Entscheidung |
+| --- | --- | --- |
+| E8 | Ausnahmemodus „alles außer Ausnahmen“ | Entfällt. Die Migration übernimmt ihn einmalig als feste Liste. |
+| E9 | Playlists ohne Spotify-Zuordnung | Bleiben als Einträge nur für den HA-Weg (`ma:`-ID, `routes: ["ma"]`). |
+| E10 | Eine oder zwei Firmwares | **Eine Firmware**, zwei Betriebsarten, gewählt im Webinterface: **„Sonos Direkt“** (ohne Home Assistant) und **„Music Assistant“** (mit Home Assistant). |
+
+Bausteine:
+
+| Schritt | Umsetzung |
+| --- | --- |
+| A3 | `pw_catalog_core.h` (IDs, Regeln, Host-Test), `pw_catalog.h` (NVS, JSON, Picker), `custom_components/passion_wave/catalog.py` (Referenz und Migration), gemeinsame Beispieldateien in `tests/fixtures/catalog/`. |
+| A4 | Webinterface auf dem S3 über ESPHome `web_server_base`, eigene Oberfläche im Orbit-Stil (`web/`, per Skript in einen Header gepackt). PIN-Schutz. Radio-Suche läuft im Browser der Eltern direkt gegen Radio-Browser, der Knob speichert nur das Ergebnis. |
+| A5 | Spotify: Link einfügen (immer möglich) und Suche im Browser. Das Spotify-Token holt eine Rückrufseite auf der Website per PKCE. Kein Client-Secret auf Gerät oder Website. |
+| A6 | Betriebsart im NVS: „Sonos Direkt“ installiert den Sonos-Weg, „Music Assistant“ spielt über Bridge, HA und MA. Der Katalog speist in beiden Fällen den Picker. |
+| A7 | Website flasht den S3 und richtet das WLAN per Improv ein. Danach zeigt der Knob einen QR-Code mit seiner Adresse. Die Bridge wird nur für „Music Assistant“ geflasht. |
+| A8 | Update ohne HA: Der Knob prüft das Website-Manifest (`update.http_request`), das Webinterface startet das Update. |
+| HA | Die Integration migriert die alte Freigabeliste einmalig (MA-Client löst Spotify-IDs auf), schickt den Katalog per ESPHome-Aktion an den S3 und zeigt ihn danach nur noch an. |
+
 Fortschritt und Nachweise je Schritt stehen im
 [Fortschrittsprotokoll](v41-progress-log.md).
