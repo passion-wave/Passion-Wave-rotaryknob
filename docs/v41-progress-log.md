@@ -498,3 +498,20 @@ Offen:
 - Freigegebenes Firmware-Set 4.1.0-alpha.1 über die Release-Pipeline und
   Veröffentlichung der Website (braucht Freigabe; „Alpha must never reach
   production“ im Web-Repo).
+
+## Schritt 21: Release-Kandidat 4.1.0-alpha.1 vorbereiten
+
+Freigabe des Produkteigentümers: Alpha produktiv auf der Website veröffentlichen.
+
+- Versionen in Firmware, Web und Control auf 4.1.0-alpha.1 angeglichen
+  (`tools/release prepare` verlangt einen gleichen Ausgangsstand; die Firmware
+  war schon umgestellt, deshalb wurden die übrigen Stellen mit denselben
+  Funktionen des Skripts nachgezogen). OIDs mit `tools/release pin` gepinnt.
+- `tools/validate_docs.py` (Control) liest Markdown jetzt über `git ls-files`,
+  sodass `.hil/venv` und `.cache` nicht mehr als „nicht indexiert“ gelten.
+- Neues Control-Skript `tools/with-pinned-node.sh`: lädt Node/npm aus dem
+  Releasevertrag einmalig geprüft (SHASUMS256) nach `~/.cache` und startet
+  den Befehl damit, ganz ohne nvm.
+- `tools/build.sh` verwirft einen CMake-Cache aus der jeweils anderen
+  ESP-IDF-Umgebung (deterministischer Build gegenüber interaktivem Build),
+  statt mit „idf.py fullclean“ abzubrechen.
