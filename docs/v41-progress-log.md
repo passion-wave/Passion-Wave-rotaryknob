@@ -415,3 +415,25 @@ Gelöscht wurden nur Build-Caches alter Arbeitskopien unter `Documents/temp`
 (108 GB, wiederherstellbar) sowie alte ESPHome- und HA-Images. Quellcode,
 Release-Artefakte, `.release-pipeline` und `.hil` blieben erhalten. Die
 gepinnten Images (ESPHome 2026.7.0, HA 2026.8.2 und 2026.11.2) sind noch da.
+
+## 2026-12-05 · Schritt 18: A2 abgeschlossen – Gerätetest Pause, Weiter/Zurück, 2 %
+
+Test des Produkteigentümers am Knob mit Image `c7749184…` (Commit `e2c7fee`),
+hörbar auf dem Roam 2, ohne Log-Aufzeichnung:
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Pause während des Anhängens (stumm, nach dem Anhängen echte Pause, Play setzt fort) | bestanden |
+| Pause und sofort Play während des Anhängens | bestanden |
+| Weiter während des Anhängens (wartet auf das Ende), danach Zurück | bestanden |
+| Lautstärke langsam: 2 % pro Rastung | bestanden |
+| Lautstärke schnell gedreht: Sprung 8 → 32 | bestanden, fühlt sich laut Produkteigentümer gut an |
+
+Beobachtung: Der HIL-Zustand meldete vor dem Test einen minimalen freien
+internen Heap von 3.276 Bytes (aktuell ~48 KB frei, Uptime 3 min). Es gab
+keinen Absturz. Einen Vergleichswert aus V4 gibt es noch nicht. Wird vor A4
+gemessen, weil das Webinterface zusätzlichen internen Speicher braucht.
+
+**A2 abgeschlossen.** Offen bleibt aus A2 nur: Eine lautere Einstellung aus
+der Sonos-App regelt der Knob noch nicht auf das Profil-Limit herunter.
+Nächster Schritt: A3.

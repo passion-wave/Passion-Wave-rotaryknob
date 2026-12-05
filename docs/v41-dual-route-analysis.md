@@ -144,12 +144,11 @@ Spotify-URI selbst, die beide Wege direkt verstehen.
 Stand 5. Dezember 2026:
 
 - **A1 abgeschlossen.**
-- **A2 weitgehend umgesetzt** auf dem USB-Testgerät (`hil-sonos-s3.yaml`,
-  Ziel Roam 2): Radio, Spotify mit Schnellstart, Lautstärke mit Rücklesen,
-  Pause, Weiter/Zurück. Offen sind der Gerätetest der Pause per
-  Stummschaltung und der 2-%-Schritte. Das Profil-Lautstärkelimit greift für
-  Knob-Befehle. Eine lautere Einstellung aus der Sonos-App regelt der Knob noch
-  nicht herunter.
+- **A2 abgeschlossen** auf dem USB-Testgerät (`hil-sonos-s3.yaml`, Ziel
+  Roam 2): Radio, Spotify mit Schnellstart, Lautstärke mit Rücklesen in
+  2-%-Schritten, Pause (auch während des Anhängens), Weiter/Zurück. Das
+  Profil-Lautstärkelimit greift für Knob-Befehle. Eine lautere Einstellung aus
+  der Sonos-App regelt der Knob noch nicht herunter.
 - **Nächster Schritt: A3.**
 
 Fortschritt und Nachweise je Schritt stehen im
