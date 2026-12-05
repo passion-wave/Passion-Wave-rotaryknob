@@ -5,9 +5,11 @@
 
 Checks: status, UI page, catalog, speaker scan, add/move/remove of a test
 radio entry (restored afterwards), and the HIL heap figures. Plays nothing and
-sets no PIN. Prints one line per check.
+sets no PIN. With a PIN on the knob, export PW_PIN to run the full checks.
+Prints one line per check.
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -16,13 +18,14 @@ import urllib.request
 HOST = sys.argv[1] if len(sys.argv) > 1 else "passion-wave-hil-s3.local"
 BASE = f"http://{HOST}"
 TEST_STREAM = "https://example.invalid/pw-smoke.mp3"
+TOKEN = ""
 failures = 0
 
 
 def call(path, body=None, timeout=10):
     req = urllib.request.Request(BASE + path, method="GET" if body is None else "POST",
                                  data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "X-PW-Token": TOKEN})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read()
         return r.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
@@ -46,6 +49,9 @@ while True:
         time.sleep(3)
 check("status", code == 200, f"fw={status.get('firmware')} mode={status.get('mode')} pin_set={status.get('pin_set')} "
       f"catalog={status.get('catalog')} speaker={status.get('speaker', {}).get('reachable')}")
+if status.get("pin_set") and os.environ.get("PW_PIN"):
+    TOKEN = call("/api/login", {"pin": os.environ["PW_PIN"]})[1].get("token", "")
+    status = call("/api/status")[1]
 if status.get("pin_set") and not status.get("authed"):
     print("PIN set: only the public checks ran")
     sys.exit(0 if failures == 0 else 1)

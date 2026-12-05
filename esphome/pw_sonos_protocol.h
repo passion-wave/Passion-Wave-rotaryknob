@@ -148,11 +148,21 @@ inline bool is_http_url(const std::string &uri) {
   return uri.rfind("http://", 0) == 0 || uri.rfind("https://", 0) == 0;
 }
 
-// Plain HTTP MP3 streams get the Sonos radio scheme: only then does Sonos
-// report the running stream title. HTTPS stays direct (A1 step 5).
+// Every stream gets the Sonos radio scheme. A direct HTTPS URI makes Sonos
+// guess the format from the file extension: Radio-Browser addresses such as
+// ".../live/mp3/mid" were refused with UPnP error 714 (progress log step 22).
+// HTTP drops its scheme; HTTPS keeps it inside the radio scheme, so TLS-only
+// stations still work. The radio scheme also reports the stream title.
 inline std::string radio_transport_uri(const std::string &url) {
   if (url.rfind("http://", 0) == 0) return "x-rincon-mp3radio://" + url.substr(7);
+  if (url.rfind("https://", 0) == 0) return "x-rincon-mp3radio://" + url;
   return url;
+}
+
+// UPnP errorCode of a SOAP fault body, "-" when there is none.
+inline std::string upnp_error(const std::string &fault) {
+  const std::string code = xml_tag(fault, "errorCode");
+  return code.empty() ? "-" : code;
 }
 
 // ------------------------------------------------------------ Spotify ------

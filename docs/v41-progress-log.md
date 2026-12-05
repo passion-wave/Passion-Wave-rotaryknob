@@ -515,3 +515,26 @@ Freigabe des Produkteigentümers: Alpha produktiv auf der Website veröffentlich
 - `tools/build.sh` verwirft einen CMake-Cache aus der jeweils anderen
   ESP-IDF-Umgebung (deterministischer Build gegenüber interaktivem Build),
   statt mit „idf.py fullclean“ abzubrechen.
+
+## 2026-12-05 · Schritt 22: Radio-Fehler 714, PSRAM-Mangel, Tab „Lautsprecher“
+
+Auslöser: Log des Produkteigentümers vom 5.12. (`.hil/runs/20261205T161057…`):
+jeder Sender nach dem ersten scheiterte mit „SetAVTransportURI rejected:
+HTTP 500“; nach 4,5 h Laufzeit „[E][lvgl] Failed to allocate 65522 bytes“,
+danach Watchdog-Neustart.
+
+| Befund | Ursache | Behebung | Nachweis |
+| --- | --- | --- | --- |
+| Bayern 3 startet nicht (HTTP 500) | Direkte HTTPS-Adresse ohne Dateiendung (`…/live/mp3/mid`): Sonos leitet den Typ aus der Endung ab und meldet UPnP 714 (Illegal MIME-Type). | Jede Stream-Adresse bekommt `x-rincon-mp3radio://`; HTTPS bleibt darin erhalten (`x-rincon-mp3radio://https://…`). Abgelehnte SOAP-Befehle loggen jetzt den UPnP-Fehlercode, abgelehnte Sender ihre Adresse. | `tools/sonos_poc/sonos_radio_check.py` am Roam 2: alte Regel 714, neue Regel 20 von 20 Sendern PLAYING (MP3, AAC, HLS, HTTP und HTTPS). Host-Test `tests/sonos_protocol_test.cpp`. |
+| LVGL-Allokation scheitert, Neustart | `CONFIG_SPIRAM_RODATA` spiegelte 6,2 MB rodata (davon 4,1 MB für 15 Wetterbilder à 368×368 RGB565) in den 8-MB-PSRAM. Beim Start blieben 76 KB PSRAM frei; ESPHome stellt LVGL nach dem ersten Fehlschlag dauerhaft auf internen RAM um. | `CONFIG_SPIRAM_RODATA: n` (Code bleibt im PSRAM). Das QSPI-Panel braucht während Flash-Schreibvorgängen kein XIP. | Nach Flash: PSRAM frei 6.238.588 statt 77.788 Bytes, interner Heap 38 KB (min. 19 KB), Smoke-Test bestanden, Boot ohne zusätzliche LVGL-Laufzeitwarnungen. |
+| Tab „Lautsprecher“ begann mit der Betriebsart | – | Sonos-Modus: Lautsprecherwahl oben, Suche startet beim Öffnen von selbst, solange kein Lautsprecher gewählt ist. Betriebsart als aufklappbarer Bereich am Ende, mit Erklärung beider Modi und Verweis auf die Website. Music-Assistant-Modus: Statuskarte mit Anleitungslink. | `node --check`, Smoke-Test (UI 7.956 Bytes gzip). |
+
+HIL-Suite (Profil `hil-sonos-s3.yaml`): `animation` bestanden, keine
+unerwarteten Neustarts. `render`, `pages` und `media-picker` vergleichen mit
+V4-Referenzen und V4-Testdaten (z. B. mehr als 16 Radioeinträge); der
+4.1-Laborkatalog hat sechs Einträge. Die Abweichungen sind Inhalt, nicht
+Darstellung: Die Lage von rodata ändert keine Pixel.
+
+Skripte: `tools/sonos_poc/sonos_radio_check.py` (neu), `tools/v41-smoke.py`
+meldet sich mit `PW_PIN` an und prüft dann auch bei gesetzter PIN alles.
+Website: Moduswechsel und automatische Suche in `docs/index.html` beschrieben.

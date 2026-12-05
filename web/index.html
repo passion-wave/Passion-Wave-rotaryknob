@@ -29,7 +29,7 @@ input,select{font:inherit;width:100%;padding:11px 14px;border-radius:14px;border
 .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(11,16,32,.85);backdrop-filter:blur(16px);border-top:1px solid var(--line)}
 nav button{background:transparent;color:var(--muted);padding:8px 14px}nav button.on{background:var(--card);color:var(--text)}
-.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{background:transparent;color:var(--muted);border:1px solid var(--line)}.seg button.on{background:var(--accent);color:#1b1300;border-color:var(--accent)}
+summary{cursor:pointer;color:var(--muted)}details[open] summary{margin-bottom:10px}.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{background:transparent;color:var(--muted);border:1px solid var(--line)}.seg button.on{background:var(--accent);color:#1b1300;border-color:var(--accent)}
 .ok{color:var(--ok)}.bad{color:var(--bad)}
 .steps{counter-reset:s;list-style:none;padding:0;margin:0}.steps li{counter-increment:s;padding:6px 0 6px 34px;position:relative}
 .steps li:before{content:counter(s);position:absolute;left:0;top:5px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);text-align:center;font-size:13px;line-height:24px}
@@ -85,15 +85,10 @@ a{color:var(--accent)}
 </section>
 
 <section id="tab-speaker" class="hidden">
-  <div class="card">
-    <h2>Betriebsart</h2>
-    <div class="seg" id="modeSeg"><button data-mode="sonos">Sonos Direkt</button><button data-mode="music_assistant">Music Assistant</button></div>
-    <p class="sub" id="modeText"></p>
-  </div>
   <div class="card" id="sonosCard">
     <h2>Sonos-Lautsprecher</h2>
     <p class="sub" id="speakerNow"></p>
-    <button class="ghost" id="scanBtn">Lautsprecher suchen</button>
+    <button id="scanBtn">Lautsprecher suchen</button>
     <ul class="list" id="speakers"></ul>
   </div>
   <div class="card" id="accountCard">
@@ -102,6 +97,18 @@ a{color:var(--accent)}
     <p class="sub">Spiele in der Sonos-App kurz einen beliebigen Spotify-Titel auf diesem Lautsprecher ab und tippe dann auf „Übernehmen“.</p>
     <button class="ghost" id="learnBtn">Übernehmen</button>
   </div>
+  <div class="card hidden" id="maCard">
+    <h2>Music Assistant</h2>
+    <p class="sub" id="maText"></p>
+    <p class="sub">Den Player wählst du in Home Assistant unter Passion Wave. <a href="https://www.passion-wave.com/docs/#music-assistant" target="_blank" rel="noopener">Anleitung</a></p>
+  </div>
+  <details class="card" id="modeCard">
+    <summary>Betriebsart: <b id="modeName"></b> · ändern</summary>
+    <p class="sub"><b>Sonos Direkt</b>: Der Knob spielt Radio und Spotify direkt auf einem Sonos-Lautsprecher. Home Assistant wird nicht gebraucht.</p>
+    <p class="sub"><b>Music Assistant</b>: Der Knob spielt über Home Assistant und Music Assistant auf jedem dort eingerichteten Player. Dafür braucht es die Passion-Wave-Integration.</p>
+    <p class="sub">Beim Wechsel startet der Knob neu. Freigegebene Inhalte bleiben gespeichert. <a href="https://www.passion-wave.com/docs/#modes" target="_blank" rel="noopener">Mehr dazu</a></p>
+    <div class="seg" id="modeSeg"><button data-mode="sonos">Sonos Direkt</button><button data-mode="music_assistant">Music Assistant</button></div>
+  </details>
 </section>
 
 <section id="tab-device" class="hidden">
@@ -178,8 +185,9 @@ function render(){
   $('#now').innerHTML=sonos?(S.speaker.uuid?`${esc(S.speaker.name||'Sonos')}: <span class="${S.speaker.reachable?'ok':'bad'}">${S.speaker.reachable?'erreichbar':'nicht erreichbar'}</span>${S.playing?' · '+esc(S.playing):''}`:'Noch kein Lautsprecher gewählt.')
     :`Music Assistant über Home Assistant: <span class="${S.ha==='connected'?'ok':'bad'}">${S.ha==='connected'?'verbunden':'wartet auf Home Assistant'}</span>`;
   $$('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===S.mode));
-  $('#modeText').textContent=sonos?'Der Knob spielt direkt auf einem Sonos-Lautsprecher. Home Assistant wird nicht gebraucht.':'Der Knob spielt über Home Assistant und Music Assistant auf jedem dort eingerichteten Player.';
-  $('#sonosCard').classList.toggle('hidden',!sonos);$('#accountCard').classList.toggle('hidden',!sonos);
+  $('#modeName').textContent=sonos?'Sonos Direkt':'Music Assistant';
+  $('#maText').innerHTML=`Home Assistant: <span class="${S.ha==='connected'?'ok':'bad'}">${S.ha==='connected'?'verbunden':'noch nicht verbunden'}</span>`;
+  $('#sonosCard').classList.toggle('hidden',!sonos);$('#accountCard').classList.toggle('hidden',!sonos);$('#maCard').classList.toggle('hidden',sonos);
   $('#speakerNow').textContent=S.speaker.uuid?`Gewählt: ${S.speaker.name||S.speaker.uuid}`:'Noch keiner gewählt.';
   $('#snText').innerHTML=S.sn>0?'<span class="ok">Spotify-Konto übernommen.</span>':'Noch kein Spotify-Konto übernommen. Radio funktioniert trotzdem.';
   $('#clientId').value=S.spotify_client_id||'';
@@ -288,7 +296,8 @@ $('#newPinBtn').onclick=async()=>{try{const j=await api('pin',{pin:$('#newPin').
 $('#qrBtn').onclick=async()=>{try{await api('qr',{});toast('QR-Code wird 90 s angezeigt')}catch(e){toast(msg(e))}};
 $('#rebootBtn').onclick=async()=>{if(confirm('Knob neu starten?')){await api('reboot',{});toast('Startet neu …');setTimeout(load,12000)}};
 
-$$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('main section[id^=tab-]').forEach(s=>s.classList.toggle('hidden',s.id!=='tab-'+b.dataset.tab))});
+$$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('main section[id^=tab-]').forEach(s=>s.classList.toggle('hidden',s.id!=='tab-'+b.dataset.tab));
+  if(b.dataset.tab==='speaker'&&S.mode==='sonos'&&!S.speaker.uuid&&!$('#speakers').children.length)$('#scanBtn').click()});
 load().catch(e=>toast('Knob nicht erreichbar'));
 setInterval(()=>{if(S.authed&&!document.hidden)api('status').then(j=>{S=j;render()}).catch(()=>{})},5000);
 </script>

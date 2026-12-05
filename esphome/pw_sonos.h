@@ -363,12 +363,17 @@ class Client {
               esp_http_client_write(client, s.body.data(), s.body.size()) == static_cast<int>(s.body.size()) &&
               esp_http_client_fetch_headers(client) >= 0;
     const int status = ok ? esp_http_client_get_status_code(client) : 0;
-    if (ok && response != nullptr) {
-      response->clear();
+    // A rejection carries the UPnP errorCode in its body: read it even when
+    // the caller wants no response, so the log names the cause.
+    std::string fault;
+    std::string *sink = response != nullptr ? response : (status != 200 ? &fault : nullptr);
+    if (ok && sink != nullptr) {
+      sink->clear();
+      if (sink == &fault) max_bytes = 1024;
       char chunk[512];
       int n;
       while ((n = esp_http_client_read(client, chunk, sizeof(chunk))) > 0) {
-        if (response->size() + n <= max_bytes) response->append(chunk, n);
+        if (sink->size() + n <= max_bytes) sink->append(chunk, n);
       }
     }
     esp_http_client_close(client);
@@ -387,7 +392,9 @@ class Client {
       }
       return false;
     }
-    if (status != 200) ESP_LOGW(TAG, "%s rejected: HTTP %d", s.action.c_str(), status);
+    if (status != 200)
+      ESP_LOGW(TAG, "%s rejected: HTTP %d, UPnP error %s", s.action.c_str(), status,
+               upnp_error(sink != nullptr ? *sink : std::string()).c_str());
     return status == 200;
   }
 
@@ -531,7 +538,10 @@ class Client {
   PlayResult play_(const Command &cmd) {
     if (!this->ensure_standalone_()) return PlayResult::FAILED;
     if (cmd.kind == Kind::RADIO) {
-      if (!this->request_(set_uri(radio_transport_uri(cmd.uri), radio_metadata(cmd.title)))) return PlayResult::FAILED;
+      if (!this->request_(set_uri(radio_transport_uri(cmd.uri), radio_metadata(cmd.title)))) {
+        ESP_LOGW(TAG, "Radio stream refused: %s", radio_transport_uri(cmd.uri).c_str());
+        return PlayResult::FAILED;
+      }
       return this->request_(pw_sonos::play()) ? PlayResult::OK : PlayResult::FAILED;
     }
     uint32_t sn, sid;

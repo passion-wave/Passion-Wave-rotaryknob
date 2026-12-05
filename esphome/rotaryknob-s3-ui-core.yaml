@@ -185,7 +185,11 @@ esp32:
       CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
       CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
       CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
-      CONFIG_SPIRAM_RODATA: y
+      # 4.1: rodata stays in flash. Mirroring it copied the 6.2 MB of built-in
+      # images into PSRAM and left ~76 KB of PSRAM heap, so LVGL failed a
+      # 64 KB allocation and the watchdog restarted the knob (progress log
+      # step 22). The QSPI panel needs no XIP during flash writes.
+      CONFIG_SPIRAM_RODATA: n
       # 4.1: TLS (update check, HTTPS covers) allocates from PSRAM. A handshake
       # needs ~40 KB and drove the internal heap minimum to a few hundred
       # bytes once the web interface was added (progress log step 20).

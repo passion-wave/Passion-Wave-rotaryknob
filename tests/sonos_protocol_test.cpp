@@ -48,11 +48,22 @@ int main() {
   CHECK_EQ(add.body.find("&lt;DIDL-Lite") != std::string::npos, true);
   CHECK_EQ(add.soap_action(), std::string("\"urn:schemas-upnp-org:service:AVTransport:1#AddURIToQueue\""));
 
-  // Radio URIs: HTTP gets the Sonos radio scheme (stream title), HTTPS stays.
+  // Radio URIs: every stream gets the Sonos radio scheme; HTTPS keeps its
+  // scheme inside it. A direct HTTPS URI without a file extension was refused
+  // with UPnP 714 (Bayern 3, step 22).
   CHECK_EQ(radio_transport_uri("http://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3"),
            std::string("x-rincon-mp3radio://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3"));
   CHECK_EQ(radio_transport_uri("https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3"),
-           std::string("https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3"));
+           std::string("x-rincon-mp3radio://https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3"));
+  CHECK_EQ(radio_transport_uri("https://dispatcher.rndfnk.com/br/br3/live/mp3/mid"),
+           std::string("x-rincon-mp3radio://https://dispatcher.rndfnk.com/br/br3/live/mp3/mid"));
+  const Soap radio = set_uri(radio_transport_uri("https://example.org/a?b=1&c=2"), radio_metadata("X"));
+  CHECK_EQ(radio.body.find("<CurrentURI>x-rincon-mp3radio://https://example.org/a?b=1&amp;c=2</CurrentURI>") !=
+               std::string::npos,
+           true);
+  CHECK_EQ(upnp_error("<s:Fault><detail><UPnPError><errorCode>714</errorCode></UPnPError></detail></s:Fault>"),
+           std::string("714"));
+  CHECK_EQ(upnp_error(""), std::string("-"));
   CHECK_EQ(radio_metadata("Radio Teddy & Co").find("<dc:title>Radio Teddy &amp; Co</dc:title>") != std::string::npos,
            true);
 
