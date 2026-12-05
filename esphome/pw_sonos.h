@@ -253,6 +253,19 @@ class Client {
       this->append_rest_(job);
       std::lock_guard<std::mutex> lock(this->mutex_);
       this->appending_ = false;
+      if (this->volume_retry_ >= 0) {  // volume the busy speaker did not apply
+        bool queued = false;
+        for (auto &cmd : this->queue_) {
+          if (cmd.op == Op::VOLUME) queued = true;
+        }
+        if (!queued) {
+          Command retry;
+          retry.op = Op::VOLUME;
+          retry.value = this->volume_retry_;
+          this->queue_.push_front(retry);
+        }
+        this->volume_retry_ = -1;
+      }
       this->wake_.notify_all();
     }
   }
@@ -388,11 +401,29 @@ class Client {
         return;
       }
       case Op::VOLUME: {
+        // The speaker acknowledged SetVolume during a background append without
+        // applying it (step 17). Read the value back; retry after the append.
         const bool ok = this->request_(set_volume(cmd.value));
-        // Step 15 left open whether volume blocks during the background append.
-        if (appending)
-          ESP_LOGW(TAG, "Volume %d during background append: %s after %u ms", cmd.value, ok ? "ok" : "failed",
-                   static_cast<unsigned>(esphome::millis() - started));
+        std::string answer;
+        int actual = -1;
+        if (ok && this->request_(rc("GetVolume"), &answer, 1500)) {
+          const std::string value = xml_tag(answer, "CurrentVolume");
+          if (!value.empty()) actual = std::atoi(value.c_str());
+        }
+        {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          if (actual >= 0 && actual != this->snapshot_.volume_pct) {
+            this->snapshot_.volume_pct = actual;
+            this->snapshot_.version++;
+          }
+          if (actual == cmd.value) {
+            this->volume_retry_ = -1;
+          } else if (appending) {
+            this->volume_retry_ = cmd.value;
+          }
+        }
+        ESP_LOGW(TAG, "Volume %d -> speaker %d (%s, %u ms%s)", cmd.value, actual, ok ? "ok" : "failed",
+                 static_cast<unsigned>(esphome::millis() - started), appending ? ", during append" : "");
         return;
       }
       case Op::TRANSPORT: {
@@ -618,6 +649,7 @@ class Client {
   Append append_;
   bool append_pending_{false};
   bool appending_{false};  // background append running: new playlists wait
+  int volume_retry_{-1};   // volume to apply again after the append
   std::deque<std::pair<std::string, std::vector<QueueTrack>>> learned_;  // to persist (loop thread)
   // Configuration (mutex).
   std::string target_uuid_;
