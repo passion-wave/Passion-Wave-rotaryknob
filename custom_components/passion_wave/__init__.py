@@ -81,6 +81,7 @@ from .const import (
     SERVICE_GET_PLAYLIST_TRACKS,
     SUPPORTED_LIBRARY_TYPES,
 )
+from . import catalog_sync
 from .entity import entity_by_original_name
 from .media import (
     MediaApproval,
@@ -465,6 +466,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         schema=_TRACK_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    catalog_sync.async_register_services(hass, _get_loaded_entry)
     return True
 
 
@@ -591,6 +593,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
         "lock": asyncio.Lock(),
     }
     _apply_processor_titles(hass, entry)
+    entry.async_create_background_task(
+        hass,
+        catalog_sync.async_auto_migrate(hass, entry),
+        "Migrate PassionWave approvals into the 4.1 knob catalog",
+    )
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},

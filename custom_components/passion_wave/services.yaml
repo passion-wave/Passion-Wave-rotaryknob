@@ -57,3 +57,27 @@ get_playlist_tracks:
           min: 1
           max: 64
           mode: box
+
+migrate_catalog:
+  name: Migrate approvals to the knob catalog
+  description: Copy the V4 approval list of one PassionWave system into the knob catalog (4.1). Runs once automatically.
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: passion_wave
+    dry_run:
+      default: false
+      selector:
+        boolean:
+
+get_catalog:
+  name: Get knob catalog
+  description: Read the approved media of one PassionWave knob (the knob owns the list since 4.1).
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: passion_wave

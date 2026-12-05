@@ -29,7 +29,11 @@ esphome:
     - priority: -220
       then:
         - lambda: |-
-            const auto &s = pw_catalog::settings;
+            auto &s = pw_catalog::settings;
+            // A V4 knob updated over the air has no 4.1 settings yet: it was
+            // set up with Home Assistant, so it keeps that way (not saved, so
+            // the parents can still choose in the web interface).
+            if (!s.saved && id(factory_onboarding_completed)) s.mode = pw_catalog::Mode::MUSIC_ASSISTANT;
             const bool sonos = s.mode == pw_catalog::Mode::SONOS;
             id(dual_mcu_ha_bridge_enabled) = !sonos;
             if (sonos) {
@@ -52,6 +56,15 @@ web_server_base:
 # Music Assistant mode: the HA integration migrates the V4 approvals into the
 # knob once and mirrors the catalog for display (E2).
 api:
+  on_client_connected:
+    - lambda: |-
+        auto &s = pw_catalog::settings;
+        if (!s.saved && s.mode == pw_catalog::Mode::SONOS && s.speaker_uuid.empty()) {
+          ESP_LOGW("pw41", "First Home Assistant connection: switching to Music Assistant mode");
+          s.mode = pw_catalog::Mode::MUSIC_ASSISTANT;
+          s.save();
+          App.safe_reboot();
+        }
   services:
     - service: pw_catalog_import
       variables:

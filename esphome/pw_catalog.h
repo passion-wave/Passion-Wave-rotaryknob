@@ -228,6 +228,7 @@ struct Settings {
   std::string pin_salt;
   std::string spotify_client_id;
   uint32_t version{0};
+  bool saved{false};  // settings exist in NVS (else defaults, see v41-app.yaml)
 
   bool configured() const {
     return mode == Mode::MUSIC_ASSISTANT || !speaker_uuid.empty();
@@ -237,6 +238,7 @@ struct Settings {
   void load() {
     pstring text;
     if (!nvs_read("settings", &text)) return;
+    this->saved = true;
     JsonDocument doc = esphome::json::parse_json(reinterpret_cast<const uint8_t *>(text.data()), text.size());
     this->mode = std::strcmp(doc["mode"] | "sonos", "music_assistant") == 0 ? Mode::MUSIC_ASSISTANT : Mode::SONOS;
     this->speaker_uuid = doc["speaker_uuid"] | "";
@@ -255,6 +257,7 @@ struct Settings {
                        "\",\"pin_salt\":\"" + this->pin_salt + "\",\"spotify_client_id\":\"" +
                        json_escape(this->spotify_client_id) + "\"}";
     this->version++;
+    this->saved = true;
     return nvs_write("settings", text.data(), text.size());
   }
 
