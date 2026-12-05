@@ -644,3 +644,22 @@ beschreibt den lokalen Build vom Stand `148641c`.
 Die Website wird erst nach einer weiteren Entscheidung deployt: Alpha ist im
 Code von öffentlicher Infrastruktur ausgeschlossen, weil das Website-Manifest
 jedem Knob das Update anbietet.
+
+## 2026-12-06 · Schritt 28: 4.1.0-alpha.1 veröffentlicht
+
+Entscheidung des Produkteigentümers: Die Alpha geht an jeden Knob; alle drei
+Knobs im Einsatz gehören ihm. Control erlaubt Alpha deshalb `publish-assets`
+(Asset-Prerelease und damit die Website); Staging, HACS-Release und
+Geräte-Rollout bleiben für Alpha gesperrt.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Kandidat | Firmware `a0dca95`, Web `0107ab3` (mit `main` zusammengeführt), Control `68437e6`. |
+| Hosted-CI | Lauf 47580756692 bestanden. Bytes identisch mit dem lokalen Diagnose-Build: S3 factory `4373430b…`, S3 OTA `e89fea0a…`, Bridge factory `5449a562…`, Bridge OTA `91c2a4d6…`. |
+| Import | Receipt `3d724fcc…`; der lokale Diagnose-Zeiger wurde zur Seite gelegt. |
+| `publish-assets` | Prerelease `v4.1.0-alpha.1-assets`, 11 Dateien, Ziel `a0dca95`. |
+| Website | PR #40 (Web) gemergt, `c642e36`. Ein Fixture-Fix im Web-Test (`spotify/`-Seite) kam nach dem Kandidaten hinzu, ohne Einfluss auf Inhalte oder Firmware. |
+| Live-Prüfung | Beide Manifeste auf www.passion-wave.com zeigen 4.1.0-alpha.1; alle vier Firmware-Dateien laden mit HTTP 200 und haben die Receipt-Hashes; Doku „6. Display style“ und „How do I get out of Buddy?“ sind online. |
+
+Offen: Installation auf den beiden vorhandenen Knobs und dem Labor-Knob über
+das Update in Home Assistant oder das Webinterface, erst nach Freigabe.
