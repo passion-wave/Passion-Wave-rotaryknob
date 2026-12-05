@@ -184,4 +184,44 @@ inline std::string play_uri(const Item &item, Route route) {
   return "";
 }
 
+inline std::string json_escape(const std::string &in) {
+  std::string out;
+  out.reserve(in.size() + 8);
+  for (unsigned char c : in) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+          out += buf;
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out;
+}
+
+// Compact catalog JSON, identical to catalog.dumps() in Python.
+template<class Items> std::string to_json(const Items &items) {
+  std::string out = "{\"v\":1,\"items\":[";
+  bool first = true;
+  for (const Item &item : items) {
+    if (!first) out += ',';
+    first = false;
+    out += "{\"id\":\"" + json_escape(item.id) + "\",\"kind\":\"" + item.kind + "\",\"title\":\"" +
+           json_escape(item.title) + "\"";
+    if (!item.cover.empty()) out += ",\"cover\":\"" + json_escape(item.cover) + "\"";
+    if (!item.stream.empty()) out += ",\"stream\":\"" + json_escape(item.stream) + "\"";
+    if (item.routes != default_routes(item.id)) out += ",\"routes\":" + std::to_string(item.routes);
+    out += '}';
+  }
+  return out + "]}";
+}
+
 }  // namespace pw_catalog

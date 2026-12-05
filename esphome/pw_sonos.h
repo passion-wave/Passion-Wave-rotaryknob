@@ -66,10 +66,25 @@ struct StoredStart {
 class Client {
  public:
   void configure(const std::string &target_uuid, uint32_t spotify_sn, uint32_t spotify_sid) {
+    bool moved;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      moved = this->target_uuid_ != target_uuid;
+      this->target_uuid_ = target_uuid;
+      this->sn_ = spotify_sn;
+      this->sid_ = spotify_sid;
+      if (moved) this->snapshot_.reachable = false;
+    }
+    if (moved) {  // another speaker: resolve it again
+      std::lock_guard<std::mutex> lock(this->host_mutex_);
+      this->host_.clear();
+    }
+    this->wake_.notify_all();
+  }
+
+  Snapshot snapshot() {
     std::lock_guard<std::mutex> lock(this->mutex_);
-    this->target_uuid_ = target_uuid;
-    this->sn_ = spotify_sn;
-    this->sid_ = spotify_sid;
+    return this->snapshot_;
   }
 
   void start() {
@@ -722,6 +737,66 @@ inline void install_route() {
   };
   media_route::route.volume = [](int pct) { return client.volume(pct); };
   media_route::route.transport = [](media_route::Transport action) { return client.transport(action); };
+}
+
+// Every Sonos speaker on the network with its room name (web interface,
+// speaker choice). Blocks ~2.5 s plus one description request per speaker;
+// call from the web server task, never from the ESPHome loop.
+struct Speaker {
+  std::string uuid, host, room, model;
+};
+
+inline std::string http_get_small(const std::string &host, const char *path, size_t max_bytes = 8192) {
+  esp_http_client_config_t cfg{};
+  cfg.host = host.c_str();
+  cfg.port = 1400;
+  cfg.path = path;
+  cfg.timeout_ms = 1500;
+  cfg.transport_type = HTTP_TRANSPORT_OVER_TCP;
+  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+  if (c == nullptr) return "";
+  std::string body;
+  if (esp_http_client_open(c, 0) == ESP_OK && esp_http_client_fetch_headers(c) >= 0 &&
+      esp_http_client_get_status_code(c) == 200) {
+    char chunk[512];
+    int n;
+    while ((n = esp_http_client_read(c, chunk, sizeof(chunk))) > 0 && body.size() < max_bytes) body.append(chunk, n);
+  }
+  esp_http_client_close(c);
+  esp_http_client_cleanup(c);
+  return body;
+}
+
+inline std::vector<Speaker> scan_speakers() {
+  std::vector<Speaker> found;
+  const int sock = lwip_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (sock < 0) return found;
+  timeval tv{0, 250000};
+  lwip_setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  sockaddr_in dst{};
+  dst.sin_family = AF_INET;
+  dst.sin_port = htons(1900);
+  dst.sin_addr.s_addr = inet_addr("239.255.255.250");
+  for (int i = 0; i < 3; i++)
+    lwip_sendto(sock, SSDP_SEARCH, std::strlen(SSDP_SEARCH), 0, reinterpret_cast<sockaddr *>(&dst), sizeof(dst));
+  char buffer[1024];
+  const uint32_t deadline = esphome::millis() + 2500;
+  while (static_cast<int32_t>(deadline - esphome::millis()) > 0 && found.size() < 32) {
+    const int n = lwip_recvfrom(sock, buffer, sizeof(buffer) - 1, 0, nullptr, nullptr);
+    if (n <= 0) continue;
+    Speaker s;
+    if (!parse_ssdp(std::string(buffer, n), &s.uuid, &s.host)) continue;
+    bool known = false;
+    for (const auto &f : found) known = known || f.uuid == s.uuid;
+    if (!known) found.push_back(s);
+  }
+  lwip_close(sock);
+  for (auto &s : found) {
+    const std::string xml = http_get_small(s.host, "/xml/device_description.xml");
+    s.room = xml_unescape(xml_tag(xml, "roomName"));
+    s.model = xml_unescape(xml_tag(xml, "modelName"));
+  }
+  return found;
 }
 
 }  // namespace pw_sonos

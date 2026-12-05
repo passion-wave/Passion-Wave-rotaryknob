@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Passion Wave</title>
+<style>
+:root{--bg:#0b1020;--card:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#f5f7fb;--muted:#9aa4b8;--accent:#f59e0b;--ok:#34d399;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--text);background:radial-gradient(120% 80% at 50% -10%,#1d2a52 0%,var(--bg) 60%) fixed;min-height:100vh}
+main{max-width:640px;margin:0 auto;padding:20px 16px 96px}
+header{display:flex;align-items:center;gap:12px;margin:4px 0 18px}
+.orb{width:40px;height:40px;border-radius:50%;background:conic-gradient(from 200deg,var(--accent),#fbbf24,#1f2937 70%);box-shadow:0 0 24px rgba(245,158,11,.35)}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.sub{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin:0 0 14px;backdrop-filter:blur(14px)}
+button,.btn{font:inherit;border:0;border-radius:999px;padding:10px 16px;background:var(--accent);color:#1b1300;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button.icon{padding:6px 10px;background:transparent;color:var(--muted);border:1px solid var(--line)}
+button:disabled{opacity:.45}
+input,select{font:inherit;width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--text)}
+.row{display:flex;gap:8px;align-items:center}.row>input{flex:1}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}
+.cover{width:44px;height:44px;border-radius:12px;background:#1f2937 center/cover;flex:none}
+.grow{flex:1;min-width:0}.title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(11,16,32,.85);backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+nav button{background:transparent;color:var(--muted);padding:8px 14px}nav button.on{background:var(--card);color:var(--text)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{background:transparent;color:var(--muted);border:1px solid var(--line)}.seg button.on{background:var(--accent);color:#1b1300;border-color:var(--accent)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}.steps li{counter-increment:s;padding:6px 0 6px 34px;position:relative}
+.steps li:before{content:counter(s);position:absolute;left:0;top:5px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);text-align:center;font-size:13px;line-height:24px}
+.steps li.done:before{content:"✓";background:var(--ok);color:#06281c;border-color:var(--ok)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:10px 16px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+.hidden{display:none!important}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<header><div class="orb"></div><div><h1 id="name">Passion Wave</h1><div class="sub" id="fw"></div></div></header>
+
+<section id="login" class="card hidden">
+  <h2 id="loginTitle">PIN</h2>
+  <p class="sub" id="loginText">Bitte die Eltern-PIN eingeben.</p>
+  <div class="row"><input id="pin" inputmode="numeric" maxlength="8" placeholder="4–8 Ziffern" autocomplete="current-password"><button id="pinBtn">Weiter</button></div>
+</section>
+
+<div id="app" class="hidden">
+<section id="tab-start">
+  <div class="card" id="setup">
+    <h2>Einrichtung</h2>
+    <ol class="steps">
+      <li id="st-pin">Eltern-PIN festlegen</li>
+      <li id="st-mode">Betriebsart wählen</li>
+      <li id="st-speaker">Lautsprecher wählen</li>
+      <li id="st-content">Erste Inhalte freigeben</li>
+    </ol>
+    <p class="sub">Ausführliche Anleitung: <a id="docs" target="_blank" rel="noopener">passion-wave.com</a></p>
+  </div>
+  <div class="card">
+    <h2>Jetzt</h2>
+    <div id="now" class="sub">–</div>
+  </div>
+</section>
+
+<section id="tab-content" class="hidden">
+  <div class="card">
+    <h2>Freigegeben</h2>
+    <ul class="list" id="catalog"></ul>
+    <p class="sub" id="catalogEmpty">Noch nichts freigegeben. Suche unten nach Radio oder Spotify.</p>
+  </div>
+  <div class="card">
+    <h2>Hinzufügen</h2>
+    <div class="seg" id="srcSeg"><button data-src="radio" class="on">Radio</button><button data-src="spotify">Spotify</button></div>
+    <div style="height:10px"></div>
+    <div class="row"><input id="q" placeholder="Sender suchen …" enterkeyhint="search"><button id="qBtn">Suchen</button></div>
+    <p class="sub hidden" id="spotifyHint"></p>
+    <ul class="list" id="results"></ul>
+  </div>
+</section>
+
+<section id="tab-speaker" class="hidden">
+  <div class="card">
+    <h2>Betriebsart</h2>
+    <div class="seg" id="modeSeg"><button data-mode="sonos">Sonos Direkt</button><button data-mode="music_assistant">Music Assistant</button></div>
+    <p class="sub" id="modeText"></p>
+  </div>
+  <div class="card" id="sonosCard">
+    <h2>Sonos-Lautsprecher</h2>
+    <p class="sub" id="speakerNow"></p>
+    <button class="ghost" id="scanBtn">Lautsprecher suchen</button>
+    <ul class="list" id="speakers"></ul>
+  </div>
+  <div class="card" id="accountCard">
+    <h2>Spotify auf Sonos</h2>
+    <p class="sub" id="snText"></p>
+    <p class="sub">Spiele in der Sonos-App kurz einen beliebigen Spotify-Titel auf diesem Lautsprecher ab und tippe dann auf „Übernehmen“.</p>
+    <button class="ghost" id="learnBtn">Übernehmen</button>
+  </div>
+</section>
+
+<section id="tab-device" class="hidden">
+  <div class="card">
+    <h2>Firmware</h2>
+    <p class="sub" id="updText">–</p>
+    <div class="row"><button class="ghost" id="updCheck">Nach Update suchen</button><button id="updInstall" class="hidden">Installieren</button></div>
+  </div>
+  <div class="card">
+    <h2>Spotify-Suche</h2>
+    <p class="sub">Für die Spotify-Suche braucht es eine eigene Spotify-App (Client-ID). Ohne sie kannst du Spotify-Links einfügen. <a id="docsSpotify" target="_blank" rel="noopener">Anleitung</a></p>
+    <div class="row"><input id="clientId" placeholder="Spotify Client-ID" autocomplete="off"><button class="ghost" id="clientBtn">Speichern</button></div>
+  </div>
+  <div class="card">
+    <h2>Eltern-PIN ändern</h2>
+    <div class="row"><input id="newPin" inputmode="numeric" maxlength="8" placeholder="Neue PIN"><button class="ghost" id="newPinBtn">Ändern</button></div>
+  </div>
+  <div class="card">
+    <h2>Gerät</h2>
+    <p class="sub" id="devText"></p>
+    <button class="ghost" id="rebootBtn">Neu starten</button>
+  </div>
+</section>
+</div>
+</main>
+<nav id="nav" class="hidden">
+  <button data-tab="start" class="on">Start</button><button data-tab="content">Inhalte</button><button data-tab="speaker">Lautsprecher</button><button data-tab="device">Gerät</button>
+</nav>
+<div id="toast"></div>
+<script>
+const WEB='https://www.passion-wave.com';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let S={}, token=localStorage.pwToken||'', src='radio';
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2600)}
+async function api(path,body){
+  const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-PW-Token':token},body:body===undefined?undefined:JSON.stringify(body)});
+  if(r.status===401){showLogin();throw new Error('pin')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.status);
+  return j;
+}
+const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',pin:'PIN falsch'};
+const msg=e=>ERR[e.message]||('Fehler: '+e.message);
+
+function showLogin(){
+  $('#app').classList.add('hidden');$('#nav').classList.add('hidden');$('#login').classList.remove('hidden');
+  const first=!S.pin_set;
+  $('#loginTitle').textContent=first?'Eltern-PIN festlegen':'PIN';
+  $('#loginText').textContent=first?'Lege eine PIN fest. Sie schützt die Einstellungen vor Kinderhänden.':'Bitte die Eltern-PIN eingeben.';
+}
+$('#pinBtn').onclick=async()=>{
+  try{const j=await api(S.pin_set?'login':'pin',{pin:$('#pin').value});token=localStorage.pwToken=j.token;$('#pin').value='';await load()}catch(e){toast(msg(e))}
+};
+$('#pin').onkeydown=e=>{if(e.key==='Enter')$('#pinBtn').click()};
+
+async function load(){
+  S=await (await fetch('/api/status',{headers:{'X-PW-Token':token}})).json();
+  $('#name').textContent='Passion Wave';$('#fw').textContent=(S.name||'')+' · '+(S.firmware||'');
+  $('#docs').href=S.docs;$('#docsSpotify').href=S.docs+'spotify/';
+  if(!S.pin_set||!S.authed)return showLogin();
+  $('#login').classList.add('hidden');$('#app').classList.remove('hidden');$('#nav').classList.remove('hidden');
+  render();renderCatalog(await api('catalog'));
+}
+function render(){
+  const sonos=S.mode==='sonos';
+  $('#st-pin').classList.toggle('done',S.pin_set);
+  $('#st-mode').classList.add('done');
+  $('#st-speaker').classList.toggle('done',sonos?!!S.speaker.uuid:S.ha==='connected');
+  $('#st-content').classList.toggle('done',S.catalog>0);
+  $('#st-speaker').textContent=sonos?'Sonos-Lautsprecher wählen':'Mit Home Assistant verbinden';
+  $('#setup').classList.toggle('hidden',S.pin_set&&S.configured&&S.catalog>0);
+  $('#now').innerHTML=sonos?(S.speaker.uuid?`${esc(S.speaker.name||'Sonos')}: <span class="${S.speaker.reachable?'ok':'bad'}">${S.speaker.reachable?'erreichbar':'nicht erreichbar'}</span>${S.playing?' · '+esc(S.playing):''}`:'Noch kein Lautsprecher gewählt.')
+    :`Music Assistant über Home Assistant: <span class="${S.ha==='connected'?'ok':'bad'}">${S.ha==='connected'?'verbunden':'wartet auf Home Assistant'}</span>`;
+  $$('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===S.mode));
+  $('#modeText').textContent=sonos?'Der Knob spielt direkt auf einem Sonos-Lautsprecher. Home Assistant wird nicht gebraucht.':'Der Knob spielt über Home Assistant und Music Assistant auf jedem dort eingerichteten Player.';
+  $('#sonosCard').classList.toggle('hidden',!sonos);$('#accountCard').classList.toggle('hidden',!sonos);
+  $('#speakerNow').textContent=S.speaker.uuid?`Gewählt: ${S.speaker.name||S.speaker.uuid}`:'Noch keiner gewählt.';
+  $('#snText').innerHTML=S.sn>0?'<span class="ok">Spotify-Konto übernommen.</span>':'Noch kein Spotify-Konto übernommen. Radio funktioniert trotzdem.';
+  $('#clientId').value=S.spotify_client_id||'';
+  const u=S.update;$('#updText').textContent=u.state==='available'?`Neue Version ${u.latest} verfügbar.`:u.state==='installing'?`Update läuft … ${u.progress>=0?u.progress+' %':''}`:u.state==='current'?`Aktuell (${S.firmware}).`:`Installiert: ${S.firmware}`;
+  $('#updInstall').classList.toggle('hidden',u.state!=='available');
+  $('#devText').textContent=`Adresse: http://${S.ip}/ · Einträge: ${S.catalog}/100`;
+  spotifyHint();
+}
+function cover(url){return url?` style="background-image:url('${esc(url)}')"`:''}
+function renderCatalog(c){
+  const items=c.items||[];S.catalog=items.length;
+  $('#catalogEmpty').classList.toggle('hidden',items.length>0);
+  $('#catalog').innerHTML=items.map((it,i)=>`<li data-id="${esc(it.id)}"><div class="cover"${cover(it.cover)}></div><div class="grow"><div class="title">${esc(it.title)}</div><div class="sub">${it.kind==='radio'?'Radio':it.kind==='podcast'?'Podcast':'Spotify'}${it.routes===2?'<span class="tag">nur Music Assistant</span>':''}</div></div>
+  <button class="icon" data-act="play" title="Abspielen">▶</button><button class="icon" data-act="up" ${i?'':'disabled'}>↑</button><button class="icon" data-act="remove" title="Entfernen">✕</button></li>`).join('');
+  render();
+}
+$('#catalog').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;const id=b.closest('li').dataset.id;
+  try{
+    if(b.dataset.act==='play'){await api('play',{id});toast('Spielt auf dem Knob')}
+    else if(b.dataset.act==='up')renderCatalog(await api('catalog/move',{id,delta:-1}));
+    else if(b.dataset.act==='remove'&&confirm('Aus der Freigabe entfernen?'))renderCatalog(await api('catalog/remove',{id}));
+  }catch(err){toast(msg(err))}
+};
+
+// ---- search (runs in this browser; the knob only stores the choice) ----
+$$('#srcSeg button').forEach(b=>b.onclick=()=>{src=b.dataset.src;$$('#srcSeg button').forEach(x=>x.classList.toggle('on',x===b));$('#q').placeholder=src==='radio'?'Sender suchen …':'Spotify suchen oder Link einfügen …';$('#results').innerHTML='';spotifyHint()});
+function spotifyHint(){
+  const h=$('#spotifyHint');
+  if(src!=='spotify'){h.classList.add('hidden');return}
+  h.classList.remove('hidden');
+  h.innerHTML=spotifyToken()?'Mit Spotify verbunden.':S.spotify_client_id?'Für die Suche einmal <a href="#" id="spConnect">mit Spotify verbinden</a>. Links aus der Spotify-App funktionieren immer.':'Füge einen Link aus der Spotify-App ein (Teilen → Link kopieren). Für die Suche: Gerät → Spotify-Suche.';
+  const a=$('#spConnect');if(a)a.onclick=e=>{e.preventDefault();spotifyConnect()};
+}
+$('#q').onkeydown=e=>{if(e.key==='Enter')$('#qBtn').click()};
+$('#qBtn').onclick=async()=>{
+  const q=$('#q').value.trim();if(!q)return;$('#results').innerHTML='<li class="sub">Suche …</li>';
+  try{src==='radio'?await radioSearch(q):await spotifySearch(q)}catch(e){$('#results').innerHTML=`<li class="bad">${esc(e.message)}</li>`}
+};
+let found=[];
+function showResults(list){
+  found=list;
+  $('#results').innerHTML=list.length?list.map((r,i)=>`<li><div class="cover"${cover(r.cover)}></div><div class="grow"><div class="title">${esc(r.title)}</div><div class="sub">${esc(r.info||'')}</div></div><button data-i="${i}">Freigeben</button></li>`).join(''):'<li class="sub">Nichts gefunden.</li>';
+}
+$('#results').onclick=async e=>{
+  const b=e.target.closest('button[data-i]');if(!b)return;const r=found[+b.dataset.i];
+  try{renderCatalog(await api('catalog/add',{id:r.id,title:r.title.slice(0,80),cover:r.cover||'',stream:r.stream||''}));b.textContent='✓';b.disabled=true;toast('Freigegeben')}catch(err){toast(msg(err))}
+};
+const RB=['de1','de2','at1','nl1'].map(h=>`https://${h}.api.radio-browser.info`);
+async function radioSearch(q){
+  let data=null;
+  for(const base of RB){try{const r=await fetch(`${base}/json/stations/search?name=${encodeURIComponent(q)}&limit=25&hidebroken=true&order=clickcount&reverse=true`);if(r.ok){data=await r.json();break}}catch(e){}}
+  if(!data)throw new Error('Radio-Verzeichnis nicht erreichbar');
+  showResults(data.filter(s=>/^(MP3|AAC|AAC\+)$/i.test(s.codec)&&/^https?:\/\//.test(s.url_resolved||s.url)).slice(0,15).map(s=>({id:'radio:rb:'+s.stationuuid,title:s.name.trim(),stream:s.url_resolved||s.url,cover:/^https?:\/\//.test(s.favicon)?s.favicon:'',info:[s.country,s.codec,s.bitrate?s.bitrate+' kbit/s':''].filter(Boolean).join(' · ')})));
+}
+function spotifyLink(q){const m=q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?|spotify:)(playlist|album|track)[\/:]([0-9A-Za-z]{22})/);return m?`spotify:${m[1]}:${m[2]}`:''}
+function spotifyToken(){try{const t=JSON.parse(sessionStorage.pwSpotify||'null');return t&&t.exp>Date.now()?t.token:''}catch(e){return ''}}
+async function spotifySearch(q){
+  const uri=spotifyLink(q);
+  if(uri){
+    let title='',cover='';
+    try{const r=await fetch('https://open.spotify.com/oembed?url='+encodeURIComponent('https://open.spotify.com/'+uri.split(':').slice(1).join('/')));if(r.ok){const j=await r.json();title=j.title;cover=j.thumbnail_url}}catch(e){}
+    if(!title)title=prompt('Wie soll der Eintrag heißen?')||'';
+    if(!title)return showResults([]);
+    return showResults([{id:uri,title,cover,info:'Spotify-Link'}]);
+  }
+  const tok=spotifyToken();
+  if(!tok){if(S.spotify_client_id){spotifyConnect();throw new Error('Bitte zuerst mit Spotify verbinden')}throw new Error('Für die Suche fehlt die Spotify-Client-ID (Gerät). Links funktionieren immer.')}
+  const r=await fetch(`https://api.spotify.com/v1/search?type=playlist,album&limit=10&market=from_token&q=${encodeURIComponent(q)}`,{headers:{Authorization:'Bearer '+tok}});
+  if(r.status===401){sessionStorage.removeItem('pwSpotify');throw new Error('Spotify-Anmeldung abgelaufen, bitte neu verbinden')}
+  const j=await r.json();
+  const pick=(arr,kind)=>(arr?.items||[]).filter(Boolean).map(x=>({id:`spotify:${kind}:${x.id}`,title:x.name,cover:(x.images||[]).slice(-2)[0]?.url||'',info:kind==='album'?'Album · '+(x.artists||[]).map(a=>a.name).join(', '):'Playlist · '+(x.owner?.display_name||'')}));
+  showResults([...pick(j.playlists,'playlist'),...pick(j.albums,'album')]);
+}
+function spotifyConnect(){
+  const w=window.open(`${WEB}/spotify/connect/?client_id=${encodeURIComponent(S.spotify_client_id)}&origin=${encodeURIComponent(location.origin)}`,'pwspotify','width=480,height=720');
+  if(!w)toast('Bitte Pop-ups erlauben');
+}
+addEventListener('message',e=>{
+  if(e.origin!==WEB||!e.data||e.data.type!=='pw-spotify-token')return;
+  sessionStorage.pwSpotify=JSON.stringify({token:e.data.access_token,exp:Date.now()+(e.data.expires_in-60)*1000});
+  toast('Mit Spotify verbunden');spotifyHint();
+});
+
+// ---- speaker & mode ----
+$$('#modeSeg button').forEach(b=>b.onclick=async()=>{
+  if(b.dataset.mode===S.mode)return;
+  if(!confirm(b.dataset.mode==='sonos'?'Auf „Sonos Direkt“ umstellen? Der Knob startet neu.':'Auf „Music Assistant“ umstellen? Dafür braucht es Home Assistant mit der Passion-Wave-Integration. Der Knob startet neu.'))return;
+  try{await api('settings',{mode:b.dataset.mode});toast('Startet neu …');setTimeout(load,12000)}catch(e){toast(msg(e))}
+});
+$('#scanBtn').onclick=async()=>{
+  $('#speakers').innerHTML='<li class="sub">Suche im WLAN …</li>';
+  try{const j=await api('speakers');$('#speakers').innerHTML=j.speakers.length?j.speakers.sort((a,b)=>a.room.localeCompare(b.room)).map(s=>`<li><div class="grow"><div class="title">${esc(s.room||s.uuid)}</div><div class="sub">${esc(s.model)}</div></div><button data-uuid="${esc(s.uuid)}" data-room="${esc(s.room)}" ${s.uuid===S.speaker.uuid?'disabled':''}>${s.uuid===S.speaker.uuid?'Gewählt':'Wählen'}</button></li>`).join(''):'<li class="sub">Kein Sonos gefunden. Ist der Lautsprecher im selben WLAN?</li>'}catch(e){toast(msg(e))}
+};
+$('#speakers').onclick=async e=>{const b=e.target.closest('button[data-uuid]');if(!b)return;try{await api('settings',{speaker_uuid:b.dataset.uuid,speaker_name:b.dataset.room});toast('Lautsprecher gewählt');await load();$('#scanBtn').click()}catch(err){toast(msg(err))}};
+$('#learnBtn').onclick=async()=>{try{await api('sonos/learn',{});toast('Spotify-Konto übernommen');await load()}catch(e){toast(msg(e))}};
+
+// ---- device ----
+$('#updCheck').onclick=async()=>{await api('update/check',{});toast('Suche nach Updates …');setTimeout(load,6000)};
+$('#updInstall').onclick=async()=>{if(!confirm('Update jetzt installieren? Der Knob startet danach neu.'))return;await api('update/install',{});toast('Update läuft …');const t=setInterval(()=>load().catch(()=>{}),4000);setTimeout(()=>clearInterval(t),300000)};
+$('#clientBtn').onclick=async()=>{try{await api('settings',{spotify_client_id:$('#clientId').value.trim()});toast('Gespeichert');await load()}catch(e){toast(msg(e))}};
+$('#newPinBtn').onclick=async()=>{try{const j=await api('pin',{pin:$('#newPin').value});token=localStorage.pwToken=j.token;$('#newPin').value='';toast('PIN geändert')}catch(e){toast(msg(e))}};
+$('#rebootBtn').onclick=async()=>{if(confirm('Knob neu starten?')){await api('reboot',{});toast('Startet neu …');setTimeout(load,12000)}};
+
+$$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('main section[id^=tab-]').forEach(s=>s.classList.toggle('hidden',s.id!=='tab-'+b.dataset.tab))});
+load().catch(e=>toast('Knob nicht erreichbar'));
+setInterval(()=>{if(S.authed&&!document.hidden)api('status').then(j=>{S=j;render()}).catch(()=>{})},5000);
+</script>
+</body>
+</html>

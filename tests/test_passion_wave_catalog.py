@@ -57,6 +57,19 @@ def test_firmware_rules_match_fixtures(tmp_path):
     assert result.stdout.strip() == "OK"
 
 
+def test_dumps_matches_the_firmware_fixture():
+    items = []
+    for row in _rows("items.tsv"):
+        content_id, kind, title, cover, stream, routes, error = (row + [""] * 7)[:7]
+        item = {"id": _expand(content_id), "kind": kind, "title": title,
+                "cover": cover, "stream": stream, "routes": int(routes)}
+        if not error:
+            assert catalog.validate(item) == ""
+            items.append(item)
+    assert catalog.dumps(items) == (FIXTURES / "valid.json").read_text().strip()
+    assert catalog.dumps(catalog.loads(catalog.dumps(items))) == catalog.dumps(items)
+
+
 def test_json_round_trip_drops_invalid_and_duplicates():
     text = catalog.dumps([
         {"id": SPOTIFY, "kind": "playlist", "title": "A", "routes": 3},

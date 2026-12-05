@@ -53,13 +53,20 @@ int main(int argc, char **argv) {
     if (routes != r[3]) fail("routes " + r[0], routes, r[3]);
     count++;
   }
+  std::vector<Item> valid;
   for (auto &r : read_tsv(dir + "/items.tsv")) {
     r.resize(7);
     Item item{expand(r[0]), r[1], r[2], r[3], r[4], static_cast<uint8_t>(std::stoi(r[5]))};
     const std::string err = validate(item);
     if (err != r[6]) fail("validate " + r[0] + " " + r[2], err, r[6]);
+    if (err.empty()) valid.push_back(item);
     count++;
   }
+  // Same JSON as catalog.dumps() in Python (valid.json is written by it).
+  std::ifstream json_file(dir + "/valid.json");
+  std::string want_json;
+  std::getline(json_file, want_json);
+  if (to_json(valid) != want_json) fail("to_json", to_json(valid), want_json);
   // play_uri per route.
   Item radio{radio_url_id("http://a.example/s.mp3"), "", "R", "", "http://a.example/s.mp3", 0};
   validate(radio);

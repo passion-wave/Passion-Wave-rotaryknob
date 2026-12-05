@@ -1,0 +1,347 @@
+# 4.1 application package (steps A3-A8): one firmware, two modes.
+#
+#   Sonos Direkt     the S3 plays on a Sonos speaker over UPnP, no Home Assistant
+#   Music Assistant  the S3 plays through the bridge, Home Assistant and MA
+#
+# The knob catalog (pw_catalog.h) is the only source of approved media in both
+# modes and fills the V4 picker caches. Parents configure everything in the
+# web interface (pw_web.h) at http://<knob>/; a QR code on the display leads
+# there. An empty catalog in Music Assistant mode keeps the V4 behaviour (HA
+# library pages) until the HA integration migrates the approvals.
+
+esphome:
+  includes:
+    - pw_catalog_core.h
+    - pw_catalog.h
+    - pw_sonos_protocol.h
+    - pw_sonos.h
+    - pw_web_ui.h
+    - pw_web.h
+  on_boot:
+    - priority: -200
+      then:
+        - lambda: |-
+            pw_catalog::settings.load();
+            pw_catalog::store.load();
+    # Profiles may seed settings at -210 (lab: secrets.yaml).
+    - priority: -220
+      then:
+        - lambda: |-
+            const auto &s = pw_catalog::settings;
+            const bool sonos = s.mode == pw_catalog::Mode::SONOS;
+            id(dual_mcu_ha_bridge_enabled) = !sonos;
+            if (sonos) {
+              pw_sonos::client.configure(s.speaker_uuid, s.spotify_sn, ${pw_spotify_service_id});
+              pw_sonos::install_route();
+              pw_sonos::client.start();
+              id(media_effective_label) = s.speaker_name.empty() ? std::string("Sonos") : s.speaker_name;
+            }
+            pw_web::start();
+            ESP_LOGI("pw41", "Mode %s, %u catalog entries", s.mode_name(),
+                     static_cast<unsigned>(pw_catalog::store.size()));
+
+substitutions:
+  pw_spotify_service_id: "9"
+
+web_server_base:
+  id: pw_web_server_base
+
+globals:
+  - id: pw_catalog_seeded_version
+    type: uint32_t
+    restore_value: false
+    initial_value: '0xFFFFFFFF'
+  - id: pw_setup_overlay_until_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: pw_setup_overlay_dismissed
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+lvgl:
+  top_layer:
+    widgets:
+      - obj:
+          id: pw_setup_overlay
+          hidden: true
+          width: 360
+          height: 360
+          align: CENTER
+          radius: 180
+          bg_color: 0x0B1020
+          bg_opa: COVER
+          border_width: 0
+          pad_all: 0
+          clickable: true
+          on_click:
+            - lambda: |-
+                id(pw_setup_overlay_dismissed) = true;
+                id(pw_setup_overlay_until_ms) = 0;
+                lv_obj_add_flag(id(pw_setup_overlay), LV_OBJ_FLAG_HIDDEN);
+          widgets:
+            - label:
+                id: pw_setup_title
+                align: TOP_MID
+                y: 34
+                text: "Einrichten"
+                text_color: 0xF5F7FB
+                text_font: roboto_20
+            - qrcode:
+                id: pw_setup_qr
+                align: CENTER
+                y: -4
+                size: 172
+                light_color: 0xFFFFFF
+                dark_color: 0x0B1020
+                text: "https://www.passion-wave.com/docs/"
+            - label:
+                id: pw_setup_url
+                align: BOTTOM_MID
+                y: -40
+                text: ""
+                text_color: 0x9AA4B8
+                text_font: roboto_14
+
+interval:
+  - interval: 250ms
+    then:
+      - lambda: |-
+          using pw_catalog::store;
+          using pw_catalog::settings;
+          const bool sonos = settings.mode == pw_catalog::Mode::SONOS;
+          const uint8_t route = sonos ? pw_catalog::ROUTE_SONOS : pw_catalog::ROUTE_MA;
+
+          // 1. Catalog -> V4 picker caches. Re-seed when the catalog changed or
+          //    when the V4 library path overwrote the caches.
+          if (!store.empty() || sonos) {
+            auto &pn = id(ma_playlists_names_cache);
+            auto &rn = id(ma_radios_names_cache);
+            static std::string first_playlist, first_radio;
+            static size_t playlists = 0, radios = 0;
+            const bool diverged = pn.size() != playlists || rn.size() != radios ||
+                                  (!pn.empty() && pn[0] != first_playlist) ||
+                                  (!rn.empty() && rn[0] != first_radio);
+            if (store.version() != id(pw_catalog_seeded_version) || diverged) {
+              id(pw_catalog_seeded_version) = store.version();
+              pn.clear(); id(ma_playlists_uris_cache).clear();
+              id(ma_playlists_item_ids_cache).clear(); id(ma_playlists_types_cache).clear();
+              rn.clear(); id(ma_radios_uris_cache).clear(); id(ma_radios_types_cache).clear();
+              id(ma_podcasts_names_cache).clear(); id(ma_podcasts_uris_cache).clear();
+              id(ma_podcasts_types_cache).clear();
+              for (const auto &item : store.items()) {
+                const std::string uri = pw_catalog::play_uri(item, static_cast<pw_catalog::Route>(route));
+                if (uri.empty()) continue;  // other route only (E9)
+                if (item.kind == "radio") {
+                  rn.push_back(item.title); id(ma_radios_uris_cache).push_back(uri);
+                  id(ma_radios_types_cache).push_back("radio");
+                } else if (item.kind == "podcast") {
+                  id(ma_podcasts_names_cache).push_back(item.title);
+                  id(ma_podcasts_uris_cache).push_back(uri);
+                  id(ma_podcasts_types_cache).push_back("podcast");
+                } else {
+                  pn.push_back(item.title); id(ma_playlists_uris_cache).push_back(uri);
+                  id(ma_playlists_item_ids_cache).push_back(item.id);
+                  id(ma_playlists_types_cache).push_back("playlist");
+                }
+              }
+              playlists = pn.size(); radios = rn.size();
+              first_playlist = pn.empty() ? "" : pn[0];
+              first_radio = rn.empty() ? "" : rn[0];
+              id(selected_playlist_index) = 0;
+              id(selected_radio_index) = 0;
+              id(selected_podcast_index) = 0;
+              id(playlist_loaded_count) = static_cast<int>(pn.size());
+              id(playlist_total_available) = id(playlist_loaded_count);
+              id(playlist_request_offset) = id(playlist_loaded_count);
+              id(playlist_has_more) = false;
+              id(playlist_autoload_inflight) = false;
+              id(playlist_paged_mode_ready) = true;
+              id(pending_playlist_request_id).clear();
+              id(media_ui_dirty) = true;
+              if (id(media_picker_visible)) id(refresh_media_picker_popup).execute();
+            }
+          }
+
+          // 2. Work the web interface handed over to the loop.
+          if (pw_web::handler != nullptr) {
+            std::string play_id;
+            switch (pw_web::handler->take_pending(&play_id)) {
+              case pw_web::Pending::APPLY:
+                if (sonos) {
+                  std::lock_guard<std::mutex> lock(pw_web::handler->settings_mutex());
+                  pw_sonos::client.configure(settings.speaker_uuid, settings.spotify_sn, ${pw_spotify_service_id});
+                  id(media_effective_label) = settings.speaker_name.empty() ? std::string("Sonos") : settings.speaker_name;
+                }
+                id(pw_catalog_seeded_version) = 0xFFFFFFFF;
+                break;
+              case pw_web::Pending::PLAY: {
+                const auto items = store.items();
+                for (const auto &item : items) {
+                  if (item.id != play_id) continue;
+                  const int mode = item.kind == "radio" ? 2 : item.kind == "podcast" ? 3 : 1;
+                  const auto &names = mode == 2 ? id(ma_radios_names_cache)
+                                    : mode == 3 ? id(ma_podcasts_names_cache) : id(ma_playlists_names_cache);
+                  for (size_t i = 0; i < names.size(); i++) {
+                    if (names[i] != item.title) continue;
+                    id(media_browser_mode) = mode;
+                    if (mode == 1) id(selected_playlist_index) = i;
+                    else if (mode == 2) id(selected_radio_index) = i;
+                    else id(selected_podcast_index) = i;
+                    id(start_selected_media).execute();
+                    break;
+                  }
+                }
+                break;
+              }
+              case pw_web::Pending::UPDATE_CHECK:
+                id(passion_wave_firmware_update)->update();
+                break;
+              case pw_web::Pending::UPDATE_INSTALL:
+                id(passion_wave_firmware_update)->perform(false);
+                break;
+              case pw_web::Pending::REBOOT:
+                App.safe_reboot();
+                break;
+              default:
+                break;
+            }
+            static uint32_t live_at = 0;
+            if (millis() - live_at > 1000) {
+              live_at = millis();
+              pw_web::Live live;
+              live.firmware = "${project_version}";
+              live.name = App.get_name();
+              auto &u = *id(passion_wave_firmware_update);
+              live.latest = u.update_info.latest_version;
+              live.update_state = u.state == update::UPDATE_STATE_AVAILABLE ? "available"
+                                : u.state == update::UPDATE_STATE_INSTALLING ? "installing"
+                                : u.state == update::UPDATE_STATE_NO_UPDATE ? "current" : "unknown";
+              live.update_progress = u.update_info.has_progress ? static_cast<int>(u.update_info.progress) : -1;
+              live.bridge = id(dual_mcu_ha_bridge_ready);
+              live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
+              if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+                for (auto &ip : wifi::global_wifi_component->get_ip_addresses()) {
+                  if (ip.is_ip4()) { live.ip = ip.str(); break; }
+                }
+              }
+              pw_web::handler->set_live(live);
+
+              // 3. Setup QR code: shown while the knob needs its parents.
+              const bool needs_setup = sonos && (!settings.configured() || store.empty());
+              const bool on_demand = id(pw_setup_overlay_until_ms) != 0 &&
+                                     static_cast<int32_t>(millis() - id(pw_setup_overlay_until_ms)) < 0;
+              const bool show = !live.ip.empty() &&
+                                ((needs_setup && !id(pw_setup_overlay_dismissed)) || on_demand);
+              if (show) {
+                static std::string shown;
+                const std::string url = "http://" + live.ip + "/";
+                if (shown != url) {
+                  shown = url;
+                  lv_qrcode_update(id(pw_setup_qr), url.c_str(), url.size());
+                  lv_label_set_text(id(pw_setup_url), url.c_str());
+                  lv_label_set_text(id(pw_setup_title), needs_setup ? "Einrichten" : "Eltern-Einstellungen");
+                }
+                lv_obj_clear_flag(id(pw_setup_overlay), LV_OBJ_FLAG_HIDDEN);
+              } else {
+                lv_obj_add_flag(id(pw_setup_overlay), LV_OBJ_FLAG_HIDDEN);
+              }
+            }
+          }
+
+          // 4. Sonos speaker state -> the globals the bridge writes in V4.
+          if (sonos) {
+            pw_sonos::client.loop();  // persist learned playlist starts
+            static uint32_t seen = 0;
+            static pw_sonos::Snapshot s;
+            if (!pw_sonos::client.snapshot_if_newer(&seen, &s)) return;
+
+            if (id(media_route_play_request) != 0 && s.play_sequence == id(media_route_play_request)) {
+              id(media_route_play_finished).execute(s.play_result == pw_sonos::PlayResult::OK);
+            }
+            if (!s.reachable) {
+              id(media_ui_dirty) = true;
+              id(refresh_media_ui_if_needed).execute();
+              id(refresh_ui_next_media_runtime).execute();
+              return;
+            }
+
+            // Volume: same confirmation rules as the bridge runtime snapshot.
+            if (s.volume_pct >= 0) {
+              const int confirmed = s.volume_pct;
+              id(orbit_confirmed_volume) = confirmed;
+              const bool waiting = id(media_volume_confirmation_pending) || id(media_pending_volume_sync);
+              const bool matched = waiting && confirmed == id(media_volume_confirmation_target_pct);
+              const bool timed_out = waiting &&
+                static_cast<int32_t>(millis() - id(media_volume_confirmation_deadline_ms)) >= 0;
+              if (!waiting || matched || timed_out) {
+                id(display_volume_level) = confirmed / 100.0f;
+                if (matched || timed_out) {
+                  id(media_volume_confirmation_pending) = false;
+                  id(volume_override_active) = false;
+                }
+              }
+              id(displayed_media_volume_sensor).publish_state(
+                std::clamp(static_cast<int>(lroundf(id(display_volume_level) * 100.0f)), 0, 100));
+            }
+
+            // Transport state. TRANSITIONING keeps the previous state.
+            const bool was_playing = id(music_state_cache) == "playing";
+            if (s.transport_state == "PLAYING") id(music_state_cache) = "playing";
+            else if (s.transport_state == "PAUSED_PLAYBACK") id(music_state_cache) = "paused";
+            else if (s.transport_state == "STOPPED") id(music_state_cache) = "idle";
+            if (id(media_runtime_state_text).state != id(music_state_cache))
+              id(media_runtime_state_text).publish_state(id(music_state_cache));
+            id(media_is_playing) = id(music_state_cache) == "playing";
+            if (id(media_is_playing)) {
+              id(media_cover_fullscreen_active) = false;
+              if (!was_playing || id(media_cover_fullscreen_due_ms) == 0)
+                id(media_cover_fullscreen_due_ms) = millis() + 10000;
+            } else {
+              id(media_cover_fullscreen_active) = false;
+              id(media_cover_fullscreen_due_ms) = 0;
+              if (id(current_page) == 6) id(return_from_media_cover).execute();
+            }
+
+            // Text and progress.
+            if (id(media_title_cache) != s.title) {
+              id(media_title_cache) = s.title;
+              if (id(media_runtime_title_text).state != s.title) id(media_runtime_title_text).publish_state(s.title);
+              if (!s.title.empty()) id(current_media_label) = s.title;
+            }
+            if (id(media_artist_cache) != s.artist) {
+              id(media_artist_cache) = s.artist;
+              if (id(media_runtime_artist_text).state != s.artist) id(media_runtime_artist_text).publish_state(s.artist);
+            }
+            const bool position_hold = id(media_track_change_position_hold_until_ms) != 0 &&
+              static_cast<int32_t>(millis() - id(media_track_change_position_hold_until_ms)) < 0;
+            if (!position_hold || s.position_seconds <= 2) {
+              id(media_position_seconds) = s.position_seconds;
+              if (s.position_seconds <= 2) id(media_track_change_position_hold_until_ms) = 0;
+            }
+            id(media_duration_seconds) = s.duration_seconds;
+            if (s.learned_sn >= 0) ESP_LOGD("pw_sonos", "Spotify account on speaker: sn=%d", s.learned_sn);
+            id(media_ui_dirty) = true;
+            id(refresh_media_ui_if_needed).execute();
+            id(refresh_ui_next_media_runtime).execute();  // Orbit media page, as the bridge does
+          }
+
+  # Five quick taps show the setup QR code again for 90 s (parents).
+  - interval: 40ms
+    then:
+      - lambda: |-
+          static bool was_down = false;
+          static uint32_t first_tap = 0;
+          static int taps = 0;
+          const bool down = !id(my_touchscreen)->get_touches().empty();
+          if (down && !was_down) {
+            const uint32_t now = millis();
+            if (taps == 0 || now - first_tap > 3000) { first_tap = now; taps = 0; }
+            if (++taps >= 5) {
+              taps = 0;
+              id(pw_setup_overlay_until_ms) = now + 90000;
+              id(pw_setup_overlay_dismissed) = false;
+            }
+          }
+          was_down = down;

@@ -1,13 +1,15 @@
-# USB lab image with the direct Sonos route (4.1, step A2). Outside the
+# USB lab image with the 4.1 app (Sonos Direkt on the Roam 2). Outside the
 # release build matrix. Same build path as hil-s3.yaml, so the HIL flash and
 # recovery tooling applies unchanged:
 #   PW_HIL_PROFILE=hil-sonos-s3.yaml .hil/venv/bin/python -m tools.hil build
 packages:
   hil: !include hil-s3.yaml
-  sonos: !include sonos-route.yaml
 
 substitutions:
   friendly_name: Passion Wave Sonos Lab
+  sonos_target_uuid: !secret sonos_target_uuid
+  sonos_spotify_sn: !secret sonos_spotify_sn
+  sonos_test_playlist_uri: !secret sonos_test_playlist_uri
 
 esphome:
   on_boot:
@@ -17,8 +19,35 @@ esphome:
         - lambda: |-
             id(demo_mode_enabled) = false;
             id(disable_demo_mode).execute();
+    # Lab seed after v41-app loaded NVS (-200): an unconfigured knob gets the
+    # Roam 2 and the A2 test catalog from secrets.yaml once. The web
+    # interface changes both afterwards.
+    - priority: -210
+      then:
+        - lambda: |-
+            auto &s = pw_catalog::settings;
+            if (s.speaker_uuid.empty()) {
+              s.mode = pw_catalog::Mode::SONOS;
+              s.speaker_uuid = "${sonos_target_uuid}";
+              s.speaker_name = "Roam 2";
+              s.spotify_sn = static_cast<uint32_t>(std::atoi("${sonos_spotify_sn}"));
+              s.save();
+            }
+            if (pw_catalog::store.empty()) {
+              const std::string json = std::string("{\"v\":1,\"items\":[") +
+                "{\"id\":\"${sonos_test_playlist_uri}\",\"title\":\"Die drei ??? Kids\"}," +
+                "{\"id\":\"spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy\",\"title\":\"Kuratierte Spotify-Playlist\"}," +
+                "{\"id\":\"" + pw_catalog::radio_url_id("http://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3") +
+                "\",\"title\":\"Radio Teddy Kinder Disco\",\"stream\":\"http://streamtdy.ir-media-tec.com/disco/mp3-128/web/play.mp3\"}," +
+                "{\"id\":\"" + pw_catalog::radio_url_id("https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3") +
+                "\",\"title\":\"Radio Teddy Classics\",\"stream\":\"https://streamtdy.ir-media-tec.com/teddyclassics/mp3-128/web/play.mp3\"}]}";
+              int count = 0, rejected = 0;
+              pw_catalog::store.replace(json.data(), json.size(), &count, &rejected);
+              ESP_LOGI("pw41", "Lab catalog seeded: %d entries, %d rejected", count, rejected);
+            }
 
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   enable_on_boot: true
+
