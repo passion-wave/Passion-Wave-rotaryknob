@@ -236,15 +236,33 @@ def schedule_esphome_discovery_suppression(
     task.add_done_callback(remove_finished)
 
 
+async def _async_key_works(endpoint: DiscoveredEndpoint, noise_psk: str, zc: Any) -> bool:
+    """Whether the processor accepts this key (an old entry may hold a dead one)."""
+    if not noise_psk:
+        return False
+    client = APIClient(endpoint.host, endpoint.port, "", zeroconf_instance=zc, noise_psk=noise_psk)
+    try:
+        await client.connect(login=True)
+    except APIConnectionError:
+        return False
+    finally:
+        await client.disconnect()
+    return True
+
+
 async def async_secure_pair_endpoint(
     hass: HomeAssistant,
     endpoint: DiscoveredEndpoint,
     expected_project: str,
 ) -> config_entries.ConfigEntry:
-    """Install a random key and create the matching ESPHome config entry."""
-    if existing := existing_esphome_entry(hass, endpoint.mac_address):
-        return existing
+    """Install a random key and create the matching ESPHome config entry.
 
+    A processor that still accepts the zero key was installed afresh. An
+    ESPHome entry left from an earlier installation holds a key the processor
+    no longer knows; it gets the new key instead of being returned unusable
+    (reinstall after a forgotten PIN, lab reflash).
+    """
+    stale = existing_esphome_entry(hass, endpoint.mac_address)
     zc = await zeroconf.async_get_instance(hass)
     client = APIClient(
         endpoint.host,
@@ -262,8 +280,7 @@ async def async_secure_pair_endpoint(
             )
         if dr.format_mac(info.mac_address) != endpoint.mac_address:
             raise UnexpectedEndpoint("ESPHome reported a different processor MAC address")
-        if existing := existing_esphome_entry(hass, info.mac_address):
-            return existing
+        stale = existing_esphome_entry(hass, info.mac_address)
 
         encoded_key = base64.b64encode(os.urandom(32))
         key = encoded_key.decode()
@@ -277,9 +294,20 @@ async def async_secure_pair_endpoint(
             raise ProvisioningWindowClosed(endpoint.host)
         mac_address = info.mac_address
     except APIConnectionError as err:
+        # Zero key refused: provisioned already, or the window timed out
+        # (20 min after power-on). Keep the old entry only if its key works.
+        if stale is not None and await _async_key_works(
+            endpoint, stale.data.get("noise_psk", ""), zc
+        ):
+            return stale
         raise ProvisioningWindowClosed(endpoint.host) from err
     finally:
         await client.disconnect()
+
+    if stale is not None:
+        hass.config_entries.async_update_entry(stale, data={**stale.data, "noise_psk": key})
+        await hass.config_entries.async_reload(stale.entry_id)
+        return stale
 
     # A discovery flow may already be showing Home Assistant's manual key
     # prompt. Replace only the flow for this exact MAC, then drive the official

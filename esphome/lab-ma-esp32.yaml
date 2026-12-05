@@ -1,0 +1,14 @@
+# USB lab image for the Music Assistant test: the public 4.1 Bridge image plus
+# the lab Wi-Fi from secrets.yaml, so no Improv step is needed. Pairing with
+# Home Assistant stays the customer path (PassionWave provisions the key).
+# Outside the release build matrix:
+#   tools/hil/build.sh compile lab-ma-esp32.yaml
+packages:
+  factory: !include factory-esp32.yaml
+
+esphome:
+  build_path: build/passion_wave_lab_ma_esp32
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password

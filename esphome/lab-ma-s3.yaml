@@ -1,0 +1,12 @@
+# USB lab image for the Music Assistant test: the public 4.1 display image
+# plus the lab Wi-Fi from secrets.yaml (see lab-ma-esp32.yaml).
+#   tools/hil/build.sh compile lab-ma-s3.yaml
+packages:
+  factory: !include factory-s3.yaml
+
+esphome:
+  build_path: build/passion_wave_lab_ma_s3
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
