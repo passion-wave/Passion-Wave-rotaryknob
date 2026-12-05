@@ -625,3 +625,22 @@ Profile“. In Sonos Direkt gab es keinen Weg zurück, am Knob selbst auch nicht
 
 Noch offen und nur nach Zustimmung des Produkteigentümers: Push der drei
 Branches, Hosted-CI-Kandidat und dessen Import, Website-Deploy.
+
+## 2026-12-05 · Schritt 27: Veröffentlichung freigegeben, Hosted-CI
+
+Der Produkteigentümer hat der Veröffentlichung zugestimmt. Die drei Branches
+`codex/v4.1-alpha` sind auf GitHub.
+
+| Lauf | Ergebnis | Ursache und Behebung |
+| --- | --- | --- |
+| 47576151220 | Abbruch beim Secret-Scan | Sechs Fehlalarme von gitleaks: Avatar-Kennungen (`"key": "blond-…"`) in entfernten Design-Dateien. Per Fingerprint in `.gitleaksignore` ausgenommen. |
+| 47576634949 | Build bestanden, danach Web-Baum geändert | Die Binärdateien tragen die Commit-Zeit (`SOURCE_DATE_EPOCH`). Nach dem lokalen Diagnose-Build kamen weitere Firmware-Commits hinzu (darunter `release/public`), also baute CI andere Bytes als die im Web registrierten. |
+
+Reihenfolge ab jetzt: Firmware einfrieren, lokal genau diesen Stand bauen,
+nur die Web-Registry committen, pinnen, dann Hosted-CI. `release/public` im
+Firmware-Repository wird nicht mehr committet; der Eintrag aus Schritt 26
+beschreibt den lokalen Build vom Stand `148641c`.
+
+Die Website wird erst nach einer weiteren Entscheidung deployt: Alpha ist im
+Code von öffentlicher Infrastruktur ausgeschlossen, weil das Website-Manifest
+jedem Knob das Update anbietet.
