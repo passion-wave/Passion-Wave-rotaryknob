@@ -32,7 +32,7 @@
       },
       "library": {
         "title": "Configure approved media",
-        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings.",
+        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings. From firmware 4.1 on, approvals are managed on the knob's settings page (QR code on the device). This list is taken over once when the knob first runs 4.1 and afterwards only applies to knobs with older firmware.",
         "data": {
           "playlist_approval_mode": "Playlist approval mode",
           "visible_playlists": "Approved playlists",
@@ -107,7 +107,7 @@
       },
       "library": {
         "title": "Configure approved media",
-        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings.",
+        "description": "Choose a mode for each media category. The approvals list applies in the selected-only mode and the exclusions list applies in the allow-all mode. Each profile, including Buddy, uses the same approval settings. From firmware 4.1 on, approvals are managed on the knob's settings page (QR code on the device). This list is taken over once when the knob first runs 4.1 and afterwards only applies to knobs with older firmware.",
         "data": {
           "playlist_approval_mode": "Playlist approval mode",
           "visible_playlists": "Approved playlists",

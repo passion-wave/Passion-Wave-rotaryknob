@@ -32,7 +32,7 @@
       },
       "library": {
         "title": "Medien für den Drehknopf freigeben",
-        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy.",
+        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy. Ab Firmware 4.1 verwaltest du Freigaben auf der Einstellungsseite des Knobs (QR-Code am Gerät). Diese Liste wird beim ersten Start mit 4.1 einmalig übernommen und gilt danach nur noch für Knobs mit älterer Firmware.",
         "data": {
           "playlist_approval_mode": "Modus für Playlists",
           "visible_playlists": "Freigegebene Playlists",
@@ -107,7 +107,7 @@
       },
       "library": {
         "title": "Medien für den Drehknopf freigeben",
-        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy.",
+        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy. Ab Firmware 4.1 verwaltest du Freigaben auf der Einstellungsseite des Knobs (QR-Code am Gerät). Diese Liste wird beim ersten Start mit 4.1 einmalig übernommen und gilt danach nur noch für Knobs mit älterer Firmware.",
         "data": {
           "playlist_approval_mode": "Modus für Playlists",
           "visible_playlists": "Freigegebene Playlists",
