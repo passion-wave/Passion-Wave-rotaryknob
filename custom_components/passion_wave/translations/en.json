@@ -48,6 +48,10 @@
       "pair_wait": {
         "title": "Wait for the RotaryKnob",
         "description": "Home Assistant is waiting for the two processors. Keep the RotaryKnob powered on and submit to retry."
+      },
+      "repair": {
+        "title": "Reinstalled RotaryKnob: pair again",
+        "description": "{name} was installed again through the website and has a new setup identity. Pair both processors again; media player, lights and approvals stay as they are. Keep the RotaryKnob switched on (pairing is possible for 20 minutes after power-on)."
       }
     },
     "error": {
@@ -65,7 +69,8 @@
     "abort": {
       "already_configured": "This PassionWave RotaryKnob is already configured.",
       "bridge_transport": "The Bridge is configured automatically behind the PassionWave component.",
-      "setup_identity_missing": "The setup identity is missing. Prepare both processors in the same web installer session."
+      "setup_identity_missing": "The setup identity is missing. Prepare both processors in the same web installer session.",
+      "repair_successful": "RotaryKnob paired again. All settings were kept."
     }
   },
   "options": {

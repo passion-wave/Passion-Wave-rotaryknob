@@ -302,6 +302,69 @@ def test_connection_schema_exposes_all_customer_assignments():
     assert result[CONF_MEDIA_PLAYER] == "media_player.living_room"
 
 
+def _media_player_choices(schema):
+    for marker, field in schema.schema.items():
+        if str(marker) == CONF_MEDIA_PLAYER:
+            return {
+                option["value"]: option["label"]
+                for option in field.config["options"]
+            }
+    raise AssertionError("media player field missing")
+
+
+def test_connection_schema_offers_only_reachable_music_assistant_players():
+    """A stale Music Assistant player (old AirPlay speaker) is not offered."""
+    entities = {
+        "media_player.roam_2": _entity(
+            "media_player.roam_2", platform="music_assistant", config_entry_id="ma-entry"
+        ),
+        "media_player.sonos_roam_airplay": _entity(
+            "media_player.sonos_roam_airplay",
+            platform="music_assistant",
+            config_entry_id="ma-entry",
+        ),
+    }
+    registry = SimpleNamespace(entities=entities)
+    hass = SimpleNamespace(
+        states=FakeStates(
+            {
+                "media_player.roam_2": _state("idle", "Roam 2"),
+                "media_player.sonos_roam_airplay": _state("unavailable", "Sonos Roam"),
+            }
+        ),
+        config_entries=FakeConfigEntries(
+            [
+                SimpleNamespace(
+                    entry_id="ma-entry",
+                    domain="music_assistant",
+                    title="Music Assistant",
+                    unique_id="ma-entry",
+                    data={},
+                ),
+            ]
+        ),
+    )
+
+    with patch(
+        "custom_components.passion_wave.config_flow.er.async_get",
+        return_value=registry,
+    ):
+        fresh = _media_player_choices(
+            _connection_schema(hass, allow_processor_selection=False)
+        )
+        configured = _media_player_choices(
+            _connection_schema(
+                hass,
+                {CONF_MEDIA_PLAYER: "media_player.sonos_roam_airplay"},
+                allow_processor_selection=False,
+            )
+        )
+
+    assert fresh == {"media_player.roam_2": "Roam 2"}
+    assert configured["media_player.roam_2"] == "Roam 2"
+    assert "nicht erreichbar" in configured["media_player.sonos_roam_airplay"]
+
+
 def test_connection_schema_hides_processors_owned_by_another_product():
     """An assigned Marco processor cannot be selected while creating Timo."""
     entities = {
@@ -804,3 +867,92 @@ def test_device_select_options_disambiguate_duplicate_friendly_names():
     assert options["Nicht belegt"] == ""
     assert options["Leselicht · light.first"] == "light.first"
     assert options["Leselicht · light.second"] == "light.second"
+
+
+def test_reinstalled_knob_is_paired_again_into_its_existing_entry():
+    """A website reinstall (new setup identity) keeps the existing entry."""
+    old_hash, new_hash = "a" * 64, "b" * 64
+    existing = SimpleNamespace(
+        entry_id="pw-entry",
+        title="Büro",
+        data={
+            CONF_ONBOARDING_PAIR: old_hash,
+            CONF_S3_CONFIG_ENTRY_ID: "s3-entry",
+            CONF_BRIDGE_REGISTRATION_ENTITY: "text.old_registration",
+            CONF_MEDIA_PLAYER: "media_player.roam_2",
+        },
+        options={},
+    )
+    flow = PassionWaveConfigFlow()
+    flow.context = {}
+    flow.hass = SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_entry_for_domain_unique_id=lambda domain, unique_id: existing
+        )
+    )
+
+    async def set_unique_id(unique_id, **kwargs):
+        flow.context["unique_id"] = unique_id
+
+    flow.async_set_unique_id = set_unique_id
+    discovery_info = SimpleNamespace(
+        properties={
+            "mac": "44:bd:8d:6e:a0:24",
+            "project_name": S3_PROJECT_NAME,
+            "pw_pair": new_hash,
+            "pw_name": "Büro",
+        },
+        hostname="passionwave-rotaryknob-6ea024.local.",
+        port=6053,
+    )
+    with patch(
+        "custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"
+    ):
+        form = asyncio.run(flow.async_step_zeroconf(discovery_info))
+    assert form["type"] == "form"
+    assert form["step_id"] == "repair"
+
+    pair = SimpleNamespace(
+        display=SimpleNamespace(pair_hash=new_hash), bridge=SimpleNamespace()
+    )
+    registration = SimpleNamespace(
+        entity_id="text.new_registration", unique_id="bridge-unique"
+    )
+    updated = {}
+
+    def update_reload_and_abort(entry, *, reason, **changes):
+        updated.update(changes)
+        return {"type": "abort", "reason": reason}
+
+    flow.async_update_reload_and_abort = update_reload_and_abort
+    flow._bridge_registration = lambda bridge_entry_id: registration
+    with (
+        patch(
+            "custom_components.passion_wave.config_flow.async_discover_endpoints",
+            new=AsyncMock(return_value=[]),
+        ),
+        patch(
+            "custom_components.passion_wave.config_flow.discovered_rotaryknobs",
+            return_value={new_hash: pair},
+        ),
+        patch(
+            "custom_components.passion_wave.config_flow.async_secure_pair_endpoint",
+            new=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(entry_id="s3-entry"),
+                    SimpleNamespace(entry_id="bridge-entry"),
+                ]
+            ),
+        ),
+        patch(
+            "custom_components.passion_wave.config_flow._s3_config_entry_is_valid",
+            return_value=True,
+        ),
+    ):
+        result = asyncio.run(flow.async_step_repair({}))
+
+    assert result == {"type": "abort", "reason": "repair_successful"}
+    assert updated["data"][CONF_ONBOARDING_PAIR] == new_hash
+    assert updated["data"][CONF_BRIDGE_REGISTRATION_ENTITY] == "text.new_registration"
+    assert updated["data"][CONF_MEDIA_PLAYER] == "media_player.roam_2"
+    assert "options" not in updated

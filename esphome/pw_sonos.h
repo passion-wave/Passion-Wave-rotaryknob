@@ -155,6 +155,20 @@ class Client {
     return true;
   }
 
+  // Timer/alarm signal: the speaker's built-in Sonos chime at an absolute
+  // volume. Runs only after the speaker confirmed exactly that volume, so a
+  // failed SetVolume can never sound the chime at the previous level.
+  bool chime(int pct) {
+    if (pct <= 0 || pct > 100) return false;
+    Command cmd;
+    cmd.op = Op::CHIME;
+    cmd.value = pct;
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->queue_.push_back(cmd);
+    this->wake_.notify_all();
+    return true;
+  }
+
   bool transport(media_route::Transport action) {
     Command cmd;
     cmd.op = Op::TRANSPORT;
@@ -206,7 +220,7 @@ class Client {
   }
 
  private:
-  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT };
+  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME };
   struct Command {
     Op op{Op::PLAY};
     Kind kind{Kind::UNKNOWN};
@@ -246,7 +260,7 @@ class Client {
   // not answer AVTransport (step 17): a new playlist and Next/Previous wait for
   // it. Volume (RenderingControl) and Pause/Play (mute, see execute_) pass.
   static bool waits_for_append_(const Command &cmd) {
-    return cmd.op == Op::PLAY ||
+    return cmd.op == Op::PLAY || cmd.op == Op::CHIME ||
            (cmd.op == Op::TRANSPORT && cmd.value != static_cast<int>(media_route::Transport::PLAY_PAUSE));
   }
 
@@ -486,6 +500,25 @@ class Client {
                  static_cast<unsigned>(esphome::millis() - started), appending ? ", during append" : "");
         return;
       }
+      case Op::CHIME: {
+        std::string answer;
+        int actual = -1;
+        if (this->request_(set_volume(cmd.value)) && this->request_(rc("GetVolume"), &answer, 1500)) {
+          const std::string value = xml_tag(answer, "CurrentVolume");
+          if (!value.empty()) actual = std::atoi(value.c_str());
+        }
+        const bool ok = actual == cmd.value && this->request_(set_uri(CHIME_URI, "")) &&
+                        this->request_(pw_sonos::play());
+        {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          if (actual >= 0) this->snapshot_.volume_pct = actual;
+          this->station_.clear();
+          this->station_uri_.clear();
+          this->snapshot_.version++;
+        }
+        ESP_LOGW(TAG, "Alarm chime at %d%% (speaker %d): %s", cmd.value, actual, ok ? "playing" : "skipped");
+        return;
+      }
       case Op::TRANSPORT: {
         const auto action = static_cast<media_route::Transport>(cmd.value);
         bool ok;
@@ -527,6 +560,7 @@ class Client {
 
   // Pause/Play while the speaker appends: mute at once (RenderingControl still
   // answers), pause for real when the append is done, then unmute.
+  static constexpr const char *CHIME_URI = "x-rincon-buzzer:0";  // Sonos alarm chime
   static constexpr int DEFERRED_PAUSE = 100;
   static constexpr int RESTART = 101;  // Previous pressed once: current track from the start
   static bool is_skip_(int value) {
@@ -829,6 +863,7 @@ inline void install_route() {
   };
   media_route::route.volume = [](int pct) { return client.volume(pct); };
   media_route::route.transport = [](media_route::Transport action) { return client.transport(action); };
+  media_route::route.chime = [](int pct) { return client.chime(pct); };
 }
 
 // Every Sonos speaker on the network with its room name (web interface,

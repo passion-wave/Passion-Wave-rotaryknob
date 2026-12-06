@@ -773,3 +773,190 @@ WebP-Senderlogos werden auf dem Knob nicht angezeigt.
 ohne Treffer den Befehl ab (`find` statt `ls dev/cu.usbmodem*`). Node nur über
 `tools/with-pinned-node.sh`. Einen HA-Token darf der Agent nicht selbst
 anlegen.
+
+## 2026-12-06 · Schritt 32: 4.1.0-beta.1 bauen und veröffentlichen
+
+Während der Pipeline nur als Entwurf geführt: Jeder Firmware-Commit nach dem
+Pin hätte den Beta-Build und die Byte-Gleichheit mit Hosted-CI gebrochen.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Pin | Control `4f08153` pinnt Firmware `46e7dca`, Web `c7fd87c` (Übergabe Punkt 1). |
+| Diagnose-Build | `tools/release build --channel beta --version 4.1.0-beta.1` neu gestartet. |
+
+### Neue Anforderung: Bridge-Flash ohne manuellen Neustart (PW-WEB-002)
+
+Rückmeldung des Produkteigentümers: Der Flashprozess ist fehleranfällig, weil
+die Bridge (klassischer ESP32, CH340) nach „Installation complete“ von Hand
+neu gestartet werden muss und der Kunde danach erneut in die WLAN-Einrichtung
+einsteigen muss.
+
+Analyse ESP Web Tools 10.4.0 (vendored):
+- Nach dem Schreiben: `setRTS(true)`, 100 ms, `setRTS(false)`; DTR wird dabei
+  auf den letzten Stand gesetzt (nach ClassicReset `false`). Danach
+  `disconnect()` und für Improv ein neues `open()` desselben Ports.
+- Der Improv-Client fragt jede Sekunde neu und wartet
+  `new_install_improv_wait_time` (120 s). Timing ist also nicht die Ursache;
+  die Bridge-App läuft nach dem Flash nicht oder antwortet nicht.
+- Hypothese: Das erneute Öffnen setzt DTR/RTS (macOS/Chrome) und hält den
+  ESP32 über die Auto-Reset-Schaltung im Download-Modus fest, bis Strom weg ist.
+
+### Fehler: Timerende kaum wahrnehmbar (gemeldet 2026-12-06)
+
+Befund im Code (`esphome/rotaryknob-s3-ui-core.yaml`): Am Timerende läuft
+`play_timer_done_haptic` genau einmal und nur bei `haptic_enabled`; ist das
+Display im Schlaf, wird es nicht geweckt (`show_timer_page` nur ohne Schlaf).
+Der Wecker (`alarm_alert_active`) ruft nur `play_haptic_feedback` einmal auf.
+Ein Lautsprecher-Alarm existiert nicht.
+
+Anforderung: Timer (und Wecker) enden in einem konfigurierbaren
+Vibrationsalarm (Aus / Einmal / Wiederholen bis Stopp, Muster wählbar,
+unabhängig vom Klick-Feedback) und optional in einem Alarmton auf dem
+zugeordneten Lautsprecher; Display wird geweckt; Stopp per Drehen, Drücken
+oder Tippen. Zeitpunkt (beta.1 oder beta.2): Entscheidung offen.
+
+Entscheidung des Produkteigentümers (Variante A): beta.1 bleibt unverändert,
+der Timer- und Wecker-Alarm kommt in 4.1.0-beta.2.
+
+### Labor-Knob über die Website neu eingerichtet
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Setup-Kennung | S3 `6ea024` und Bridge `d2a7ac` melden über `_passionwave._tcp` denselben `pw_pair` und `pw_name=Büro`: Installer-Fix aus Schritt 30 mit echtem Flash bestätigt. |
+| Kopplung | PassionWave-Eintrag „Büro_rotaryknob“ per Discovery (12:37), S3 und Bridge verbunden, `system_status` ohne Problem, 4.1.0-alpha.1. |
+| Bridge ohne Abziehen | Physisch beobachtet: „Open bridge Wi-Fi setup again“ direkt nach „Installation complete“ fand **kein** Improv; erst nach 2 s USB-Trennung. PW-WEB-002 reproduziert. |
+| Nebenbefund | Entitäts-IDs heißen `…wohnzimmer_rotaryknob_…`, obwohl das Gerät „Büro_rotaryknob“ heißt (Registry-Wiederverwendung). `update.…_firmware` meldet `latest_version` leer. Für den Rollout prüfen. |
+
+### PW-WEB-002: Ursache gefunden, Website-Fix vorbereitet
+
+Messung an der Labor-Bridge (CH340, `/dev/cu.usbserial-1130`) ohne Flash,
+Skript spielt die Leitungsfolge von ESP Web Tools 10.4.0 nach:
+
+| Fall | Ablauf | Ergebnis |
+| --- | --- | --- |
+| C | Reset mit IO0 high, Improv jede Sekunde | App bootet, Improv antwortet |
+| A | wie ESP Web Tools: Hard-Reset, Port schließen, neu öffnen (DTR+RTS gesetzt, wie macOS beim `open()`) | 20 s lang **0 Bytes**: ESP32 hängt im Reset, kein Improv |
+| B | wie A, nach dem Öffnen DTR/RTS freigeben | App bootet, Improv antwortet |
+
+Ursache: Nach „Installation complete“ öffnet ESP Web Tools den Port neu
+(`port.open`, ohne `setSignals`). macOS setzt DTR und RTS; die
+Auto-Reset-Schaltung der Bridge hält EN dann low, bis USB getrennt wird.
+
+Fix (Web, keine Firmware-Bytes): `assets/site.js` umhüllt
+`SerialPort.prototype.open` und gibt DTR/RTS nach jedem Öffnen eines
+USB-UART-Chips frei (WCH 0x1A86, Silicon Labs 0x10C4, FTDI 0x0403); der native
+USB des S3 (0x303A) bleibt unberührt, esptool setzt beim Flashen seine eigene
+Folge. Installer- und Doku-Text: WLAN folgt im selben Dialog; Abziehen nur noch
+als Rückfallweg. `validate-site` prüft die Freigabe. Hosttest mit simuliertem
+Web Serial bestanden. Physische Abnahme im `clean-install`-Gate.
+
+### Diagnose-Build, Registry, Pin, Push
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Diagnose-Build | Run `20261206T113609Z` bestanden (firmware-full 2138 s, web-import/-full, cross-repo). Receipt-SHA `db52ba21…` (nur Diagnose). |
+| Bytes (lokal) | S3 factory `75c77a71…`, S3 OTA `06d112c6…`, Bridge factory `8a584740…`, Bridge OTA `4504ba74…`. |
+| Web | `ef82c6c` Registry (Manifeste, Prüfsummen, Worker-Routen), `9bf92f5` PW-WEB-002-Fix; `npm run validate` grün. |
+| Firmware | unverändert `46e7dca`; lokale `release/public`-Ausgaben gestasht. |
+| Pin | Control `7f468f5`: Firmware `46e7dca`, Web `9bf92f5`. `tools/release check` im ersten Lauf grün. |
+| Push | Alle drei `codex/v4.1-beta` auf GitHub. Hosted-CI Run 47648108095 gestartet. |
+
+Prozesslücke: `update-timo`/`update-marco` sind vor `authorize` Pflicht,
+Staging ist gesperrt und HA bietet das Update erst mit dem stabilen Manifest an,
+das erst `promote` deployt.
+
+### Hosted-CI, Import, Asset-Release, Web-PR
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Hosted-CI | Run 47648108095 bestanden (Control `7f468f5`, Firmware `46e7dca`, Web `9bf92f5`). |
+| Import | Lokaler Diagnose-Zeiger beiseitegelegt (`candidate-index/4.1.0-beta.1.local-diagnostic.json.bak`). Receipt `d9e909dc…`, Artefakt `sha256:1e175db0…`. Alle vier Binärdateien byte-identisch mit dem lokalen Build. |
+| `publish-assets` | Prerelease `v4.1.0-beta.1-assets`, 11 Dateien, Ziel `46e7dca`. |
+| Web-PR | #42 (Entwurf), `validate-build-worker` und Cloudflare-Build grün. Die Vorschau liefert Installer, Fix und beta.1-Manifeste, die Manifeste verweisen aber auf `www`-Downloads (dort 404 bis `promote`). |
+
+Blocker vor `authorize`: Keine der vier Beta-Abnahmen ist mit beta.1 über den
+Kundenweg vor `promote` erreichbar; außerdem fehlen `PW_HA_URL`/`PW_HA_TOKEN`.
+Entscheidung beim Produkteigentümer angefragt (A: Abnahmen direkt nach
+`promote` mit Rückrollen; B: Wartungswege vor `promote`).
+
+### Pipeline-Anpassungen (Entscheidung Produkteigentümer: Weg A)
+
+| Commit (Control) | Inhalt |
+| --- | --- |
+| `87eb898` | Beta: die vier physischen Gates laufen direkt nach `promote` (`post_promotion_manual_gates`); `authorize` verweigert jedes fehlgeschlagene Gate; RC unverändert. |
+| `c700b10` | `promote --ha-via-agent`/`--ha-evidence`: HA-Schritte ohne Token durch den Agenten; hält vor dem Website-Deploy an. |
+
+Hosted-CI Run 47654238731 (Control `c700b10`), Receipt `00c3edb3…`, Bytes
+weiterhin identisch; Asset-Release um das neue Receipt ergänzt; `authorize`
+13:46 UTC.
+
+### Veröffentlichung
+
+| Schritt | Ergebnis |
+| --- | --- |
+| GitHub-Release | `v4.1.0-beta.1` (normal, kein Prerelease) an `46e7dca`, durch `promote`. |
+| Marketplace | `promote` brach ab: Es erwartet `latest_version == 4.1.0b1`, der Marketplace führt Tags (`v4.1.0-beta.1`) und hatte das Repo seit 08:51 nicht neu gelesen. Repo per MCP neu gelesen; MCP-Benutzer hat den Marketplace-Hinweis nicht bestätigt, daher Installation mit dem Token des Produkteigentümers über `update.install` (`version: v4.1.0-beta.1`). Manifest `4.1.0b1`, HA-Neustart, Core RUNNING nach ~90 s, `passion_wave` geladen, drei Einträge `loaded`. |
+| Website | Wrangler-Login abgelaufen; daher Runbook 8.6: Web-PR #42 gemergt (`ccd1d89`, Baum identisch mit `9bf92f5`). Nach ~60 s: beide stabilen Manifeste 4.1.0-beta.1, alle vier Downloads mit Receipt-Hashes, Installer auf beta.1 mit PW-WEB-002-Fix. |
+| Journal | `promote`-Journal bleibt beim Schritt `install-hacs-and-restart` stehen (Website außerhalb des Prozesses deployt). |
+
+Folgefehler für Control: `update_hacs_and_restart` muss das Tag `v<version>`
+statt der PEP-440-Version vergleichen und das Repo vorher neu einlesen;
+`tools/marketplace-status.mjs` aus dem Runbook existiert nicht.
+
+### Beta-Abnahmen nach `promote`
+
+| Gate | Ergebnis |
+| --- | --- |
+| `clean-install` | **bestanden** (20:37 UTC). Labor-Knob über `www` neu installiert (Music Assistant, „Büro“), S3 und Bridge 4.1.0-beta.1. Bridge-WLAN kam im selben Dialog **ohne USB-Trennung**: PW-WEB-002 physisch bestätigt. |
+| `physical-cover-media` | **bestanden**. Erster Versuch „Nicht verfügbar“: Im Einrichtungsdialog war `media_player.sonos_roam_airplay` gewählt, ein MA-Player, der `unavailable` ist. Nach Umstellung auf „Roam 2“ über „Konfigurieren“: Titel, Interpret und Cover stimmen auf Medienseite und Cover-Schoner (Produkteigentümer „cover ok“). Diagnose: Bridge→S3-Cover 63 167 Bytes, Dekodierung 3 255 ms. |
+| `update-timo`, `update-marco` | Auf Entscheidung des Produkteigentümers für beta.1 ausgelassen (nicht als bestanden eingetragen; die Pipeline kennt nur `passed`/`failed`). |
+
+Befunde für beta.2:
+- Einrichtungsdialog (`_connection_schema`) listet alle MA-Player aus der
+  Entity-Registry, auch nicht erreichbare, ohne Kennzeichnung. Erreichbare
+  zuerst anbieten, nicht erreichbare ausblenden oder markieren.
+- Nach der Neuinstallation meldete PassionWave ein Statusproblem, bis der
+  Eintrag entfernt und neu hinzugefügt wurde (alter Eintrag mit alter
+  Setup-Kennung). Eine Neuinstallation mit neuer Kennung soll den bestehenden
+  Eintrag per Discovery übernehmen oder eine Reparatur anbieten.
+- `update.…_firmware` des Labor-Knobs: `installed_version` 4.1.0-beta.1,
+  `latest_version` leer.
+- Cover im Music-Assistant-Modus erscheint spät: gemessen `decode=3255ms`
+  (63 KB, 512 px, ESPHome-`runtime_image` dekodiert zweimal: 368 px Vollbild
+  und Medienseiten-Scheibe, Task Priorität 1 auf Core 0). Dazu 2,5 s
+  Ruhezeit nach jeder Berührung und 2 s Mindestabstand zwischen Versuchen.
+  beta.2: MA-Cover über `pw_cover` (JPEGDEC, blockweise direkt auf 368/124 px,
+  wie Sonos Direkt), Ruhezeit nur für laufende Listen, Medienseite zuerst.
+
+Ursache `latest_version` leer: Die Update-Entität las die Manifeste erst nach
+dem ersten Abfrageintervall (6 h). Nach jedem HA-Neustart (hier die
+Marketplace-Installation) blieb sie bis dahin leer, auch bei Timo und Marco.
+
+Der HA-Token des Produkteigentümers war nach dessen „gelöscht“ noch gültig
+(HTTP 200); die lokale Datei ist gelöscht, der Agent nutzt ihn nicht mehr.
+
+## 2026-12-06 · Schritt 33: 4.1.0-beta.2 (Alarm, Kopplung, Update-Anzeige)
+
+Auftrag des Produkteigentümers: beta.2 vollständig veröffentlichen, auf den
+Labor-Knob spielen und Music Assistant sowie Sonos Direkt vollständig testen;
+Roam 2 darf dabei nur mit Lautstärke 0 angesteuert werden.
+
+| Bereich | Änderung |
+| --- | --- |
+| Timer und Wecker (S3) | Ende löst `start_alarm_ring` aus: Display wird geweckt (auch aus Schlaf und Bildschirmschoner), Timer- bzw. Weckerseite. Vibration nach `Timer-Alarm Vibration` (Aus / Einmal = drei Impulse / Wiederholen bis Stopp alle 1,5 s), unabhängig vom Klick-Feedback, Effekt aus „Timer Done Haptic Effect“. Stopp durch Drehen (wird verbraucht, keine weitere Aktion), jede Berührung, STOP/Reset auf der Seite oder nach 2 min. |
+| Lautsprecher-Alarm | `Timer-Alarm Lautsprecher` 0–100 % (0 = aus, Standard). Sonos Direkt: `media_route::chime` → `pw_sonos` setzt die Lautstärke, liest sie zurück und spielt den eingebauten Sonos-Ton (`x-rincon-buzzer:0`) nur bei exakt bestätigter Lautstärke. Music Assistant: neue Aktion 18 (`ALARM_SOUND`) über die Bridge (generischer Weg, Bridge unverändert) → Integration spielt `/passion_wave/alarm.wav` als MA-Durchsage (`announce`, `announce_volume`). MA hebt Durchsagen auf seine Mindestlautstärke an; deshalb sendet die Integration bei 0 % nichts. Der Ton ist generiert (drei Glockenschläge, 16 kHz, keine Fremdaudiodatei). |
+| Neu installierter Knob | Discovery eines eingerichteten Knobs mit neuer Setup-Kennung startet „Neu koppeln“: beide Prozessoren erhalten neue Schlüssel, der bestehende Eintrag bekommt Kennung, S3-Eintrag und Bridge-Registrierung; Medienplayer, Lichter und Freigaben bleiben. Kein Entfernen und Neuanlegen mehr. |
+| Player-Auswahl | Der Dialog bietet nur erreichbare MA-Player an; ein konfigurierter, gerade nicht erreichbarer Player bleibt wählbar und ist markiert. |
+| Update-Anzeige | `latest_version` wird direkt nach dem Einrichten gelesen statt nach 6 h. |
+| Control | Marketplace-Tag `v<version>` oder PEP-440-Version gelten als exakt; `update_entity` wird bis zum Angebot wiederholt. Runbook ohne das fehlende `marketplace-status.mjs`. |
+
+Nicht in beta.2 (Analyse für beta.3): Das MA-Cover dekodiert der S3 mit
+ESPHomes `runtime_image` (3,3 s für 512 px, zweimal). `pw_cover` (JPEGDEC,
+0,5 s) zeigt im Sonos-Weg nur Orbit-Scheiben; der Vollbild-Cover-Schoner
+(Seite 6) hängt an `media_cover_image`. Ein Wechsel braucht beide Wege
+gemeinsam. Ebenfalls offen: WebP-Senderlogos.
+
+Prüfungen: HA-Testsuite 2026.8.2 und 2026.11.2 je 181 bestanden (neue Tests:
+Update-Abfrage beim Einrichten, nur erreichbare Player, Neu-Kopplung,
+Alarmton/0 % still); `tools/v41-check.sh` (Host-C++, Web-UI, HA) grün;
+ESPHome-Konfiguration S3 und Bridge gültig; Control 47 Tests.

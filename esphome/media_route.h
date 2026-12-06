@@ -21,6 +21,8 @@ struct Route {
   std::function<uint32_t(const std::string &type, const std::string &uri, const std::string &title)> play;
   std::function<bool(int pct)> volume;
   std::function<bool(Transport)> transport;
+  // Timer/alarm signal on the speaker at an absolute volume (percent > 0).
+  std::function<bool(int pct)> chime;
 };
 
 inline Route route;
@@ -34,5 +36,6 @@ inline uint32_t play(const std::string &type, const std::string &uri, const std:
 }
 inline bool volume(int pct) { return ready() && route.volume && route.volume(pct); }
 inline bool transport(Transport action) { return ready() && route.transport && route.transport(action); }
+inline bool chime(int pct) { return pct > 0 && ready() && route.chime && route.chime(pct); }
 
 }  // namespace media_route

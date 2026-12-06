@@ -9,6 +9,7 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -95,11 +96,35 @@ def _connection_schema(
         {"value": entry.entry_id, "label": entry.title}
         for entry in hass.config_entries.async_entries("music_assistant")
     ]
-    media_player_options: list[selector.SelectOptionDict] = [
-        {"value": entry.entity_id, "label": entity_label(entry)}
-        for entry in registry.entities.values()
-        if entry.platform == "music_assistant" and entry.domain == "media_player"
-    ]
+    # Music Assistant keeps stale players (an old AirPlay or removed speaker)
+    # in the registry. Offer only reachable players; a configured player that
+    # is offline right now stays selectable and is marked, so editing the
+    # options never silently drops it.
+    def reachable(entity_id: str) -> bool:
+        state = hass.states.get(entity_id)
+        return state is not None and state.state not in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        )
+
+    configured_player = values.get(CONF_MEDIA_PLAYER)
+    media_player_options: list[selector.SelectOptionDict] = []
+    for entry in registry.entities.values():
+        if entry.platform != "music_assistant" or entry.domain != "media_player":
+            continue
+        if entry.disabled_by is not None and entry.entity_id != configured_player:
+            continue
+        if reachable(entry.entity_id):
+            media_player_options.append(
+                {"value": entry.entity_id, "label": entity_label(entry)}
+            )
+        elif entry.entity_id == configured_player:
+            media_player_options.append(
+                {
+                    "value": entry.entity_id,
+                    "label": f"{entity_label(entry)} · nicht erreichbar / unavailable",
+                }
+            )
     media_fields = {
         required(
             CONF_MA_CONFIG_ENTRY_ID, ma_entry_options
@@ -502,6 +527,7 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._suggested_pair_hash: str | None = None
         self._paired: tuple[DiscoveredRotaryKnob, str, str] | None = None
         self._processor_data: dict[str, Any] | None = None
+        self._repair_entry: config_entries.ConfigEntry | None = None
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
@@ -521,8 +547,80 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         self._suggested_pair_hash = endpoint.pair_hash
         await self.async_set_unique_id(f"rotaryknob_{endpoint.mac_address}")
+        existing = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, self.unique_id
+        )
+        if existing is not None and (
+            {**existing.data, **existing.options}.get(CONF_ONBOARDING_PAIR)
+            != endpoint.pair_hash
+        ):
+            # Reinstalled through the website: both processors carry a new
+            # setup identity and no longer know the stored keys. Pair them
+            # again into the existing entry instead of making the owner delete
+            # and re-add the product (all media and light settings stay).
+            self._repair_entry = existing
+            self.context["title_placeholders"] = {"name": existing.title}
+            return await self.async_step_repair()
         self._abort_if_unique_id_configured()
         return await self.async_step_pair()
+
+    async def async_step_repair(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Re-pair a reinstalled RotaryKnob into its existing entry."""
+        entry = self._repair_entry
+        if entry is None or self._suggested_pair_hash is None:
+            return self.async_abort(reason="setup_identity_missing")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            endpoints = await async_discover_endpoints(self.hass)
+            pair = discovered_rotaryknobs(endpoints).get(self._suggested_pair_hash)
+            if pair is None:
+                errors["base"] = "pair_incomplete"
+            else:
+                try:
+                    display_entry = await async_secure_pair_endpoint(
+                        self.hass, pair.display, S3_PROJECT_NAME
+                    )
+                    bridge_entry = await async_secure_pair_endpoint(
+                        self.hass, pair.bridge, BRIDGE_PROJECT_NAME
+                    )
+                except ProvisioningWindowClosed:
+                    errors["base"] = "provisioning_window_closed"
+                except PairingError:
+                    errors["base"] = "pairing_failed"
+                else:
+                    registration = None
+                    for _ in range(20):
+                        registration = self._bridge_registration(bridge_entry.entry_id)
+                        if registration and _s3_config_entry_is_valid(
+                            self.hass, display_entry.entry_id
+                        ):
+                            break
+                        await asyncio.sleep(0.5)
+                    else:
+                        registration = None
+                    if registration is None:
+                        errors["base"] = "pair_incomplete"
+                    else:
+                        updates = {
+                            CONF_ONBOARDING_PAIR: pair.display.pair_hash,
+                            CONF_S3_CONFIG_ENTRY_ID: display_entry.entry_id,
+                            CONF_BRIDGE_REGISTRATION_ENTITY: registration.entity_id,
+                            CONF_BRIDGE_REGISTRATION_UNIQUE_ID: registration.unique_id,
+                        }
+                        changes: dict[str, Any] = {"data": {**entry.data, **updates}}
+                        if entry.options:
+                            changes["options"] = {**entry.options, **updates}
+                        return self.async_update_reload_and_abort(
+                            entry, reason="repair_successful", **changes
+                        )
+        return self.async_show_form(
+            step_id="repair",
+            data_schema=vol.Schema({}),
+            description_placeholders={"name": entry.title},
+            errors=errors,
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None

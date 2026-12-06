@@ -79,6 +79,28 @@ class OrbitBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((data["session"], data["sequence"]), (9, 24))
         self.assertEqual(json.loads(data["payload"]), [True, [[1, 2000, 6500, 3000], *([[0, 0, 0, 0]] * 3)]])
 
+    async def test_alarm_sound_is_an_announcement_and_zero_stays_silent(self) -> None:
+        with patch.object(broker, "get_url", return_value="http://ha.local:8123"):
+            await broker._async_execute_ha_action(
+                self.hass, self.entry, {"kind": 18, "entity": "media_player.fixture", "value": 0}
+            )
+            self.hass.services.async_call.assert_not_awaited()
+            await broker._async_execute_ha_action(
+                self.hass, self.entry, {"kind": 18, "entity": "media_player.fixture", "value": 35}
+            )
+        self.hass.services.async_call.assert_awaited_once_with(
+            "media_player",
+            "play_media",
+            {
+                "entity_id": "media_player.fixture",
+                "media_content_id": "http://ha.local:8123/passion_wave/alarm.wav",
+                "media_content_type": "music",
+                "announce": True,
+                "extra": {"announce_volume": 35, "use_pre_announce": False},
+            },
+            blocking=False,
+        )
+
     async def test_kelvin_writes_only_an_assigned_on_lamp_within_capability(self) -> None:
         await broker._async_execute_ha_action(
             self.hass, self.entry, {"kind": 17, "entity": self.light.entity_id, "value": 4100}

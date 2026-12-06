@@ -801,6 +801,16 @@ text_sensor:
     disabled_by_default: true
 
 button:
+  # Parents try the timer/alarm end (vibration and speaker signal) without
+  # waiting for a timer; it stops like a real alarm (turn, touch, 2 min).
+  - platform: template
+    name: "Alarm testen"
+    icon: "mdi:alarm-check"
+    entity_category: config
+    on_press:
+      - lambda: 'id(alarm_alert_active) = true;'
+      - script.execute: start_alarm_ring
+
   - platform: template
     name: "Ping ESP32 Coprocessor"
     entity_category: diagnostic

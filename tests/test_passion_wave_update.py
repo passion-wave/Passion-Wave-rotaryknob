@@ -103,6 +103,34 @@ def test_failed_job_does_not_reconcile_a_mixed_pair():
     assert entity._target_version == "3.0.0-beta.18"
 
 
+def test_manifests_are_read_right_after_setup_not_after_scan_interval(monkeypatch):
+    entity = _entity()
+    entity._target_version = None
+    refreshes = []
+
+    class EmptyStore:
+        def __init__(self, *args):
+            pass
+
+        async def async_load(self):
+            return None
+
+    async def added(self):
+        return None
+
+    monkeypatch.setattr(update_module, "Store", EmptyStore)
+    monkeypatch.setattr(
+        update_module.PassionWaveEntity, "async_added_to_hass", added, raising=False
+    )
+    entity.hass = SimpleNamespace()
+    entity.async_schedule_update_ha_state = (
+        lambda force_refresh=False: refreshes.append(force_refresh)
+    )
+    asyncio.run(entity.async_added_to_hass())
+
+    assert refreshes == [True]
+
+
 def test_manifest_versions_must_match():
     entity = _entity()
     entity._manifest_versions = ("3.0.0-beta.18", "3.0.0-beta.15")

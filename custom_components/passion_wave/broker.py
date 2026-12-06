@@ -13,6 +13,7 @@ from homeassistant.const import CONF_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.network import get_url
 from homeassistant.util import slugify
 
 from .const import (
@@ -332,6 +333,37 @@ def _validated_media_target(entry: PassionWaveConfigEntry) -> str:
     return entity_id
 
 
+ALARM_SOUND_ACTION_KIND = 18
+ALARM_SOUND_URL_PATH = "/passion_wave/alarm.wav"
+
+
+async def _async_play_alarm_sound(
+    hass: HomeAssistant, entry: PassionWaveConfigEntry, volume: int
+) -> None:
+    """Announce the timer/alarm chime on the knob's own media player.
+
+    Music Assistant plays it as an announcement and resumes the music
+    afterwards. Its configured announcement minimum still applies, so 0 %
+    means no sound at all and is never sent as a volume.
+    """
+    if volume <= 0:
+        _LOGGER.debug("Alarm sound is off (0 %%)")
+        return
+    base_url = get_url(hass, allow_external=False, prefer_external=False)
+    await hass.services.async_call(
+        "media_player",
+        "play_media",
+        {
+            CONF_ENTITY_ID: _validated_media_target(entry),
+            "media_content_id": f"{base_url}{ALARM_SOUND_URL_PATH}",
+            "media_content_type": "music",
+            "announce": True,
+            "extra": {"announce_volume": min(volume, 100), "use_pre_announce": False},
+        },
+        blocking=False,
+    )
+
+
 async def _async_execute_ha_action(
     hass: HomeAssistant,
     entry: PassionWaveConfigEntry,
@@ -340,6 +372,9 @@ async def _async_execute_ha_action(
     kind = int(command.get("kind", 0))
     value = int(command.get("value", 0))
     requested_entity = str(command.get("entity", ""))
+    if kind == ALARM_SOUND_ACTION_KIND:
+        await _async_play_alarm_sound(hass, entry, value)
+        return
     action = _ACTION_KIND_TO_SERVICE.get(kind)
     if action is None:
         raise HomeAssistantError(f"Unsupported PassionWave action kind: {kind}")

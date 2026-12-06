@@ -98,10 +98,13 @@ def get_media(service, options, *, response=None, **data):
     """Use the registered service handler with a synthetic HA runtime."""
     handlers = {}
     backend = AsyncMock(return_value=response)
-    hass = SimpleNamespace(services=SimpleNamespace(
-        async_call=backend,
-        async_register=lambda domain, name, handler, **kwargs: handlers.setdefault(name, handler),
-    ))
+    hass = SimpleNamespace(
+        services=SimpleNamespace(
+            async_call=backend,
+            async_register=lambda domain, name, handler, **kwargs: handlers.setdefault(name, handler),
+        ),
+        http=SimpleNamespace(async_register_static_paths=AsyncMock()),
+    )
     entry = SimpleNamespace(
         data={"media_player": "media_player.fixture", "music_assistant_config_entry_id": "fixture"},
         options=options,

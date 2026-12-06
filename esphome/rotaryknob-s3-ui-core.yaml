@@ -1047,6 +1047,24 @@ globals:
     type: int
     restore_value: yes
     initial_value: '47'
+  # 4.1.0-beta.2: timer/alarm end. 0 = off, 1 = once, 2 = repeat until stopped.
+  - id: alarm_vibration_mode
+    type: int
+    restore_value: yes
+    initial_value: '2'
+  # Speaker signal at timer/alarm end in percent; 0 = no sound.
+  - id: alarm_speaker_volume
+    type: int
+    restore_value: yes
+    initial_value: '0'
+  - id: alarm_ringing
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: alarm_ring_started_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
   - id: haptic_last_played_ms
     type: uint32_t
     restore_value: no
@@ -1704,6 +1722,10 @@ touchscreen:
   reset_pin: GPIO10
   on_touch:
     - lambda: |-
+        if (id(alarm_ringing)) {
+          // Any touch stops a ringing timer/alarm.
+          id(stop_alarm_ring).execute();
+        }
         id(touch_swipe_start_x) = touch.x;
         id(touch_swipe_start_y) = touch.y;
         id(touch_swipe_last_x) = touch.x;
@@ -3653,6 +3675,13 @@ script:
           id(haptic_effect_number).publish_state(id(haptic_effect_index));
           id(timer_done_haptic_effect_number).publish_state(
             id(timer_done_haptic_effect_index));
+          id(alarm_speaker_volume_number).publish_state(
+            id(alarm_speaker_volume));
+          {
+            static const char *const names[] = {"Aus", "Einmal", "Wiederholen bis Stopp"};
+            const int mode = id(alarm_vibration_mode);
+            id(alarm_vibration_select).publish_state(names[mode < 0 || mode > 2 ? 2 : mode]);
+          }
           id(screensaver_timeout_number).publish_state(
             id(screensaver_timeout_seconds));
           id(screensaver_fade_duration_number).publish_state(
@@ -3682,6 +3711,95 @@ script:
             - drv2605.play_effect:
                 id: haptic_driver
                 effect: !lambda "return static_cast<uint8_t>(id(haptic_effect_index));"
+  # Timer or alarm reached its end: wake the display and ring until the
+  # owner turns the knob or touches the display (or two minutes passed).
+  # Vibration is independent of the click-feedback switch.
+  - id: start_alarm_ring
+    mode: restart
+    then:
+      - lambda: |-
+          id(alarm_ringing) = true;
+          id(alarm_ring_started_ms) = millis();
+          id(ui_last_activity_ms) = millis();
+      - if:
+          condition:
+            lambda: 'return id(display_sleeping) || id(current_page) == 7;'
+          then:
+            - script.execute: wake_display
+            - delay: 50ms
+      - if:
+          condition:
+            lambda: 'return id(timer_finished);'
+          then:
+            - script.execute: show_timer_page
+          else:
+            - script.execute: show_alarm_page
+      - lambda: |-
+          const int volume = id(alarm_speaker_volume);
+          if (volume <= 0) return;
+          if (media_route::active()) {
+            media_route::chime(volume);
+          } else if (id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready)) {
+            dual_mcu::link.send_ha_action(
+              dual_mcu::HAAction::ALARM_SOUND, static_cast<uint8_t>(volume),
+              id(media_effective_entity_id).c_str());
+          }
+      - if:
+          condition:
+            lambda: 'return id(alarm_vibration_mode) == 1;'
+          then:
+            - script.execute: play_alarm_vibration
+            - delay: 700ms
+            - script.execute: play_alarm_vibration
+            - delay: 700ms
+            - script.execute: play_alarm_vibration
+      - script.execute: alarm_ring_loop
+  - id: play_alarm_vibration
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(alarm_ringing);'
+          then:
+            - drv2605.play_effect:
+                id: haptic_driver
+                effect: !lambda |-
+                  int effect = id(timer_done_haptic_effect_index);
+                  if (effect < 1 || effect > 123) effect = 47;
+                  return static_cast<uint8_t>(effect);
+  - id: alarm_ring_loop
+    mode: restart
+    then:
+      - while:
+          condition:
+            lambda: 'return id(alarm_ringing);'
+          then:
+            - lambda: |-
+                if (!id(timer_finished) && !id(alarm_alert_active)) {
+                  // Reset or STOP on the page already ended the alarm.
+                  id(alarm_ringing) = false;
+                } else if (millis() - id(alarm_ring_started_ms) > 120000UL) {
+                  id(stop_alarm_ring).execute();
+                }
+            - if:
+                condition:
+                  lambda: 'return id(alarm_ringing) && id(alarm_vibration_mode) == 2;'
+                then:
+                  - script.execute: play_alarm_vibration
+            - delay: 1500ms
+  - id: stop_alarm_ring
+    mode: restart
+    then:
+      - lambda: |-
+          const bool was_alarm = id(alarm_alert_active);
+          id(alarm_ringing) = false;
+          id(alarm_alert_active) = false;
+          id(ui_last_activity_ms) = millis();
+          ESP_LOGW("alarm", "Ring stopped (%s)", was_alarm ? "alarm" : "timer");
+      - script.stop: alarm_ring_loop
+      - script.execute: refresh_timer_ui
+      - script.execute: refresh_alarm_ui
+      - script.execute: refresh_extra_menu
   - id: play_timer_done_haptic
     mode: restart
     then:
@@ -4726,10 +4844,7 @@ script:
             id(timer_finished) = true;
             id(timer_last_tick_ms) = 0;
             id(ui_last_activity_ms) = millis();
-            id(play_timer_done_haptic).execute();
-            if (!id(display_sleeping)) {
-              id(show_timer_page).execute();
-            }
+            id(start_alarm_ring).execute();
             id(refresh_extra_menu).execute();
           }
           if (id(current_page) == 11) {
@@ -4884,10 +4999,7 @@ script:
             id(alarm_last_trigger_date) = today;
             id(alarm_alert_active) = true;
             id(ui_last_activity_ms) = millis();
-            id(play_haptic_feedback).execute();
-            if (!id(display_sleeping)) {
-              id(show_alarm_page).execute();
-            }
+            id(start_alarm_ring).execute();
             id(refresh_extra_menu).execute();
           }
           if (id(current_page) == 12) {
@@ -10304,6 +10416,11 @@ interval:
           if (steps == 0) {
             return;
           }
+          if (id(alarm_ringing)) {
+            // Turning the knob stops a ringing timer/alarm and does nothing else.
+            id(stop_alarm_ring).execute();
+            return;
+          }
           id(ui_last_activity_ms) = millis();
           if (id(display_charge_dimmed)) {
             id(restore_display_from_charge_dim).execute();
@@ -10826,6 +10943,24 @@ interval:
 
 select:
   - platform: template
+    name: "Timer-Alarm Vibration"
+    id: alarm_vibration_select
+    entity_category: config
+    icon: "mdi:vibrate"
+    lambda: |-
+      static const char *const names[] = {"Aus", "Einmal", "Wiederholen bis Stopp"};
+      const int mode = id(alarm_vibration_mode);
+      return std::string(names[mode < 0 || mode > 2 ? 2 : mode]);
+    update_interval: never
+    options:
+      - "Aus"
+      - "Einmal"
+      - "Wiederholen bis Stopp"
+    set_action:
+      - lambda: |-
+          id(alarm_vibration_mode) = x == "Aus" ? 0 : x == "Einmal" ? 1 : 2;
+          id(alarm_vibration_select).publish_state(x);
+  - platform: template
     name: "RotaryKnob Orbit Profile"
     id: orbit_profile_control
     entity_category: config
@@ -11010,6 +11145,25 @@ number:
           id(haptic_effect_number).publish_state(effect);
       - script.execute: play_haptic_feedback
       - script.execute: refresh_settings_ui
+  - platform: template
+    name: "Timer-Alarm Lautsprecher"
+    id: alarm_speaker_volume_number
+    entity_category: config
+    icon: "mdi:alarm-bell"
+    lambda: "return id(alarm_speaker_volume);"
+    update_interval: never
+    min_value: 0
+    max_value: 100
+    step: 5
+    mode: slider
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          int volume = static_cast<int>(roundf(x));
+          if (volume < 0) volume = 0;
+          if (volume > 100) volume = 100;
+          id(alarm_speaker_volume) = volume;
+          id(alarm_speaker_volume_number).publish_state(volume);
   - platform: template
     name: "scrollwheel Timer Done Haptic Effect"
     id: timer_done_haptic_effect_number

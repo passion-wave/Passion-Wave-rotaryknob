@@ -7,11 +7,13 @@ import json
 import logging
 import secrets
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import (
     CONF_ENTITY_ID,
     STATE_UNAVAILABLE,
@@ -38,6 +40,7 @@ from homeassistant.helpers.event import (
 )
 
 from .broker import (
+    ALARM_SOUND_URL_PATH,
     async_handle_command,
     async_sync_light_states,
     async_sync_runtime_state,
@@ -391,6 +394,16 @@ async def async_rehydrate_runtime_snapshot(
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the bounded PassionWave service API."""
+    # Timer/alarm chime for the knob's media player (generated, bundled).
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                ALARM_SOUND_URL_PATH,
+                str(Path(__file__).parent / "sounds" / "alarm.wav"),
+                True,
+            )
+        ]
+    )
 
     async def async_get_library(call: ServiceCall) -> ServiceResponse:
         entry = _get_loaded_entry(hass, call.data[ATTR_CONFIG_ENTRY_ID])

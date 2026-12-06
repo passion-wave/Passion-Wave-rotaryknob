@@ -699,6 +699,10 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
                 self._phase = "waiting_for_devices"
                 self._attr_in_progress = True
                 self._start_job()
+        # Polling starts only after SCAN_INTERVAL (6 h): without this refresh
+        # latest_version stays empty after every Home Assistant restart or
+        # entry setup. Scheduled, so a slow website never delays setup.
+        self.async_schedule_update_ha_state(force_refresh=True)
 
     async def async_will_remove_from_hass(self) -> None:
         if self._job_task and not self._job_task.done():

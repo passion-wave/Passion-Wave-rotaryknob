@@ -106,6 +106,7 @@ enum class HAAction : uint8_t {
   SELECT_OPTION = 15,
   LIGHT_DETAIL_ACTIVATE = 16,
   LIGHT_KELVIN = 17,
+  ALARM_SOUND = 18,  // timer/alarm signal; value = volume percent
 };
 
 enum class MediaTextField : uint8_t {

@@ -200,15 +200,18 @@ explicitly and installs GitHub tag `v<version>`. The integration manifest
 separately carries the PEP 440 version, such as `4.0.0b2`.
 
 For a new instance, install the integration via **Settings → Marketplace**
-and accept the Marketplace prompt in Home Assistant. For diagnostics on an
-existing installation, run from Control:
+and accept the Marketplace prompt in Home Assistant. The Marketplace reports
+versions as release tags (`v<version>`); the publisher accepts that tag or the
+PEP 440 manifest version and keeps refreshing the update entity until one of
+them is offered. A repository refresh can also be triggered from
+**Settings → Marketplace → Passion Wave → Update information**.
 
-```bash
-node tools/marketplace-status.mjs status passion-wave/Passion-Wave-rotaryknob
-node tools/marketplace-status.mjs refresh passion-wave/Passion-Wave-rotaryknob
-```
-
-Set `PW_HA_URL` and `PW_HA_TOKEN` in the environment. The required
+With `PW_HA_URL` and `PW_HA_TOKEN` set, `promote` installs and restarts
+itself. Without a long-lived token, run `promote --ha-via-agent`: it stops
+before the website deploy and names the tag to install; the owner (or an agent
+user that accepted the Marketplace prompt) installs it, restarts Home
+Assistant, and `promote` is rerun with `--ha-evidence` naming the installed
+version. Beta physical gates are recorded right after promotion. The required
 `hacs.json` repository manifest keeps its filename and declares the minimum
 Marketplace version. After installing, complete a restart if Marketplace
 reports one. Require Core `RUNNING`, the installed GitHub tag, a loaded
