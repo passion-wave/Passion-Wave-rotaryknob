@@ -12,6 +12,7 @@
 esphome:
   includes:
     - pw_catalog_core.h
+    - pw_recovery.h
     - pw_catalog.h
     - pw_sonos_protocol.h
     - pw_sonos.h
@@ -75,12 +76,30 @@ api:
           s.save();
           App.safe_reboot();
         }
+  # Actions that change the knob need a paired Home Assistant: in the first
+  # 20 minutes after power-on an unpaired knob (Sonos Direkt) accepts the
+  # public all-zero key, and anyone on the Wi-Fi could connect with it.
   services:
+    - service: pw_set_parent_pin
+      variables:
+        pin: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) {
+              ESP_LOGW("pw41", "Parent PIN from Home Assistant refused: knob not paired");
+              return;
+            }
+            const bool ok = pw_web::handler != nullptr && pw_web::handler->set_pin_from_ha(pin);
+            ESP_LOGW("pw41", "Parent PIN set from Home Assistant: %s", ok ? "ok" : "invalid (4-8 digits)");
     - service: pw_catalog_import
       variables:
         catalog: string
       then:
         - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) {
+              ESP_LOGW("pw41", "Catalog import refused: knob not paired");
+              return;
+            }
             int count = 0, rejected = 0;
             const bool ok = pw_catalog::store.replace(catalog.c_str(), catalog.size(), &count, &rejected);
             ESP_LOGW("pw41", "Catalog import %s: %d entries, %d rejected", ok ? "ok" : "failed", count, rejected);

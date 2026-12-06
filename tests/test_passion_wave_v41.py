@@ -127,3 +127,58 @@ def test_auto_migration_waits_for_4_1_firmware():
             patch.object(catalog_sync, "AUTO_WAIT_SECONDS", 0):
         asyncio.run(catalog_sync.async_auto_migrate(hass, entry))
     assert FakeStore.data is None
+
+
+# --------------------------------------------------- parent PIN from HA --
+
+class PinServices(FakeServices):
+    async def async_call(self, domain, service, data, blocking=False, return_response=False):
+        self.calls.append((domain, service, data))
+
+
+def pin_flow(available):
+    from custom_components.passion_wave.config_flow import PassionWaveOptionsFlow
+
+    services = PinServices(available)
+    hass, entry = make({}, services)
+    flow = PassionWaveOptionsFlow(entry)
+    flow.hass = hass
+    return flow, services
+
+
+PIN_ACTION = ("esphome", "passionwave_knob_pw_set_parent_pin")
+
+
+def test_options_menu_offers_the_parent_pin():
+    flow, _ = pin_flow({PIN_ACTION})
+    result = asyncio.run(flow.async_step_init())
+    assert result["type"] == "menu"
+    assert result["menu_options"] == ["connection", "parent_pin"]
+
+
+def test_parent_pin_is_sent_to_the_knob():
+    flow, services = pin_flow({PIN_ACTION})
+    with patch.object(flow, "async_create_entry", side_effect=lambda data: {"type": "create_entry", "data": data}):
+        result = asyncio.run(flow.async_step_parent_pin({"pin": "4711", "pin_confirm": "4711"}))
+    assert result["type"] == "create_entry"
+    assert services.calls == [("esphome", "passionwave_knob_pw_set_parent_pin", {"pin": "4711"})]
+
+
+@pytest.mark.parametrize(
+    ("pin", "confirm", "field", "error"),
+    [("12a4", "12a4", "pin", "pin_format"), ("123", "123", "pin", "pin_format"),
+     ("123456789", "123456789", "pin", "pin_format"), ("4711", "4712", "pin_confirm", "pin_mismatch")],
+)
+def test_parent_pin_rejects_bad_input_without_calling_the_knob(pin, confirm, field, error):
+    flow, services = pin_flow({PIN_ACTION})
+    result = asyncio.run(flow.async_step_parent_pin({"pin": pin, "pin_confirm": confirm}))
+    assert result["step_id"] == "parent_pin"
+    assert result["errors"] == {field: error}
+    assert services.calls == []
+
+
+def test_parent_pin_needs_4_1_firmware():
+    flow, services = pin_flow(V41)
+    result = asyncio.run(flow.async_step_parent_pin({"pin": "4711", "pin_confirm": "4711"}))
+    assert result["errors"] == {"base": "pin_unsupported"}
+    assert services.calls == []

@@ -663,3 +663,24 @@ Geräte-Rollout bleiben für Alpha gesperrt.
 
 Offen: Installation auf den beiden vorhandenen Knobs und dem Labor-Knob über
 das Update in Home Assistant oder das Webinterface, erst nach Freigabe.
+
+## 2026-12-06 · Schritt 29: PIN-Paket für die nächste Version
+
+Entscheidung des Produkteigentümers: 4.1.0-beta.1 ist genau die getestete
+Alpha-Version. Das PIN-Paket kommt in die Version danach und liegt deshalb auf
+dem Branch `codex/v4.1-pin-recovery` (Firmware und Web); `codex/v4.1-alpha`
+bleibt unverändert.
+
+| Teil | Umsetzung |
+| --- | --- |
+| Wiederherstellungscode | 16 Zeichen Crockford-Base32 (80 Bit Zufall), Format `XXXX-XXXX-XXXX-XXXX`, auf dem Knob nur als gesalzener SHA-256 gespeichert (`esphome/pw_recovery.h`, Hosttest `tests/recovery_test.cpp`). Er wird nur einmal angezeigt: beim ersten PIN-Setzen, auf Wunsch neu (Gerät → Eltern-PIN), und nach jeder Nutzung. |
+| PIN vergessen | `POST /api/recover {code, pin}` ohne Anmeldung. Fünf falsche Codes sperren 15 Minuten. Einstellungen und Freigaben bleiben. |
+| Knobs von 4.1.0-alpha.1 | Sie haben noch keinen Code. Die Seite weist im Tab Gerät darauf hin; die nächste PIN-Änderung oder der Knopf erzeugt ihn. |
+| Home Assistant (MA-Modus) | PassionWave → Konfigurieren ist jetzt ein Menü: Zuordnung oder „Eltern-PIN neu setzen“. Das ruft die ESPHome-Aktion `pw_set_parent_pin` auf dem S3 auf. |
+| Kindersicherheit der Aktionen | Ein ungepaarter Knob (Sonos Direkt) nimmt in den ersten 20 Minuten nach dem Einschalten den öffentlichen Null-Schlüssel an. `pw_set_parent_pin` und `pw_catalog_import` wirken deshalb nur, wenn ein echter Schlüssel installiert ist. Der Katalog-Import war in 4.1.0-alpha.1 in diesem Fenster ohne Schlüssel erreichbar. |
+| Abgelehnt | Ein globaler Schlüssel für Sicherungen: Er stünde in der öffentlichen Firmware. Sicherung und Konfigurator kommen später mit einem eigenen Schlüssel pro Knob, der mit dem Wiederherstellungscode verschlüsselt ist. |
+| Website | Hilfe „PIN forgotten“ und der Setup-Schritt zur PIN auf dem Web-Branch, erst mit der Firmware veröffentlichen. |
+
+Prüfungen: S3-Labor-Image kompiliert ohne Warnung in den geänderten Dateien; `tools/v41-check.sh` (Host-C++ mit neuem Recovery-Test, Web-UI,
+HA-Tests) und `tools/fast-check.sh --scope integration` (177 bestanden, davon 7
+neue Tests für den HA-Menüpunkt) bestanden.

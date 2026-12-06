@@ -51,6 +51,14 @@ OTA. API provisioning therefore removes the customer-visible encryption-key
 step, but does not by itself make the public factory profile a final managed
 deployment.
 
+A knob in Sonos Direkt mode is never adopted, so every power-on opens the
+window again and any client on the Wi-Fi can connect with the public zero key.
+API actions that change the knob (`pw_set_parent_pin`, `pw_catalog_import`)
+therefore act only when a real key is installed; a child with a laptop must
+not get past the parent PIN this way. The parent PIN itself, its recovery code
+and why there is no shared backup key are described in
+`docs/v41-progress-log.md` (step 29).
+
 ## Managed profile requirements
 
 One physical RotaryKnob contains two chips with independent network endpoints

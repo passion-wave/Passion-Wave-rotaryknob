@@ -76,20 +76,12 @@
       "invalid_product_name": "Gib einen Produktnamen mit höchstens 32 Zeichen ein.",
       "s3_already_owned": "Dieses Display ist bereits einem anderen PassionWave RotaryKnob zugeordnet.",
       "bridge_already_owned": "Diese Bridge ist bereits einem anderen PassionWave RotaryKnob zugeordnet und wird nicht überschrieben.",
-      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut."
+      "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut.",
+      "pin_format": "Die PIN braucht 4–8 Ziffern.",
+      "pin_mismatch": "Die beiden PINs stimmen nicht überein.",
+      "pin_unsupported": "Der Knob ist nicht erreichbar oder seine Firmware kann das noch nicht. Update installieren und erneut versuchen."
     },
     "step": {
-      "init": {
-        "title": "PassionWave konfigurieren",
-        "description": "Ändere die Zuordnung dieses RotaryKnob. Im nächsten Schritt folgen die vier Lichtplätze und danach die Medienfreigaben.",
-        "data": {
-          "product_name": "Produktname / Standort (z. B. Wohnzimmer)",
-          "s3_config_entry_id": "Display / S3",
-          "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
-          "music_assistant_config_entry_id": "Music-Assistant-Instanz",
-          "media_player": "Wiedergabegerät"
-        }
-      },
       "confirm": {
         "title": "Geänderte Prozessor-Zuordnung bestätigen",
         "description": "Prüfe die beiden Identitäten am Gerät, bevor PassionWave die Änderung speichert.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBeide Prozessoren müssen zum selben RotaryKnob gehören."
@@ -118,6 +110,32 @@
           "podcast_approval_mode": "Modus für Podcasts",
           "visible_podcasts": "Freigegebene Podcasts",
           "excluded_podcasts": "Ausgeschlossene Podcasts"
+        }
+      },
+      "connection": {
+        "title": "PassionWave konfigurieren",
+        "description": "Ändere die Zuordnung dieses RotaryKnob. Im nächsten Schritt folgen die vier Lichtplätze und danach die Medienfreigaben.",
+        "data": {
+          "product_name": "Produktname / Standort (z. B. Wohnzimmer)",
+          "s3_config_entry_id": "Display / S3",
+          "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
+          "music_assistant_config_entry_id": "Music-Assistant-Instanz",
+          "media_player": "Wiedergabegerät"
+        }
+      },
+      "init": {
+        "title": "PassionWave konfigurieren",
+        "menu_options": {
+          "connection": "Zuordnung, Lichtplätze und Freigaben",
+          "parent_pin": "Eltern-PIN neu setzen"
+        }
+      },
+      "parent_pin": {
+        "title": "Eltern-PIN neu setzen",
+        "description": "Für eine vergessene PIN: Die neue PIN gilt sofort auf der Einstellungsseite des Knobs; dort angemeldete Geräte melden sich neu an. Den Wiederherstellungscode erzeugst du danach auf der Einstellungsseite unter Gerät → Eltern-PIN.",
+        "data": {
+          "pin": "Neue PIN (4–8 Ziffern)",
+          "pin_confirm": "PIN wiederholen"
         }
       }
     }

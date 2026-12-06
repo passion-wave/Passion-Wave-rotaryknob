@@ -9,6 +9,7 @@
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <mbedtls/sha256.h>
+#include "pw_recovery.h"
 #include <nvs.h>
 
 #include <algorithm>
@@ -226,6 +227,8 @@ struct Settings {
   uint32_t spotify_sn{0};    // Sonos Spotify account index (learned)
   std::string pin_hash;      // hex SHA-256 of salt + PIN, empty = no PIN yet
   std::string pin_salt;
+  std::string recovery_hash;  // hex SHA-256 of salt + recovery code, empty = none yet
+  std::string recovery_salt;
   std::string spotify_client_id;
   uint32_t version{0};
   bool saved{false};  // settings exist in NVS (else defaults, see v41-app.yaml)
@@ -246,6 +249,8 @@ struct Settings {
     this->spotify_sn = doc["sn"] | 0;
     this->pin_hash = doc["pin_hash"] | "";
     this->pin_salt = doc["pin_salt"] | "";
+    this->recovery_hash = doc["recovery_hash"] | "";
+    this->recovery_salt = doc["recovery_salt"] | "";
     this->spotify_client_id = doc["spotify_client_id"] | "";
     this->version++;
   }
@@ -254,7 +259,8 @@ struct Settings {
     std::string text = "{\"mode\":\"" + std::string(this->mode_name()) + "\",\"speaker_uuid\":\"" +
                        json_escape(this->speaker_uuid) + "\",\"speaker_name\":\"" + json_escape(this->speaker_name) +
                        "\",\"sn\":" + std::to_string(this->spotify_sn) + ",\"pin_hash\":\"" + this->pin_hash +
-                       "\",\"pin_salt\":\"" + this->pin_salt + "\",\"spotify_client_id\":\"" +
+                       "\",\"pin_salt\":\"" + this->pin_salt + "\",\"recovery_hash\":\"" + this->recovery_hash +
+                       "\",\"recovery_salt\":\"" + this->recovery_salt + "\",\"spotify_client_id\":\"" +
                        json_escape(this->spotify_client_id) + "\"}";
     this->version++;
     this->saved = true;
@@ -290,6 +296,22 @@ struct Settings {
   }
   bool check_pin(const std::string &pin) const {
     return !this->pin_hash.empty() && hash_(this->pin_salt, pin) == this->pin_hash;
+  }
+
+  // New recovery code for the parents; the knob keeps only its hash. The
+  // caller saves and shows the returned code exactly once.
+  std::string new_recovery_code() {
+    uint8_t random[pw_recovery::RANDOM_BYTES];
+    esp_fill_random(random, sizeof(random));
+    const std::string code = pw_recovery::format(random, sizeof(random));
+    this->recovery_salt = random_hex(8);
+    this->recovery_hash = hash_(this->recovery_salt, pw_recovery::normalize(code));
+    return code;
+  }
+  bool check_recovery(const std::string &typed) const {
+    const std::string code = pw_recovery::normalize(typed);
+    return !this->recovery_hash.empty() && !code.empty() &&
+           hash_(this->recovery_salt, code) == this->recovery_hash;
   }
 };
 

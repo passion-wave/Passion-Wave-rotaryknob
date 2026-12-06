@@ -43,6 +43,7 @@ from .const import (
     canonical_original_name,
     original_name_matches,
 )
+from .catalog_sync import s3_action
 from .entity import entity_by_original_name
 from .identity import (
     logical_product_title,
@@ -756,6 +757,9 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return PassionWaveOptionsFlow(config_entry)
 
 
+PARENT_PIN_ACTION = "pw_set_parent_pin"
+
+
 class PassionWaveOptionsFlow(config_entries.OptionsFlow):
     """Update PassionWave targets without YAML or a blueprint."""
 
@@ -773,6 +777,51 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
 
 
     async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose between the knob assignment and a new parent PIN."""
+        return self.async_show_menu(
+            step_id="init", menu_options=["connection", "parent_pin"]
+        )
+
+    async def async_step_parent_pin(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set a new parent PIN on the knob (forgotten PIN, Music Assistant mode).
+
+        Only the paired Home Assistant can do this: the knob refuses the action
+        on a connection without its installed key.
+        """
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            pin = str(user_input.get("pin", ""))
+            if not (4 <= len(pin) <= 8 and pin.isascii() and pin.isdigit()):
+                errors["pin"] = "pin_format"
+            elif pin != str(user_input.get("pin_confirm", "")):
+                errors["pin_confirm"] = "pin_mismatch"
+            elif (service := s3_action(self.hass, self._entry, PARENT_PIN_ACTION)) is None:
+                errors["base"] = "pin_unsupported"
+            else:
+                try:
+                    await self.hass.services.async_call(
+                        "esphome", service, {"pin": pin}, blocking=True
+                    )
+                except HomeAssistantError:
+                    errors["base"] = "pin_unsupported"
+                else:
+                    return self.async_create_entry(data=dict(self._entry.options))
+        password = selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+        )
+        return self.async_show_form(
+            step_id="parent_pin",
+            data_schema=vol.Schema(
+                {vol.Required("pin"): password, vol.Required("pin_confirm"): password}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_connection(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show the typed target selectors."""
@@ -806,7 +855,7 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
                 return await self.async_step_confirm()
         defaults = {**self._entry.data, **self._entry.options}
         return self.async_show_form(
-            step_id="init",
+            step_id="connection",
             data_schema=_connection_schema(
                 self.hass,
                 user_input or defaults,

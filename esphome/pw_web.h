@@ -73,6 +73,7 @@ class Handler : public AsyncWebHandler {
     if (path == "/api/status") return this->send_(req, 200, this->status_(this->authed_(req)));
     if (post && path == "/api/login") return this->login_(req, body);
     if (post && path == "/api/pin") return this->set_pin_(req, body);
+    if (post && path == "/api/recover") return this->recover_(req, body);
     if (!this->authed_(req)) return this->send_(req, 401, "{\"error\":\"pin\"}");
 
     if (path == "/api/catalog") {
@@ -154,6 +155,18 @@ class Handler : public AsyncWebHandler {
   }
   // Theme chosen on the page (behind the PIN, so only parents leave Buddy).
   int take_theme() { return this->theme_request_.exchange(-1); }
+
+  // Home Assistant sets a new parent PIN (MA mode, forgotten PIN). Only an
+  // authenticated API connection gets here (see v41-app.yaml). Open pages
+  // must log in again.
+  bool set_pin_from_ha(const std::string &pin) {
+    if (!pw_recovery::valid_pin(pin)) return false;
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    settings.set_pin(pin);
+    settings.save();
+    for (auto &t : this->tokens_) t.clear();
+    return true;
+  }
   void set_live(const Live &live) {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->live_ = live;
@@ -223,23 +236,68 @@ class Handler : public AsyncWebHandler {
     this->send_(req, 200, "{\"token\":\"" + this->issue_token_() + "\"}");
   }
 
-  // Set the first PIN, or change it when logged in.
+  // Set the first PIN, or change it when logged in. A knob without a
+  // recovery code (first PIN, or set up with 4.1.0-alpha.1) gets one now; it
+  // is in this response only. {"recovery": true} alone asks for a new code.
   void set_pin_(AsyncWebServerRequest *req, const std::string &body) {
     const bool allowed = this->authed_(req);
     std::string pin;
+    bool new_code = false;
     esphome::json::parse_json(body, [&](JsonObject o) {
+      pin = o["pin"] | "";
+      new_code = o["recovery"] | false;
+      return true;
+    });
+    if (!allowed) return this->send_(req, 401, "{\"error\":\"pin\"}");
+    if (!pin.empty() && !pw_recovery::valid_pin(pin)) return this->send_(req, 400, "{\"error\":\"pin_format\"}");
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (pin.empty() && (!new_code || settings.pin_hash.empty())) {
+      return this->send_(req, 400, "{\"error\":\"pin_format\"}");
+    }
+    std::string code;
+    if (new_code || settings.recovery_hash.empty()) code = settings.new_recovery_code();
+    if (!pin.empty()) {
+      settings.set_pin(pin);
+      for (auto &t : this->tokens_) t.clear();
+    }
+    settings.save();
+    this->send_(req, 200, "{\"token\":\"" + (pin.empty() ? this->token_of_(req) : this->issue_token_()) + "\"" +
+                              (code.empty() ? "" : ",\"recovery\":\"" + code + "\"") + "}");
+  }
+
+  std::string token_of_(AsyncWebServerRequest *req) {
+    auto token = req->get_header("X-PW-Token");
+    return token.has_value() ? std::string(token.value()) : std::string();
+  }
+
+  // Forgotten PIN: the recovery code sets a new PIN and is then replaced (it
+  // has been typed somewhere). Five wrong codes lock this for 15 minutes.
+  void recover_(AsyncWebServerRequest *req, const std::string &body) {
+    std::string code, pin;
+    esphome::json::parse_json(body, [&](JsonObject o) {
+      code = o["code"] | "";
       pin = o["pin"] | "";
       return true;
     });
-    bool digits = pin.size() >= 4 && pin.size() <= 8;
-    for (char c : pin) digits = digits && c >= '0' && c <= '9';
-    if (!allowed) return this->send_(req, 401, "{\"error\":\"pin\"}");
-    if (!digits) return this->send_(req, 400, "{\"error\":\"pin_format\"}");
     std::lock_guard<std::mutex> lock(this->mutex_);
+    const uint32_t now = esphome::millis();
+    if (this->recover_failures_ >= 5 && now - this->recover_failed_at_ < 15 * 60000) {
+      return this->send_(req, 429, "{\"error\":\"wait_long\"}");
+    }
+    if (!settings.check_recovery(code)) {
+      this->recover_failures_++;
+      this->recover_failed_at_ = now;
+      return this->send_(req, 403, "{\"error\":\"code\"}");  // 401 would open the login
+    }
+    if (!pw_recovery::valid_pin(pin)) return this->send_(req, 400, "{\"error\":\"pin_format\"}");
+    this->recover_failures_ = 0;
+    this->failures_ = 0;
     settings.set_pin(pin);
+    const std::string fresh = settings.new_recovery_code();
     settings.save();
     for (auto &t : this->tokens_) t.clear();
-    this->send_(req, 200, "{\"token\":\"" + this->issue_token_() + "\"}");
+    ESP_LOGW("pw_web", "Parent PIN reset with the recovery code");
+    this->send_(req, 200, "{\"token\":\"" + this->issue_token_() + "\",\"recovery\":\"" + fresh + "\"}");
   }
 
   std::string status_(bool authed) {
@@ -247,6 +305,7 @@ class Handler : public AsyncWebHandler {
     using pw_catalog::json_escape;
     std::string out = "{\"name\":\"" + json_escape(this->live_.name) + "\",\"firmware\":\"" +
                       json_escape(this->live_.firmware) + "\",\"pin_set\":" + (settings.pin_hash.empty() ? "false" : "true") +
+                      ",\"recovery_set\":" + (settings.recovery_hash.empty() ? "false" : "true") +
                       ",\"authed\":" + (authed ? "true" : "false") + ",\"docs\":\"" + DOCS_URL + "\"";
     if (authed) {
       const auto snap = pw_sonos::client.snapshot();
@@ -358,6 +417,8 @@ class Handler : public AsyncWebHandler {
   uint32_t next_token_{0};
   int failures_{0};
   uint32_t failed_at_{0};
+  int recover_failures_{0};
+  uint32_t recover_failed_at_{0};
   std::string play_id_;
   std::string scan_result_;
   bool scanning_{false};
