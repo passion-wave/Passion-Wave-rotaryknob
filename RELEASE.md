@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0-beta.1
+# Firmware and integration 4.1.0-beta.2
 
-Release summary: PIN recovery code and Home Assistant PIN reset, paired-only knob actions, installer setup identity
+Release summary: Timer/alarm ring with vibration and speaker signal, reinstall re-pairing, reachable player choice, prompt update check, Marketplace tag handling
 
 ## Repository scope
 
@@ -8,20 +8,22 @@ Release summary: PIN recovery code and Home Assistant PIN reset, paired-only kno
 - Runtime/channel metadata: `VERSION` and the Control release contract.
 - OIDs, toolchain digests, gate durations and payload hashes: generated release receipt.
 
-## Customer-visible delta (since 4.1.0-alpha.1)
+## Customer-visible delta (since 4.1.0-beta.1)
 
-- Parent PIN recovery code: shown once when the first PIN is set; “PIN
-  vergessen?” on the sign-in page resets the PIN with it and keeps settings
-  and approvals. Five wrong codes lock for 15 minutes. Knobs set up with
-  4.1.0-alpha.1 create their code under Gerät → Eltern-PIN.
-- Music Assistant mode: PassionWave → Configure → “Eltern-PIN neu setzen”.
-- Knob actions from Home Assistant (`pw_set_parent_pin`, `pw_catalog_import`)
-  act only on a paired knob. In 4.1.0-alpha.1 an unpaired knob accepted a
-  catalog import during the 20-minute provisioning window without a key.
-- PassionWave options open with a menu (assignment or parent PIN).
-- Website installer (deployed independently of this candidate): one setup
-  identity for both processors again, so PassionWave finds a knob installed
-  from the website.
+- Timer and alarm end wake the display and ring until the knob is turned,
+  the display is touched, STOP is pressed or two minutes passed. New
+  settings: “Timer-Alarm Vibration” (Aus / Einmal / Wiederholen bis Stopp,
+  independent of the click feedback) and “Timer-Alarm Lautsprecher”
+  (0–100 %, 0 = no sound). Sonos Direkt plays the speaker's own chime;
+  Music Assistant plays a short chime as an announcement (Music Assistant's
+  announcement minimum volume applies). “Alarm testen” tries it out.
+- A knob installed again through the website is paired again into its
+  existing PassionWave entry (“Neu koppeln”); media player, lights and
+  approvals stay. Before, the entry reported a problem until it was deleted
+  and added again.
+- The setup dialog offers only reachable Music Assistant players.
+- The firmware update entity shows the latest version right after a Home
+  Assistant restart instead of up to six hours later.
 
 ## Automated evidence
 

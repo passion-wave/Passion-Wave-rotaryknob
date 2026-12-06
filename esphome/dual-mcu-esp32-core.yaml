@@ -3,7 +3,7 @@ packages:
 
 substitutions:
   project_name: "passion-wave.rotaryknob-bridge"
-  project_version: "4.1.0-beta.1"
+  project_version: "4.1.0-beta.2"
   name: "passion-wave-rotary-test-esp32"
   friendly_name: "Passion Wave RotaryKnob Test ESP32"
   passion_wave_config_entry_id: ""
