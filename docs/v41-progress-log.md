@@ -684,3 +684,20 @@ bleibt unverändert.
 Prüfungen: S3-Labor-Image kompiliert ohne Warnung in den geänderten Dateien; `tools/v41-check.sh` (Host-C++ mit neuem Recovery-Test, Web-UI,
 HA-Tests) und `tools/fast-check.sh --scope integration` (177 bestanden, davon 7
 neue Tests für den HA-Menüpunkt) bestanden.
+
+## 2026-12-06 · Schritt 30: Website-Installer ohne Setup-Kennung, Fix live; beta.1 vorbereitet
+
+Befund aus dem Labortest: Ein über www.passion-wave.com installierter Knob
+meldet `pw_pair` leer, PassionWave findet ihn nicht (ESPHome schon). Der
+4.1-Installer schrieb den `pw_setup`-Sektor nicht; der Schreiber lag nur auf
+dem nie gemergten Web-Branch `codex/v4-onboarding-pair` (4.0.0-beta.5). Der
+MA-Test aus Schritt 24 lief mit `tools/lab-setup-identity.py` und hat das
+verdeckt.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Fix | Web-PR #41: Namensfeld in Schritt 1, beide Factory-Manifeste bekommen denselben Sektor, Flash-Knöpfe erst danach aktiv; `validate-site` prüft die Verdrahtung. |
+| Prüfung | `npm run validate`, Node-Test der Kennung, Headless Chrome lokal und live: beide Blob-Manifeste mit `PWI1`, Name und derselben ID an 0xFFF000 (S3) und 0x3FF000 (Bridge). |
+| Produktion | Auf Anweisung des Produkteigentümers direkt gemergt (`ffaa066`), live nach rund 90 s. |
+| Antworten unterwegs | Der Produkteigentümer antwortet auf der HA-Seite „Claude“ oder direkt aus der Push-Nachricht; HA legt jede Antwort in einer lokalen To-do-Liste ab, die der Agent liest. |
+| beta.1 | Entscheidung: kein Vorab-Umweg, ein vollständiger 4.1.0-beta.1 mit PIN-Paket, Schlüssel-Sperre und Installer-Fix. `tools/release prepare` hat alle Versionsflächen gesetzt; Branches `codex/v4.1-beta`. |

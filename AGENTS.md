@@ -104,6 +104,10 @@ also when the question is already in the chat):
    notify service, with `url` and `clickAction` set to
    `/claude-auftraege/jetzt` so a tap opens that page.
 
+The product owner can answer on that page or directly from the push (reply
+buttons); Home Assistant files each answer in a local to-do list that the
+agent watches. Treat such an answer like a chat reply.
+
 One push per request, not for progress updates. The notify service name is
 local configuration and stays out of tracked files.
 
