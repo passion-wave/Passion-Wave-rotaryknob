@@ -701,3 +701,75 @@ verdeckt.
 | Produktion | Auf Anweisung des Produkteigentümers direkt gemergt (`ffaa066`), live nach rund 90 s. |
 | Antworten unterwegs | Der Produkteigentümer antwortet auf der HA-Seite „Claude“ oder direkt aus der Push-Nachricht; HA legt jede Antwort in einer lokalen To-do-Liste ab, die der Agent liest. |
 | beta.1 | Entscheidung: kein Vorab-Umweg, ein vollständiger 4.1.0-beta.1 mit PIN-Paket, Schlüssel-Sperre und Installer-Fix. `tools/release prepare` hat alle Versionsflächen gesetzt; Branches `codex/v4.1-beta`. |
+
+## 2026-12-06 · Schritt 31: Stand und Übergabe an einen neuen Chat
+
+### Repositories (nichts davon ist gepusht, außer wo vermerkt)
+
+| Repo | Branch | Stand |
+| --- | --- | --- |
+| Firmware | `codex/v4.1-beta` | `49240c9` PIN-Paket, `528100d` beta.1-Versionsflächen, danach dieser Log-Eintrag. Basis `codex/v4.1-alpha` (`a64b5fe`, auf GitHub). `codex/v4.1-pin-recovery` ist im Beta-Branch enthalten. |
+| Web | `codex/v4.1-beta` | Basis `origin/main` `ffaa066` (Installer-Fix, live). Darauf PIN-Hilfe (`695da33`) und beta.1-Versionsflächen (`c7fd87c`). Die Installer-Seite verweist schon auf `manifest-4.1.0-beta.1.json`; die Manifeste entstehen erst beim Build. |
+| Control | `codex/v4.1-beta` | `fa289e7` Vertrag 4.1.0-beta.1, `57372c0` Pin auf Firmware `528100d` und Web `c7fd87c`. Nach diesem Log-Commit neu pinnen. |
+
+Stashes in Firmware: lokale `release/public`-Ausgaben der Alpha-Builds (bewusst
+nicht committet). Untracked und harmlos: `.cache/`, alte
+`release/public/*/manifest-3.0.0-beta.{7,13}.json`.
+
+### Erledigt in diesem Abschnitt
+
+- PIN-Paket (Schritt 29), Website-Installer-Fix live (Schritt 30, Web-PR #41).
+- Antwortweg für den Produkteigentümer: HA-Seite „Claude“ mit Feld
+  `input_text.claude_antwort`, Push mit Antwort-Knöpfen (iPhone), Automationen
+  „Claude: Antwort aus Benachrichtigung“ und „Claude: Antwort an Claude
+  weitergeben“, To-do-Liste `todo.claude_antworten`. HA schreibt sie sofort
+  nach `/config/.storage/local_todo.claude_antworten.ics`; der Agent liest die
+  Datei über die Freigabe `/Volumes/config` (Polling-Skript, Monitor).
+- Labor-Bridge: Setup-Kennung „Labor Knob“ per esptool nachgetragen (vor dem
+  Installer-Fix, inzwischen überholt).
+
+### Unterbrochen
+
+Der lokale Diagnose-Build `tools/release build --channel beta --version
+4.1.0-beta.1` (Run `20261206T111132Z`) brach mit dem Sitzungsende ab; die
+verwaisten ESPHome-Container wurden gestoppt. Er muss neu laufen.
+
+### Offen, in dieser Reihenfolge
+
+1. Firmware-Log-Commit neu pinnen (`tools/pin-candidate-oids` in Control
+   pinnt sofort, auch mit `--help`), dann lokaler Diagnose-Build (rund 21 min).
+2. Danach nur die Web-Registry committen (Manifeste, Worker-Routen), erneut
+   pinnen, `tools/release check --channel beta --version 4.1.0-beta.1`. Der
+   erste Lauf nach jedem Pin kann am Budget `integration_fast` scheitern
+   (kalter Cache); der zweite ist grün.
+3. Push der drei `codex/v4.1-beta`-Branches, Hosted-CI-Kandidat, Import
+   (`import-ci-candidate.py --run-id`), `publish-assets`. Die Bytes müssen
+   identisch mit dem lokalen Build sein; nach dem Build keine Firmware-Commits.
+4. Manuelle Beta-Abnahmen (Pflicht vor `authorize`): `clean-install`
+   (Labor-Knob über die Website), `update-timo`, `update-marco`,
+   `physical-cover-media`. Danach `authorize` und `promote` (normales
+   GitHub-Release `v4.1.0-beta.1`, Marketplace-Installation in HA, stabile
+   Manifeste, Web-PR mergen, Geräte einzeln über HA).
+5. Firmware- und Control-Branches nach `main`, wenn beta.1 steht.
+
+### Wartet auf den Produkteigentümer
+
+Auf der HA-Seite steht: Labor-Knob über die korrigierte Website neu
+einrichten (Name „Labor Knob“, Music Assistant) und PassionWave innerhalb von
+20 Minuten hinzufügen. Die alten ESPHome-Einträge des Labor-Knobs (S3 `6ea024`,
+Bridge `d2a7ac`) stehen auf „Schlüssel entfernt“; PassionWave übernimmt sie
+beim Koppeln mit neuem Schlüssel. Marcos und Timos Knobs laufen unverändert auf
+3.0.1-beta.16.
+
+### Noch nicht am Gerät geprüft
+
+Theme-Auswahl und Buddy-Ausgang, PIN-Paket (Wiederherstellungscode, HA-Menü,
+Sperre ohne Schlüssel), Installer-Fix mit echtem Flash. Offen seit alpha.1:
+WebP-Senderlogos werden auf dem Knob nicht angezeigt.
+
+### Hinweise für die Werkzeuge
+
+`sed -i` ist hier GNU (`sed -i 's/…/'`, ohne `''`); in zsh bricht ein Glob
+ohne Treffer den Befehl ab (`find` statt `ls dev/cu.usbmodem*`). Node nur über
+`tools/with-pinned-node.sh`. Einen HA-Token darf der Agent nicht selbst
+anlegen.
