@@ -960,3 +960,47 @@ Prüfungen: HA-Testsuite 2026.8.2 und 2026.11.2 je 181 bestanden (neue Tests:
 Update-Abfrage beim Einrichten, nur erreichbare Player, Neu-Kopplung,
 Alarmton/0 % still); `tools/v41-check.sh` (Host-C++, Web-UI, HA) grün;
 ESPHome-Konfiguration S3 und Bridge gültig; Control 47 Tests.
+
+## 2026-12-07 · Schritt 34: 4.1.0-beta.2 veröffentlicht, Labor-Knob und Tests
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Kandidat | `prepare` und Kundendeltas in allen drei Repos; Pin Firmware `5dc988c`, Web `680a089` (Registry), Control `35dfc5c`. Lokaler Diagnose-Build grün (Firmware 1928 s, inklusive „Alarm testen“). `release check` grün (erster Lauf nur über dem lokalen Zeitbudget `integration_fast`, 147 s > 120 s). |
+| Hosted-CI | Run 47706780401 bestanden. Import nach Beiseitelegen des lokalen Zeigers (`candidate-index/4.1.0-beta.2.local-diagnostic.json.bak`); Receipt `a2dce72f…`, Artefakt `sha256:6c8a2a47…`. Alle vier Binärdateien byte-identisch mit dem lokalen Build. |
+| Assets | Prerelease `v4.1.0-beta.2-assets`, 11 Dateien, Ziel `5dc988c`. |
+| Freigabe | `authorize` ohne Vorab-Gates; nach der Freigabe offen: clean-install, physical-cover-media, update-marco, update-timo. |
+| Marketplace | `promote --ha-via-agent` legte `v4.1.0-beta.2` (normales Release, `5dc988c`) an. Installation durch den Produkteigentümer, HA-Neustart 14:39 UTC, Core RUNNING, `passion_wave` geladen, Neustart-Reparatur weg. |
+| Website | Wrangler-Login weiter abgelaufen; Runbook 8.6: Web-PR #43 gemergt (`a0ef0dd`, Baum identisch mit `680a089`). Nach 70 s beide stabilen Manifeste 4.1.0-beta.2, alle vier Downloads mit Receipt-Hashes, Installer auf beta.2. |
+| Knob-Update | Labor-Knob Büro über `update.install` (nur `entity_id`): Bridge und S3 4.1.0-beta.2, `phase=complete`, `last_error` leer, keine Offline-Phase im 10-s-Raster. Nach dem HA-Neustart zeigte die Update-Entität sofort eine Version (Fix aus beta.2 wirksam). |
+
+Tests mit Roam 2 nur bei Lautstärke 0. Ein Wächter las die Lautstärke jede
+Sekunde per UPnP und hätte sie auf 0 gesetzt; er musste nie eingreifen.
+Kamerabilder: `.hil/optical/beta2-acceptance-20261207/` (lokal, mit SHA256SUMS).
+
+| Music Assistant | Ergebnis |
+| --- | --- |
+| Sender über Knob (`/api/play`) | Roam 2 spielt Beats Radio, Cover-URL auf dem S3. |
+| Spotify-Playlist über MA | Spielt; Bridge meldet „S3 hat Cover-URL übernommen“. |
+| Nächster Titel / Pause aus HA | Neue Cover-URL 0,4 s nach dem Titelwechsel auf dem S3; Pause kommt an. |
+| Vollbild-Cover | Von der Wetter-Startseite aus Medien-Vollbild nach rund 40 s ohne Bedienung; Titel sofort, Albumcover 15–35 s nach Start (bekannte Latenz, beta.3). |
+| PNG-Senderlogo | TuneIn-Logo (PNG, 3,4 KB) erscheint nicht; nach über 60 s weiter Platzhalter. Neuer beta.3-Punkt (zusammen mit WebP). |
+| „Alarm testen“, Lautsprecher 0 % | Display zeigt Wecker mit „Alarm“ und STOP; nach 120 s selbständig „Aus“/OFF. MA-Wiedergabe läuft unverändert weiter, keine Durchsage. |
+
+| Sonos Direkt | Ergebnis |
+| --- | --- |
+| Umschalten | `/api/settings` Modus sonos + Roam 2: Neustart, Lautsprecher erreichbar. |
+| Katalog des Labor-Knobs | Nichts abspielbar: Spotify braucht die gelernte Kontonummer (`sn` = 0 → UNSUPPORTED), `ma:`-Sender/Podcasts haben keine Stream-URL. Erwartetes Verhalten; ein reiner MA-Katalog ist für Sonos Direkt leer. |
+| Stream-Sender (temporärer Test-Eintrag, danach entfernt) | Roam 2 PLAYING über `x-rincon-mp3radio`, Lautstärke 0; Knob zeigt Sendername und PLAYING trotz Weiterleitung. |
+| Pause am Lautsprecher | Knob meldet STOPPED. |
+| „Alarm testen“, Lautsprecher 0 % | Kein Sonos-Ton, Stream und Lautstärke unverändert. |
+| Bildschirmschoner beim Abspielen | Auch mit Cover-URL bleibt die Wetterseite; im MA-Gegentest von derselben Seite erscheint das Medien-Vollbild. Bestätigt den beta.3-Punkt. |
+| Rückstellung | Modus music_assistant, Lautsprecher leer, Vibration wieder „Wiederholen bis Stopp“, Roam 2 pausiert. |
+
+Nicht prüfbar unter den Vorgaben: Lautsprecher-Alarm über 0 % (MA-Durchsage
+und Sonos-Ton wären hörbar), Vibration und Stopp per Drehen/Berührung (keine
+Eingabeinjektion in Produktionsfirmware), „Neu koppeln“ (braucht eine
+Neuinstallation über die Website). Diese Wege decken die Integrationstests ab.
+
+Gate `physical-cover-media` für beta.2 eingetragen (Kamera, Beobachtungen
+oben). Offen: clean-install, update-timo, update-marco. Die sieben für beta.1
+eingeschalteten Diagnose-Sensoren sind wieder deaktiviert.
