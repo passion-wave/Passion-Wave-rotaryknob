@@ -1044,3 +1044,25 @@ Feedback des Produkteigentümers und Umsetzung (für beta.3):
   - Seit HA 2026.3 liefert eine Custom-Integration ihr Logo selbst mit, in `custom_components/passion_wave/brand/`.
   - Neu sind dort `icon.png` (256 px) und `icon@2x.png` (512 px): das Markenzeichen der Website, erzeugt mit `tools/build-brand-icon.py`.
   - Kommt mit dem nächsten Marketplace-Release.
+
+## 2026-12-07 · Schritt 37: Cover-Karussell, Kandidat 4.1.0-beta.3
+
+Auftrag des Produkteigentümers: nächstes und voriges Cover als wischbare
+Auswahl, Start per Tippen, mehrfach wischen; beta.3 vollständig
+veröffentlichen, auf den Knob spielen und alle Funktionen testen.
+Entscheidungen: Music Assistant und Sonos Direkt, ganze Warteschlange,
+Drehen bleibt Lautstärke, nach 6 s zurück.
+
+| Bereich | Umsetzung |
+| --- | --- |
+| Modell | `pw_carousel_core.h`: Seiten zu 10, 30 Titel um den gewählten, Wiederholung nach 5 s, bei jedem Öffnen neu gelesen |
+| Anzeige | `pw_carousel.h`: Overlay auf `lv_layer_top`, 216 px Mitte und 96 px Nachbarn, Vorschaubilder auf Kern 0 mit den `pw_cover`-Dekodern, fünf in PSRAM; Neuzeichnen direkt beim Wischen |
+| Sonos Direkt | `Browse Q:0` mit Interpret und Cover, Position aus `GetPositionInfo`, Start über `Seek TRACK_NR` und `Play`; Cover-Bildschirmschoner auch während der Wiedergabe |
+| Music Assistant | S3-Textsensor „PassionWave Queue Request“ → `carousel.py` (MA-Client `get_queue_items`, Bildproxy 256 px, `play_index`) → S3-Action `pw_queue_window` |
+| Abnahme | S3-Action `pw_carousel_input` (next, previous, tap, close, state) |
+
+Prüfungen: `tools/v41-check.sh` grün (neu `carousel_core`), HA-Tests 2026.11.2
+grün (neu `test_passion_wave_carousel.py`), lokaler S3-Build `factory-s3.yaml`
+Flash 94,9 %, RAM 56,5 %. Die MA-Schnittstelle (`get_active_queue`,
+`play_index`, `get_media_item_image_url(size)`, Player-ID = `unique_id`) im
+HA-Image 2026.11.2 geprüft.
