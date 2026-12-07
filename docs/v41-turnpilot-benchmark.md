@@ -161,6 +161,9 @@ dabei außen vor.
   - `custom_components/passion_wave/carousel.py`.
   - `handle_fast_touch_swipe` und der Tipp-Pfad in
     `esphome/rotaryknob-s3-ui-core.yaml`; Provider in `esphome/v41-app.yaml`.
+  - Fernbedienung für Support und Abnahme: S3-Action `pw_carousel_input`
+    (`next`, `previous`, `tap`, `close`, `state`; nur mit gekoppeltem Home
+    Assistant), antwortet mit dem Zustand des Karussells.
 - **Tests:** `tests/carousel_core_test.cpp`, `tests/sonos_protocol_test.cpp`,
   `tests/test_passion_wave_carousel.py`.
 

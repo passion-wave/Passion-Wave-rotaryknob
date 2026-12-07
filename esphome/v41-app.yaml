@@ -139,6 +139,40 @@ api:
             int count = 0, rejected = 0;
             const bool ok = pw_catalog::store.replace(catalog.c_str(), catalog.size(), &count, &rejected);
             ESP_LOGW("pw41", "Catalog import %s: %d entries, %d rejected", ok ? "ok" : "failed", count, rejected);
+    # Cover carousel remote input for support and acceptance tests (the
+    # production firmware has no touch injection): next, previous, tap,
+    # close, or state. Answers with the carousel state.
+    - service: pw_carousel_input
+      supports_response: only
+      variables:
+        command: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) return;
+            auto &carousel = pw_carousel::carousel;
+            if (command == "next" || command == "previous") {
+              const int delta = command == "next" ? 1 : -1;
+              if (carousel.visible()) carousel.step(delta);
+              else carousel.open(delta);
+              id(ui_last_activity_ms) = millis();
+            } else if (command == "tap") {
+              if (carousel.visible()) carousel.activate();
+            } else if (command == "close") {
+              carousel.close();
+            }
+        - api.respond:
+            data: !lambda |-
+              auto &carousel = pw_carousel::carousel;
+              const int target = carousel.model.target();
+              const auto *entry = target >= 0 ? carousel.model.entry(target) : nullptr;
+              root["available"] = carousel.available();
+              root["open"] = carousel.visible();
+              root["current"] = carousel.model.current();
+              root["total"] = carousel.model.total();
+              root["offset"] = carousel.model.offset();
+              root["title"] = entry != nullptr ? entry->title : std::string();
+              root["artist"] = entry != nullptr ? entry->artist : std::string();
+              root["cover"] = entry != nullptr ? entry->art : std::string();
     # Cover carousel, Music Assistant route: one queue window as JSON
     # {seq, queue, current, total, start, items: [{t, a, i, r}]}.
     - service: pw_queue_window
