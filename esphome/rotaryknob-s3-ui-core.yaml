@@ -1089,6 +1089,17 @@ globals:
     type: int
     restore_value: yes
     initial_value: '15'
+  # Dimming on the power supply (full battery): minutes without input,
+  # 0 = never. Was a fixed 15 minutes up to 4.1 beta.2.
+  - id: display_dim_usb_minutes
+    type: int
+    restore_value: yes
+    initial_value: '15'
+  # Turn behaviour, orbit::Turn (0 even, 1 dynamic, 2 boost).
+  - id: orbit_turn_mode
+    type: int
+    restore_value: yes
+    initial_value: '1'
   - id: display_dim_brightness_percent
     type: int
     restore_value: yes
@@ -3688,6 +3699,9 @@ script:
             id(screensaver_fade_seconds));
           id(display_dim_delay_number).publish_state(
             id(display_dim_delay_seconds));
+          id(display_dim_usb_number).publish_state(id(display_dim_usb_minutes));
+          id(orbit_turn_select).publish_state(
+            std::string(orbit::turn_names[std::clamp(id(orbit_turn_mode), 0, 2)]));
           id(display_dim_brightness_number).publish_state(
             id(display_dim_brightness_percent));
           id(display_sleep_no_playback_number).publish_state(
@@ -5852,7 +5866,11 @@ script:
           if (orbit::display.visible() && !ui_next::framework.modal_open()) {
             mark_handled();
             const auto active = orbit::display.page();
-            if (active == orbit::Page::Standby || direction == 3) {
+            if (active == orbit::Page::Standby && (direction == 1 || direction == 2) &&
+                orbit::display.standby_cover_skips()) {
+              // Right to left: next track; left to right: previous.
+              id(orbit_touch).execute(static_cast<int>(direction == 1 ? orbit::Input::Next : orbit::Input::Previous));
+            } else if (active == orbit::Page::Standby || direction == 3) {
               id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
             } else if (direction == 1 || direction == 2) {
               const int step = direction == 1 ? 1 : -1;
@@ -9814,7 +9832,9 @@ interval:
                      !id(display_charge_dimmed) &&
                      !id(timer_running) &&
                      !id(alarm_alert_active) &&
-                     (millis() - id(ui_last_activity_ms)) >= 900000;
+                     id(display_dim_usb_minutes) > 0 &&
+                     (millis() - id(ui_last_activity_ms)) >=
+                       static_cast<uint32_t>(id(display_dim_usb_minutes)) * 60000UL;
           then:
             - script.execute: dim_display_on_external_power
   - interval: 500ms
@@ -10961,6 +10981,26 @@ select:
           id(alarm_vibration_mode) = x == "Aus" ? 0 : x == "Einmal" ? 1 : 2;
           id(alarm_vibration_select).publish_state(x);
   - platform: template
+    name: "Drehverhalten"
+    id: orbit_turn_select
+    entity_category: config
+    icon: mdi:rotate-right
+    optimistic: false
+    options:
+      - "Gleichmäßig"
+      - "Dynamisch"
+      - "Boost"
+    lambda: |-
+      return std::string(orbit::turn_names[std::clamp(id(orbit_turn_mode), 0, 2)]);
+    set_action:
+      - lambda: |-
+          auto found = std::find(orbit::turn_names.begin(), orbit::turn_names.end(),
+            std::string_view(x.c_str(), x.size()));
+          if (found == orbit::turn_names.end()) return;
+          id(orbit_turn_mode) = static_cast<int>(found - orbit::turn_names.begin());
+          orbit::rotary.reset();
+          id(orbit_turn_select).publish_state(x);
+  - platform: template
     name: "RotaryKnob Orbit Profile"
     id: orbit_profile_control
     entity_category: config
@@ -11253,6 +11293,23 @@ number:
             std::clamp(static_cast<int>(roundf(x)), 5, maximum);
           id(display_dim_delay_number).publish_state(
             id(display_dim_delay_seconds));
+          id(ui_last_activity_ms) = millis();
+  - platform: template
+    name: "Display Dimmen am Netzteil"
+    id: display_dim_usb_number
+    entity_category: config
+    icon: mdi:power-plug-outline
+    lambda: "return id(display_dim_usb_minutes);"
+    update_interval: never
+    min_value: 0
+    max_value: 120
+    step: 5
+    mode: box
+    unit_of_measurement: "min"
+    set_action:
+      - lambda: |-
+          id(display_dim_usb_minutes) = std::clamp(static_cast<int>(roundf(x)), 0, 120);
+          id(display_dim_usb_number).publish_state(id(display_dim_usb_minutes));
           id(ui_last_activity_ms) = millis();
   - platform: template
     name: "Display Dimmhelligkeit"

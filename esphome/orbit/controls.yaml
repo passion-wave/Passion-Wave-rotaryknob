@@ -307,7 +307,7 @@ script:
             return;
           }
           const uint32_t now = millis();
-          const int scaled = orbit::rotary.scale(steps, now, profile);
+          const int scaled = orbit::rotary.scale(steps, now, profile, static_cast<orbit::Turn>(id(orbit_turn_mode)));
           if (current == Page::Light && orbit::display.light_ready()) {
             if (orbit::display.kelvin_selected()) {
               const bool lamp_on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};

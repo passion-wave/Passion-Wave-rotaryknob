@@ -116,6 +116,11 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0xFFFFFFFF'
+  # Sonos favorites were copied into an empty catalog once (auto import).
+  - id: pw_favorites_auto_imported
+    type: bool
+    restore_value: true
+    initial_value: 'false'
   - id: pw_setup_overlay_until_ms
     type: uint32_t
     restore_value: false
@@ -282,6 +287,16 @@ interval:
               call.set_index(theme * 2 + (orbit::display.profile().day() ? 1 : 0));
               call.perform();
             }
+            if (const int turn = pw_web::handler->take_turn(); turn >= 0) {
+              auto call = id(orbit_turn_select).make_call();
+              call.set_option(std::string(orbit::turn_names[turn]));
+              call.perform();
+            }
+            if (const int minutes = pw_web::handler->take_dim_usb(); minutes >= 0) {
+              auto call = id(display_dim_usb_number).make_call();
+              call.set_value(minutes);
+              call.perform();
+            }
             static uint32_t live_at = 0;
             if (millis() - live_at > 1000) {
               live_at = millis();
@@ -297,6 +312,8 @@ interval:
               live.update_progress = u.update_info.has_progress ? static_cast<int>(u.update_info.progress) : -1;
               live.bridge = id(dual_mcu_ha_bridge_ready);
               live.theme = orbit::display.profile().theme();
+              live.turn = id(orbit_turn_mode);
+              live.dim_usb = id(display_dim_usb_minutes);
               live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
               if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
                 for (auto &ip : wifi::global_wifi_component->get_ip_addresses()) {
@@ -345,6 +362,54 @@ interval:
                   list.push_back({item.title, pw_sonos::radio_transport_uri(item.stream)});
               });
               pw_sonos::client.stations(std::move(list));
+            }
+          }
+
+          // Sonos favorites -> catalog. Runs once by itself when the catalog
+          // is still empty (setup without a list), otherwise from the web page.
+          if (sonos) {
+            if (!id(pw_favorites_auto_imported) && store.empty() && settings.saved &&
+                !settings.speaker_uuid.empty() && pw_sonos::client.ready() &&
+                !pw_sonos::client.favorites_running()) {
+              static uint32_t last_try = 0;
+              if (last_try == 0 || millis() - last_try > 60000) {
+                last_try = millis();
+                if (pw_sonos::client.import_favorites() && pw_web::handler != nullptr)
+                  pw_web::handler->set_favorites("{\"state\":\"running\"}");
+              }
+            }
+            std::vector<pw_sonos::Favorite> favorites;
+            bool read_ok = false;
+            if (pw_sonos::client.take_favorites(&favorites, &read_ok)) {
+              std::vector<pw_catalog::Item> items;
+              int unsupported = 0, learned_sn = -1;
+              for (const auto &f : favorites) {
+                if (f.kind.empty()) { unsupported++; continue; }
+                items.push_back(pw_catalog::item_from_favorite(f.kind, f.ref, f.title, f.art));
+                if (learned_sn < 0 && f.sn > 0) learned_sn = f.sn;
+              }
+              int added = 0, skipped = 0;
+              const bool stored = read_ok && store.add_all(items, &added, &skipped);
+              if (stored) id(pw_favorites_auto_imported) = true;
+              if (stored && learned_sn > 0 && pw_web::handler != nullptr) {
+                // The favorites name the speaker's Spotify account: no manual
+                // "learn" step needed when it was not known yet.
+                std::lock_guard<std::mutex> lock(pw_web::handler->settings_mutex());
+                if (settings.spotify_sn == 0) {
+                  settings.spotify_sn = static_cast<uint32_t>(learned_sn);
+                  settings.save();
+                  pw_sonos::client.configure(settings.speaker_uuid, settings.spotify_sn, ${pw_spotify_service_id});
+                  ESP_LOGI("pw41", "Spotify account learned from favorites: sn=%d", learned_sn);
+                }
+              }
+              ESP_LOGW("pw41", "Sonos favorites: %u read, %d added, %d known/invalid, %d not playable%s",
+                       static_cast<unsigned>(favorites.size()), added, skipped, unsupported, read_ok ? "" : " (read failed)");
+              if (pw_web::handler != nullptr)
+                pw_web::handler->set_favorites(
+                    std::string("{\"state\":\"") + (stored ? "done" : "failed") + "\",\"read\":" +
+                    std::to_string(favorites.size()) + ",\"added\":" + std::to_string(added) +
+                    ",\"skipped\":" + std::to_string(skipped) + ",\"unsupported\":" + std::to_string(unsupported) +
+                    ",\"sn\":" + std::to_string(settings.spotify_sn) + "}");
             }
           }
 

@@ -174,6 +174,28 @@ inline std::string validate(Item &item) {
   return "";
 }
 
+// Catalog entry for a Sonos favorite (kind "spotify" with a Spotify URI, or
+// "radio" with a stream URL). Long titles are cut at a UTF-8 boundary. The
+// result still has to pass validate().
+inline Item item_from_favorite(const std::string &kind, const std::string &ref, const std::string &title,
+                               const std::string &art) {
+  Item item;
+  if (kind == "spotify") {
+    item.id = spotify_uri(ref);
+  } else if (kind == "radio" && is_http_url(ref)) {
+    item.id = radio_url_id(ref);
+    item.stream = ref;
+  }
+  item.title = title;
+  if (item.title.size() > MAX_TITLE) {
+    size_t cut = MAX_TITLE;
+    while (cut > 0 && (static_cast<unsigned char>(item.title[cut]) & 0xC0) == 0x80) cut--;
+    item.title.resize(cut);
+  }
+  if (is_http_url(art) && art.size() <= MAX_URL) item.cover = art;
+  return item;
+}
+
 // What a route plays for an item: the Spotify URI, the stream URL (radio), or
 // the Music Assistant URI. "" when the route cannot play it.
 inline std::string play_uri(const Item &item, Route route) {

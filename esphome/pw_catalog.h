@@ -137,6 +137,19 @@ class Store {
     return error->empty() && this->commit_(w, true);
   }
 
+  // Appends several entries with one write. Duplicates and invalid entries
+  // count as skipped; false only when nothing could be stored.
+  bool add_all(const std::vector<Item> &items, int *added, int *skipped) {
+    *added = *skipped = 0;
+    Writer w;
+    this->for_each([&](const Item &existing) { w.add(existing); });
+    for (const Item &item : items) {
+      if (w.add(item).empty()) (*added)++;
+      else (*skipped)++;
+    }
+    return *added == 0 || this->commit_(w, true);
+  }
+
   bool remove(const std::string &id) {
     Writer w;
     bool found = false;

@@ -190,6 +190,39 @@ class Client {
     return true;
   }
 
+  // Reads the speaker's Sonos favorites on the command task. The result is
+  // collected with take_favorites(). False while a read is still running.
+  bool import_favorites() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (this->favorites_state_ == FavoritesState::RUNNING) return false;
+    this->favorites_state_ = FavoritesState::RUNNING;
+    this->favorites_.clear();
+    Command cmd;
+    cmd.op = Op::FAVORITES;
+    this->queue_.push_back(cmd);
+    this->wake_.notify_all();
+    return true;
+  }
+
+  enum class FavoritesState : uint8_t { IDLE, RUNNING, DONE, FAILED };
+
+  // Loop thread: hands over a finished read once (DONE or FAILED).
+  bool take_favorites(std::vector<Favorite> *out, bool *ok) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (this->favorites_state_ != FavoritesState::DONE && this->favorites_state_ != FavoritesState::FAILED)
+      return false;
+    *ok = this->favorites_state_ == FavoritesState::DONE;
+    *out = std::move(this->favorites_);
+    this->favorites_.clear();
+    this->favorites_state_ = FavoritesState::IDLE;
+    return true;
+  }
+
+  bool favorites_running() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    return this->favorites_state_ == FavoritesState::RUNNING;
+  }
+
   // Copies the snapshot when it changed since `*seen`. Called from the loop.
   bool snapshot_if_newer(uint32_t *seen, Snapshot *out) {
     std::lock_guard<std::mutex> lock(this->mutex_);
@@ -220,7 +253,7 @@ class Client {
   }
 
  private:
-  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME };
+  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME, FAVORITES };
   struct Command {
     Op op{Op::PLAY};
     Kind kind{Kind::UNKNOWN};
@@ -260,7 +293,7 @@ class Client {
   // not answer AVTransport (step 17): a new playlist and Next/Previous wait for
   // it. Volume (RenderingControl) and Pause/Play (mute, see execute_) pass.
   static bool waits_for_append_(const Command &cmd) {
-    return cmd.op == Op::PLAY || cmd.op == Op::CHIME ||
+    return cmd.op == Op::PLAY || cmd.op == Op::CHIME || cmd.op == Op::FAVORITES ||
            (cmd.op == Op::TRANSPORT && cmd.value != static_cast<int>(media_route::Transport::PLAY_PAUSE));
   }
 
@@ -498,6 +531,32 @@ class Client {
         }
         ESP_LOGW(TAG, "Volume %d -> speaker %d (%s, %u ms%s)", cmd.value, actual, ok ? "ok" : "failed",
                  static_cast<unsigned>(esphome::millis() - started), appending ? ", during append" : "");
+        return;
+      }
+      case Op::FAVORITES: {
+        // Pages of 20: each favorite carries its full DIDL metadata.
+        std::vector<Favorite> list;
+        bool ok = true;
+        const std::string host = this->host_copy_();
+        for (uint32_t start = 0; start < FAVORITES_MAX; start += FAVORITES_PAGE) {
+          std::string response;
+          if (!this->request_(browse_favorites(start, FAVORITES_PAGE), &response, 8000, 65536)) {
+            ok = false;
+            break;
+          }
+          std::vector<Favorite> page = parse_favorites(response, host.empty() ? this->host_copy_() : host);
+          const int returned = std::atoi(xml_tag(response, "NumberReturned").c_str());
+          const int total = std::atoi(xml_tag(response, "TotalMatches").c_str());
+          for (auto &item : page) list.push_back(std::move(item));
+          if (returned < static_cast<int>(FAVORITES_PAGE) || start + returned >= static_cast<uint32_t>(total)) break;
+        }
+        {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          this->favorites_ = std::move(list);
+          this->favorites_state_ = ok ? FavoritesState::DONE : FavoritesState::FAILED;
+        }
+        ESP_LOGI(TAG, "Sonos favorites read: %s (%u ms)", ok ? "ok" : "failed",
+                 static_cast<unsigned>(esphome::millis() - started));
         return;
       }
       case Op::CHIME: {
@@ -834,6 +893,10 @@ class Client {
   int volume_retry_{-1};   // volume to apply again after the append
   bool deferred_pause_{false};  // muted during the append; pause when it is done
   std::deque<std::pair<std::string, std::vector<QueueTrack>>> learned_;  // to persist (loop thread)
+  std::vector<Favorite> favorites_;
+  FavoritesState favorites_state_{FavoritesState::IDLE};
+  static constexpr uint32_t FAVORITES_PAGE = 20;
+  static constexpr uint32_t FAVORITES_MAX = 100;
   // Configuration (mutex).
   std::string target_uuid_;
   uint32_t sn_{0};

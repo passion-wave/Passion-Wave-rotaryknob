@@ -62,16 +62,30 @@ struct Profile {
   }
 };
 
+// Turn behaviour (select "Drehverhalten", web page): EVEN never
+// accelerates, DYNAMIC is the 4.0 curve, BOOST reaches large changes with
+// a short spin. Buddy never accelerates.
+enum class Turn : uint8_t { EVEN = 0, DYNAMIC = 1, BOOST = 2 };
+inline constexpr std::array<std::string_view, 3> turn_names{"Gleichmäßig", "Dynamisch", "Boost"};
+
+constexpr int turn_factor(Turn turn, uint32_t gap) {
+  switch (turn) {
+    case Turn::EVEN: return 1;
+    case Turn::BOOST: return gap < 30 ? 8 : gap < 60 ? 4 : gap < 100 ? 2 : 1;
+    default: return gap < 30 ? 5 : gap < 60 ? 2 : 1;
+  }
+}
+
 class Rotary {
  public:
-  int scale(int steps, uint32_t now, const Profile &profile) {
+  int scale(int steps, uint32_t now, const Profile &profile, Turn turn = Turn::DYNAMIC) {
     const uint32_t gap = now - this->last_;
     const int direction = steps > 0 ? 1 : -1;
     const bool continuous = this->direction_ == direction;
     this->last_ = now;
     this->direction_ = direction;
     if (!continuous || profile.buddy()) return steps;
-    return steps * (gap < 30 ? 5 : gap < 60 ? 2 : 1);
+    return steps * turn_factor(turn, gap);
   }
 
   void reset() { this->direction_ = 0; }

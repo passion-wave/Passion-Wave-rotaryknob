@@ -34,6 +34,8 @@ struct Live {
   std::string firmware, latest, update_state, ip, name, ha;
   int update_progress{-1};
   int theme{-1};  // Orbit theme: 0 Glass, 1 Drive, 2 Precision, 3 Hearth, 4 Buddy
+  int turn{-1};     // orbit::Turn
+  int dim_usb{-1};  // minutes, 0 = never
   bool bridge{false};
 };
 static constexpr int THEMES = 5;
@@ -116,6 +118,18 @@ class Handler : public AsyncWebHandler {
       this->request_(Pending::APPLY);
       return this->send_(req, 200, "{\"sn\":" + std::to_string(snap.learned_sn) + "}");
     }
+    if (path == "/api/sonos/favorites") {  // POST starts, GET reports
+      if (post) {
+        if (settings.mode != pw_catalog::Mode::SONOS) return this->send_(req, 409, "{\"error\":\"not_sonos\"}");
+        if (!pw_sonos::client.ready()) return this->send_(req, 409, "{\"error\":\"speaker_unreachable\"}");
+        if (pw_sonos::client.import_favorites()) {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          this->favorites_ = "{\"state\":\"running\"}";
+        }
+      }
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      return this->send_(req, post ? 202 : 200, this->favorites_);
+    }
     if (post && path == "/api/play") {
       std::string id;
       esphome::json::parse_json(body, [&](JsonObject o) {
@@ -155,6 +169,9 @@ class Handler : public AsyncWebHandler {
   }
   // Theme chosen on the page (behind the PIN, so only parents leave Buddy).
   int take_theme() { return this->theme_request_.exchange(-1); }
+  // Turn behaviour and dimming on the power supply, from the page.
+  int take_turn() { return this->turn_request_.exchange(-1); }
+  int take_dim_usb() { return this->dim_usb_request_.exchange(-1); }
 
   // Home Assistant sets a new parent PIN (MA mode, forgotten PIN). Only an
   // authenticated API connection gets here (see v41-app.yaml). Open pages
@@ -172,6 +189,11 @@ class Handler : public AsyncWebHandler {
     this->live_ = live;
   }
   std::mutex &settings_mutex() { return this->mutex_; }
+  // Loop thread: result of the last favorites import (JSON object).
+  void set_favorites(const std::string &json) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->favorites_ = json;
+  }
 
  private:
   void send_(AsyncWebServerRequest *req, int code, const std::string &json) {
@@ -319,7 +341,8 @@ class Handler : public AsyncWebHandler {
              ",\"ip\":\"" + this->live_.ip + "\",\"ha\":\"" + json_escape(this->live_.ha) + "\",\"bridge\":" +
              (this->live_.bridge ? "true" : "false") + ",\"update\":{\"latest\":\"" + json_escape(this->live_.latest) +
              "\",\"state\":\"" + json_escape(this->live_.update_state) + "\",\"progress\":" +
-             std::to_string(this->live_.update_progress) + "},\"theme\":" + std::to_string(this->live_.theme);
+             std::to_string(this->live_.update_progress) + "},\"theme\":" + std::to_string(this->live_.theme) +
+             ",\"turn\":" + std::to_string(this->live_.turn) + ",\"dim_usb\":" + std::to_string(this->live_.dim_usb);
     }
     return out + "}";
   }
@@ -383,6 +406,16 @@ class Handler : public AsyncWebHandler {
           ok = ok && theme >= 0 && theme < THEMES;
           if (ok) this->theme_request_.store(theme);
         }
+        if (o["turn"].is<int>()) {
+          const int turn = o["turn"].as<int>();
+          ok = ok && turn >= 0 && turn <= 2;
+          if (ok) this->turn_request_.store(turn);
+        }
+        if (o["dim_usb"].is<int>()) {
+          const int minutes = o["dim_usb"].as<int>();
+          ok = ok && minutes >= 0 && minutes <= 120;
+          if (ok) this->dim_usb_request_.store(minutes);
+        }
         if (o["spotify_client_id"].is<const char *>()) {
           const std::string id = o["spotify_client_id"].as<const char *>();
           ok = ok && id.size() <= 64;
@@ -413,6 +446,7 @@ class Handler : public AsyncWebHandler {
   bool body_too_large_{false};
   std::mutex mutex_;
   Live live_;
+  std::string favorites_{"{\"state\":\"idle\"}"};
   std::string tokens_[4];
   uint32_t next_token_{0};
   int failures_{0};
@@ -425,6 +459,8 @@ class Handler : public AsyncWebHandler {
   uint32_t scan_done_at_{0};
   std::atomic<Pending> pending_{Pending::NONE};
   std::atomic<int> theme_request_{-1};
+  std::atomic<int> turn_request_{-1};
+  std::atomic<int> dim_usb_request_{-1};
 };
 
 inline Handler *handler = nullptr;

@@ -91,6 +91,12 @@ a{color:var(--accent)}
     </div>
     <p class="sub">Die Reihenfolge hier ist die Reihenfolge am Knob.</p>
   </div>
+  <div class="card hidden" id="favCard">
+    <h2>Sonos-Favoriten</h2>
+    <p class="sub">Übernimmt Sender und Spotify-Playlists aus „Meine Sonos“ in die Freigabe. Was schon freigegeben ist, bleibt unverändert.</p>
+    <button class="ghost" id="favBtn">Sonos-Favoriten übernehmen</button>
+    <p class="sub" id="favText"></p>
+  </div>
   <div class="card">
     <h2>Hinzufügen</h2>
     <div class="seg" id="srcSeg"><button data-src="radio" class="on">Radio</button><button data-src="spotify">Spotify</button></div>
@@ -135,6 +141,13 @@ a{color:var(--accent)}
     <div class="themes" id="themes"></div>
   </div>
   <div class="card">
+    <h2>Bedienung</h2>
+    <p class="sub">Drehverhalten für Lautstärke und Licht. „Dynamisch“ wird bei schnellem Drehen größer, „Boost“ noch stärker. Buddy dreht immer gleichmäßig.</p>
+    <div class="seg" id="turnSeg"><button data-turn="0">Gleichmäßig</button><button data-turn="1">Dynamisch</button><button data-turn="2">Boost</button></div>
+    <p class="sub" style="margin-top:14px">Display dimmen am Netzteil nach</p>
+    <select id="dimUsb"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="30">30 Minuten</option><option value="60">1 Stunde</option><option value="0">nie</option></select>
+  </div>
+  <div class="card">
     <h2>Firmware</h2>
     <p class="sub" id="updText">–</p>
     <div class="row"><button class="ghost" id="updCheck">Nach Update suchen</button><button id="updInstall" class="hidden">Installieren</button></div>
@@ -176,7 +189,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j.error||r.status);
   return j;
 }
-const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',wait_long:'Zu viele falsche Codes, bitte 15 Minuten warten',code:'Code stimmt nicht',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar'};
+const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',wait_long:'Zu viele falsche Codes, bitte 15 Minuten warten',code:'Code stimmt nicht',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar',not_sonos:'Nur in der Betriebsart Sonos Direkt',speaker_unreachable:'Der Lautsprecher ist gerade nicht erreichbar'};
 const msg=e=>ERR[e.message]||('Fehler: '+e.message);
 
 function showLogin(){
@@ -218,13 +231,15 @@ function render(){
   $$('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===S.mode));
   $('#modeName').textContent=sonos?'Sonos Direkt':'Music Assistant';
   $('#maText').innerHTML=`Home Assistant: <span class="${S.ha==='connected'?'ok':'bad'}">${S.ha==='connected'?'verbunden':'noch nicht verbunden'}</span>`;
-  $('#sonosCard').classList.toggle('hidden',!sonos);$('#accountCard').classList.toggle('hidden',!sonos);$('#maCard').classList.toggle('hidden',sonos);
+  $('#sonosCard').classList.toggle('hidden',!sonos);$('#favCard').classList.toggle('hidden',!sonos);$('#accountCard').classList.toggle('hidden',!sonos);$('#maCard').classList.toggle('hidden',sonos);
   $('#speakerNow').textContent=S.speaker.uuid?`Gewählt: ${S.speaker.name||S.speaker.uuid}`:'Noch keiner gewählt.';
   $('#snText').innerHTML=S.sn>0?'<span class="ok">Spotify-Konto übernommen.</span>':'Noch kein Spotify-Konto übernommen. Radio funktioniert trotzdem.';
   $('#clientId').value=S.spotify_client_id||'';
   const u=S.update;$('#updText').textContent=u.state==='available'?`Neue Version ${u.latest} verfügbar.`:u.state==='installing'?`Update läuft … ${u.progress>=0?u.progress+' %':''}`:u.state==='current'?`Aktuell (${S.firmware}).`:`Installiert: ${S.firmware}`;
   $('#updInstall').classList.toggle('hidden',u.state!=='available');
   $$('#themes button').forEach(b=>b.classList.toggle('on',Number(b.dataset.t)===S.theme));
+  $$('#turnSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.turn)===S.turn));
+  if(S.dim_usb>=0&&document.activeElement!==$('#dimUsb')){if(![...$('#dimUsb').options].some(o=>Number(o.value)===S.dim_usb))$('#dimUsb').add(new Option(S.dim_usb+' Minuten',S.dim_usb));$('#dimUsb').value=String(S.dim_usb)}
   $('#devText').textContent=`Adresse: http://${S.ip}/ · Einträge: ${S.catalog}/100`;
   spotifyHint();
 }
@@ -337,6 +352,11 @@ $('#scanBtn').onclick=async()=>{
   }catch(e){toast(msg(e))}
 };
 $('#speakers').onclick=async e=>{const b=e.target.closest('button[data-uuid]');if(!b)return;try{await api('settings',{speaker_uuid:b.dataset.uuid,speaker_name:b.dataset.room});toast('Lautsprecher gewählt');await load();$('#scanBtn').click()}catch(err){toast(msg(err))}};
+function favText(r){return r.state==='running'?'Lese Favoriten …':r.state==='failed'?'Der Lautsprecher hat die Favoriten nicht geliefert.':r.state==='done'?`${r.added} übernommen`+(r.skipped?`, ${r.skipped} schon da`:'')+(r.unsupported?`, ${r.unsupported} nicht direkt abspielbar (z. B. TuneIn)`:''):''}
+$('#turnSeg').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+  try{await api('settings',{turn:Number(b.dataset.turn)});S.turn=Number(b.dataset.turn);render();toast('Drehverhalten: '+b.textContent)}catch(err){toast(msg(err))}};
+$('#dimUsb').onchange=async e=>{try{await api('settings',{dim_usb:Number(e.target.value)});S.dim_usb=Number(e.target.value);toast('Gespeichert')}catch(err){toast(msg(err))}};
+$('#favBtn').onclick=async()=>{const b=$('#favBtn');b.disabled=true;try{let r=await api('sonos/favorites',{});for(let i=0;i<30&&r.state==='running';i++){$('#favText').textContent=favText(r);await new Promise(f=>setTimeout(f,1000));r=await api('sonos/favorites')}$('#favText').textContent=favText(r);if(r.state==='done'){toast(r.added?'Favoriten übernommen':'Nichts Neues gefunden');renderCatalog(await api('catalog'))}}catch(e){toast(msg(e))}b.disabled=false};
 $('#learnBtn').onclick=async()=>{try{await api('sonos/learn',{});toast('Spotify-Konto übernommen');await load()}catch(e){toast(msg(e))}};
 
 // ---- device ----

@@ -89,6 +89,7 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | `docs/v41-kinder-puck-framework.md` | `historical` | Frozen product-owner brainstorming input for the standalone Sonos route. |
 | `docs/v41-progress-log.md` | `current` | 4.1-alpha step-by-step implementation log. |
 | `docs/v41-token-log.md` | `generated` | Session token usage, appended every five minutes. |
+| `docs/v41-turnpilot-benchmark.md` | `current` | 4.1 benchmark against TurnPilot: adoptions for beta.3 and prioritized open proposals. |
 <!-- docs-index:end -->
 
 ## Product-owner input during development

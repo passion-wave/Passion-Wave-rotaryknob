@@ -305,6 +305,90 @@ inline int learned_account(const std::string &track_uri) {
   return static_cast<int>(std::strtol(track_uri.c_str() + at + 3, nullptr, 10));
 }
 
+// A Sonos favorite (ContentDirectory FV:2) as the knob can use it locally,
+// without a Sonos account: a Spotify playlist/album/track or an http(s)
+// stream. Other services (TuneIn, Sonos Radio, Apple Music ...) need their
+// own account token and come back with an empty kind.
+struct Favorite {
+  std::string kind;   // "spotify", "radio" or "" (not playable by the knob)
+  std::string ref;    // "spotify:<type>:<id>" or the stream URL
+  std::string title;
+  std::string art;    // absolute cover URL or ""
+  int sn{-1};         // Spotify account number in the favorite, -1 if none
+};
+
+// "%3a"/"%3A" -> ':' (the only escape Sonos uses in Spotify container ids).
+inline std::string decode_colons(const std::string &in) {
+  std::string out;
+  for (size_t i = 0; i < in.size(); i++) {
+    if (in[i] == '%' && i + 2 < in.size() && in[i + 1] == '3' && (in[i + 2] == 'a' || in[i + 2] == 'A')) {
+      out.push_back(':');
+      i += 2;
+    } else {
+      out.push_back(in[i]);
+    }
+  }
+  return out;
+}
+
+inline Favorite favorite_from(const std::string &uri, const std::string &title, const std::string &art,
+                              const std::string &host) {
+  Favorite fav;
+  fav.title = title;
+  fav.art = album_art_url(host, art);
+  std::string lower = uri;
+  for (auto &c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const size_t spotify = lower.find("spotify%3a");
+  if (spotify != std::string::npos && uri.rfind("x-sonos-vli:", 0) != 0) {
+    std::string ref = decode_colons(uri.substr(spotify));
+    const size_t end = ref.find_first_of("?&");
+    if (end != std::string::npos) ref = ref.substr(0, end);
+    const SpotifyRef parsed = parse_spotify(ref);
+    if (parsed.kind == Kind::SPOTIFY_PLAYLIST || parsed.kind == Kind::SPOTIFY_ALBUM ||
+        parsed.kind == Kind::SPOTIFY_TRACK) {
+      const char *type = parsed.kind == Kind::SPOTIFY_PLAYLIST ? "playlist"
+                         : parsed.kind == Kind::SPOTIFY_ALBUM  ? "album"
+                                                               : "track";
+      fav.kind = "spotify";
+      fav.ref = std::string("spotify:") + type + ":" + parsed.id;
+      fav.sn = learned_account(uri);
+    }
+    return fav;
+  }
+  std::string stream;
+  if (uri.rfind("x-rincon-mp3radio://", 0) == 0) stream = uri.substr(20);
+  else if (uri.rfind("aac://", 0) == 0) stream = uri.substr(6);
+  else if (uri.rfind("http://", 0) == 0 || uri.rfind("https://", 0) == 0) stream = uri;
+  if (!stream.empty() && stream.rfind("http://", 0) != 0 && stream.rfind("https://", 0) != 0)
+    stream = "http://" + stream;
+  if (is_http_url(stream)) {
+    fav.kind = "radio";
+    fav.ref = stream;
+  }
+  return fav;
+}
+
+// Parses a ContentDirectory Browse(FV:2) answer, in the Sonos order.
+inline std::vector<Favorite> parse_favorites(const std::string &browse_response, const std::string &host) {
+  std::vector<Favorite> out;
+  const std::string didl = xml_unescape(xml_tag(browse_response, "Result"));
+  size_t at = 0;
+  while ((at = didl.find("<item ", at)) != std::string::npos) {
+    const size_t end = didl.find("</item>", at);
+    if (end == std::string::npos) break;
+    const std::string item = didl.substr(at, end - at);
+    at = end;
+    std::string uri;
+    const size_t res = item.find("<res");
+    const size_t open = res == std::string::npos ? res : item.find('>', res);
+    const size_t close = open == std::string::npos ? open : item.find("</res>", open);
+    if (close != std::string::npos) uri = xml_unescape(item.substr(open + 1, close - open - 1));
+    out.push_back(favorite_from(uri, xml_unescape(xml_tag(item, "dc:title")),
+                                xml_unescape(xml_tag(item, "upnp:albumArtURI")), host));
+  }
+  return out;
+}
+
 // --------------------------------------------------------------- SOAP ------
 
 struct Soap {
@@ -356,6 +440,13 @@ inline Soap browse_queue(uint32_t start, uint32_t count) {
               "<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter>"
               "<StartingIndex>" + std::to_string(start) + "</StartingIndex><RequestedCount>" +
               std::to_string(count) + "</RequestedCount><SortCriteria></SortCriteria>");
+}
+// Sonos favorites ("Meine Sonos"), the list the Sonos app shows.
+inline Soap browse_favorites(uint32_t start, uint32_t count) {
+  return soap(CONTENT_DIRECTORY_PATH, "ContentDirectory", "Browse",
+              "<ObjectID>FV:2</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter>"
+              "<StartingIndex>" + std::to_string(start) + "</StartingIndex><RequestedCount>" + std::to_string(count) +
+              "</RequestedCount><SortCriteria></SortCriteria>");
 }
 // Positions are 1-based.
 inline Soap remove_track_range(uint32_t first_position, uint32_t count) {

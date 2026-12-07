@@ -75,6 +75,19 @@ int main(int argc, char **argv) {
   validate(local);
   if (!play_uri(local, ROUTE_SONOS).empty()) fail("ma on sonos", play_uri(local, ROUTE_SONOS), "");
   if (play_uri(local, ROUTE_MA) != "library://playlist/7") fail("ma on ma", play_uri(local, ROUTE_MA), "library://playlist/7");
+  // Sonos favorites -> catalog entries.
+  Item fav = item_from_favorite("spotify", "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", "Hits", "https://i.scdn.co/a");
+  if (!validate(fav).empty() || fav.kind != "playlist" || fav.cover != "https://i.scdn.co/a") fail("fav spotify", fav.id, "ok");
+  Item fav_radio = item_from_favorite("radio", "http://st01.example/dlf.mp3", "DLF", "");
+  if (!validate(fav_radio).empty() || play_uri(fav_radio, ROUTE_SONOS) != "http://st01.example/dlf.mp3")
+    fail("fav radio", fav_radio.id, "ok");
+  Item fav_none = item_from_favorite("", "x-sonosapi-stream:s1", "TuneIn", "");
+  if (validate(fav_none).empty()) fail("fav tunein", fav_none.id, "rejected");
+  std::string long_title(MAX_TITLE - 1, 'a');
+  long_title += "\xc3\xa4\xc3\xa4";  // umlauts across the limit
+  Item fav_long = item_from_favorite("radio", "http://a.example/x", long_title, "ftp://x");
+  if (fav_long.title.size() != MAX_TITLE - 1 || !fav_long.cover.empty() || !validate(fav_long).empty())
+    fail("fav long title", std::to_string(fav_long.title.size()), std::to_string(MAX_TITLE - 1));
   if (count < 30) fail("fixture rows", std::to_string(count), ">=30");
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;

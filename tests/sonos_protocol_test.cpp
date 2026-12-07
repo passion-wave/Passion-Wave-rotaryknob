@@ -153,6 +153,47 @@ int main() {
   CHECK_EQ(host, std::string("192.0.2.59"));
   CHECK_EQ(parse_ssdp("HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.1/x\r\n\r\n", &uuid, &host), false);
 
+  // Sonos favorites (FV:2): Spotify containers carry the account number, http
+  // streams play directly, TuneIn needs its own account token.
+  const std::string fv =
+      "<s:Envelope><s:Body><u:BrowseResponse><Result>"
+      "&lt;DIDL-Lite&gt;"
+      "&lt;item id=&quot;FV:2/1&quot; parentID=&quot;FV:2&quot;&gt;&lt;dc:title&gt;Kinder &amp;amp; Co&lt;/dc:title&gt;"
+      "&lt;res protocolInfo=&quot;x-rincon-cpcontainer:*:*:*&quot;&gt;"
+      "x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a37i9dQZF1DXaIrEwuQ3hyy?sid=9&amp;amp;flags=8300&amp;amp;sn=3"
+      "&lt;/res&gt;&lt;upnp:albumArtURI&gt;https://i.scdn.co/image/ab67616d0000b273&lt;/upnp:albumArtURI&gt;&lt;/item&gt;"
+      "&lt;item id=&quot;FV:2/2&quot; parentID=&quot;FV:2&quot;&gt;&lt;dc:title&gt;Album&lt;/dc:title&gt;"
+      "&lt;res&gt;x-rincon-cpcontainer:1004206cspotify%3Aalbum%3A4aawyAB9vmqN3uQ7FjRGTy?sid=9&amp;amp;sn=3&lt;/res&gt;"
+      "&lt;upnp:albumArtURI&gt;/getaa?s=1&amp;amp;u=x&lt;/upnp:albumArtURI&gt;&lt;/item&gt;"
+      "&lt;item id=&quot;FV:2/3&quot; parentID=&quot;FV:2&quot;&gt;&lt;dc:title&gt;DLF&lt;/dc:title&gt;"
+      "&lt;res&gt;x-rincon-mp3radio://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3&lt;/res&gt;&lt;/item&gt;"
+      "&lt;item id=&quot;FV:2/4&quot; parentID=&quot;FV:2&quot;&gt;&lt;dc:title&gt;TuneIn&lt;/dc:title&gt;"
+      "&lt;res&gt;x-sonosapi-stream:s24896?sid=254&amp;amp;flags=8224&amp;amp;sn=0&lt;/res&gt;&lt;/item&gt;"
+      "&lt;/DIDL-Lite&gt;</Result><NumberReturned>4</NumberReturned></u:BrowseResponse></s:Body></s:Envelope>";
+  const auto favs = parse_favorites(fv, "192.0.2.59");
+  CHECK_EQ(favs.size(), static_cast<size_t>(4));
+  if (favs.size() == 4) {
+    CHECK_EQ(favs[0].kind, std::string("spotify"));
+    CHECK_EQ(favs[0].ref, std::string("spotify:playlist:37i9dQZF1DXaIrEwuQ3hyy"));
+    CHECK_EQ(favs[0].title, std::string("Kinder & Co"));
+    CHECK_EQ(favs[0].sn, 3);
+    CHECK_EQ(favs[0].art, std::string("https://i.scdn.co/image/ab67616d0000b273"));
+    CHECK_EQ(favs[1].ref, std::string("spotify:album:4aawyAB9vmqN3uQ7FjRGTy"));
+    CHECK_EQ(favs[1].art, std::string("http://192.0.2.59:1400/getaa?s=1&u=x"));
+    CHECK_EQ(favs[2].kind, std::string("radio"));
+    CHECK_EQ(favs[2].ref, std::string("http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3"));
+    CHECK_EQ(favs[2].sn, -1);
+    CHECK_EQ(favs[3].kind, std::string(""));
+  }
+  CHECK_EQ(favorite_from("x-sonos-vli:RINCON_1:2,spotify%3atrack%3a7xWvRVssTTECvWCDNgCzSH", "t", "", "").kind,
+           std::string(""));
+  CHECK_EQ(favorite_from("aac://https://example.com/live.aac", "t", "", "").ref,
+           std::string("https://example.com/live.aac"));
+  CHECK_EQ(browse_favorites(0, 20).body.find("<ObjectID>FV:2</ObjectID>") != std::string::npos, true);
+  CHECK_EQ(browse_favorites(20, 20).body.find("<StartingIndex>20</StartingIndex><RequestedCount>20</RequestedCount>") !=
+               std::string::npos,
+           true);
+
   if (failures) {
     std::printf("%d failure(s)\n", failures);
     return 1;

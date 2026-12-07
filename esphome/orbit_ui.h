@@ -406,6 +406,9 @@ class Display {
     if (this->page_ == Page::Media) this->dirty();
   }
   bool has_cover() const { return this->disc_small_.ready || this->disc_large_.ready; }
+  // Screensaver with the playing cover: a horizontal swipe skips tracks
+  // there (TurnPilot benchmark) instead of leaving it.
+  bool standby_cover_skips() const { return this->has_cover() && !this->title_.empty() && this->skip_enabled_; }
 
   void media_volume(int volume) {
     if (this->volume_ == volume) return;

@@ -1009,3 +1009,21 @@ Entscheidung des Produkteigentümers (2026-12-07): Timo und Marco bleiben auf
 3.0.1-beta.16 und bekommen die nächste stabile Version; `update-timo` und
 `update-marco` werden für beta.2 nicht durchgeführt und nicht als bestanden
 eingetragen. `clean-install` bleibt für beta.2 offen.
+
+## 2026-12-07 · Schritt 35: Benchmark TurnPilot, Übernahmen für beta.3
+
+Vergleich mit dem TurnPilot (pilgrim.im) laut Produktseite:
+[v41-turnpilot-benchmark.md](v41-turnpilot-benchmark.md). Vier Übernahmen,
+unveröffentlicht (Linie beta.3):
+
+| Übernahme | Umsetzung |
+| --- | --- |
+| Sonos-Favoriten übernehmen | UPnP `FV:2` in Seiten zu 20 (max. 100); Spotify und direkte Radiostreams in die Freigabe, Duplikate bleiben; einmal automatisch bei leerer Freigabe; Spotify-`sn` aus den Favoriten, wenn noch keine bekannt; Webinterface-Schaltfläche und `/api/sonos/favorites` |
+| Wischen auf dem Cover | Bildschirmschoner mit Cover: rechts→links nächster, links→rechts voriger Titel (nur mit Titelsprung, Buddy-Regel wie die Tasten) |
+| Drehverhalten | Gleichmäßig / Dynamisch (Vorgabe, wie bisher) / Boost; HA-Select „Drehverhalten“ und Webinterface |
+| Dimmen am Netzteil | statt fest 15 min: HA-Number „Display Dimmen am Netzteil“ 0–120 min (0 = nie) und Webinterface |
+
+Prüfung: `tools/v41-check.sh` bestanden (neu `tests/orbit_model_test.cpp`),
+Docs-Index geprüft. Lokaler S3-Build `factory-s3.yaml` bestanden: OTA
+7 697 952 Bytes gegenüber 7 689 456 Bytes beta.2 (CI), also etwa
++8,5 KB; Flash 94,7 %, RAM 56,3 %. Noch nicht auf einem Knob getestet.
