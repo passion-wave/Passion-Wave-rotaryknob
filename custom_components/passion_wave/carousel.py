@@ -95,13 +95,25 @@ def _artist(item: Any) -> str:
     return ", ".join(name for name in names if name)
 
 
+def _thumb(url: str) -> str:
+    """Repairs the weserv thumbnail URL of music-assistant-client 1.6.
+
+    The client writes ``w=$256&h=$256``; weserv then ignores the size and
+    sends the full image (640 px Spotify covers: about 6x the bytes).
+    """
+    if url.startswith("https://images.weserv.nl/"):
+        return url.replace("&w=$", "&w=").replace("&h=$", "&h=")
+    return url
+
+
 def _image(mass: Any, item: Any) -> str:
     try:
-        return mass.get_media_item_image_url(item, size=IMAGE_SIZE) or ""
+        url = mass.get_media_item_image_url(item, size=IMAGE_SIZE) or ""
     except TypeError:  # older client without size
-        return mass.get_media_item_image_url(item) or ""
+        url = mass.get_media_item_image_url(item) or ""
     except Exception:  # noqa: BLE001 - a missing image is not an error
         return ""
+    return _thumb(url)
 
 
 async def async_window(hass: HomeAssistant, entry: Any, start: int, count: int) -> dict[str, Any]:

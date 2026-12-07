@@ -126,6 +126,14 @@ def test_old_firmware_without_the_action_gets_no_answer():
     assert calls == []
 
 
+def test_weserv_thumbnail_size_is_repaired():
+    broken = "https://images.weserv.nl/?url=https%3A//i.scdn.co/image/x&w=$256&h=$256&fit=cover&a=attention"
+    assert carousel._thumb(broken) == (
+        "https://images.weserv.nl/?url=https%3A//i.scdn.co/image/x&w=256&h=256&fit=cover&a=attention")
+    proxy = "http://ma:8095/imageproxy/abc?size=256"
+    assert carousel._thumb(proxy) == proxy
+
+
 def test_play_without_player_raises():
     hass, entry, _queues, _calls, _registry = make(QUEUE, [])
     missing = SimpleNamespace(async_get=lambda _eid: None)
