@@ -69,6 +69,11 @@ int main() {
   CHECK_EQ(looks_like_stream_file("stream.mp3?cid=01FBPVFWX7C216W6WY4M4M7MF7&sid=3N3z"), true);
   CHECK_EQ(looks_like_stream_file("irm-rtclassics-mp3-128-8111762?sABC=6o1445ps#1#cynl.zc3#jro"), true);
   CHECK_EQ(looks_like_stream_file("https://example.org/live"), true);
+  CHECK_EQ(is_local_queue("x-rincon-queue:RINCON_000E58000000001400#0"), true);
+  CHECK_EQ(is_local_queue("x-rincon-queue:RINCON_000E58000000001400#22"), false);
+  CHECK_EQ(is_local_queue("x-rincon-queue:RINCON_000E58000000001400#10"), false);
+  CHECK_EQ(is_local_queue("x-rincon-mp3radio://example.org/live"), false);
+  CHECK_EQ(is_local_queue(""), false);
   CHECK_EQ(looks_like_stream_file("Bayern 3"), false);
   CHECK_EQ(looks_like_stream_file("Smile"), false);
   CHECK_EQ(looks_like_stream_file("Mr. Brightside (Live)"), false);

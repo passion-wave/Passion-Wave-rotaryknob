@@ -175,6 +175,13 @@ inline bool looks_like_stream_file(const std::string &title) {
   return title.find('?') != std::string::npos || title.find('.') != std::string::npos;
 }
 
+// The transport plays Q:0 ("x-rincon-queue:<uuid>#0"), the queue the knob and
+// the Sonos app fill. Music Assistant plays its own queue (#22 and up).
+inline bool is_local_queue(const std::string &current_uri) {
+  return current_uri.rfind("x-rincon-queue:", 0) == 0 && current_uri.size() > 17 &&
+         current_uri.compare(current_uri.size() - 2, 2, "#0") == 0;
+}
+
 // Album art from TrackMetaData: Sonos sends a path on its own port
 // ("/getaa?s=1&u=..."), services may send an absolute URL. Empty if unusable.
 inline std::string album_art_url(const std::string &host, const std::string &art) {

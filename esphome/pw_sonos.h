@@ -890,6 +890,17 @@ class Client {
         }
       }
     }
+    if (ok) {
+      // The carousel browses Q:0, the queue the knob and the Sonos app fill.
+      // Music Assistant and other cloud queues play x-rincon-queue:<uuid>#<n>
+      // with n != 0: their tracks are not in Q:0. One GetMediaInfo per track.
+      const std::string track = xml_unescape(xml_tag(position, "TrackURI"));
+      std::string media;
+      if (track != this->queue_probed_track_uri_ && this->request_(avt("GetMediaInfo"), &media, 1500)) {
+        this->queue_probed_track_uri_ = track;
+        this->local_queue_ = is_local_queue(xml_unescape(xml_tag(media, "CurrentURI")));
+      }
+    }
     std::lock_guard<std::mutex> lock(this->mutex_);
     if (!ok && this->appending_) return true;  // append started meanwhile: speaker busy, not gone
     Snapshot next = this->snapshot_;
@@ -927,7 +938,7 @@ class Client {
       next.volume_pct = vol.empty() ? -1 : std::atoi(vol.c_str());
       next.learned_sn = learned_account(track_uri);
       next.track_number = std::atoi(xml_tag(position, "Track").c_str());
-      next.queue = next.track_number > 0 && !next.radio && stream.empty() && !looks_like_stream_file(title);
+      next.queue = this->local_queue_ && next.track_number > 0 && !next.radio && stream.empty() && !looks_like_stream_file(title);
     }
     const bool changed = next.reachable != this->snapshot_.reachable ||
                          next.transport_state != this->snapshot_.transport_state ||
@@ -976,6 +987,8 @@ class Client {
   std::string station_uri_;
   std::string station_track_uri_;  // redirect target the speaker reports
   std::string probed_track_uri_;   // last stream checked against stations_
+  std::string queue_probed_track_uri_;  // last track checked for the Q:0 transport
+  bool local_queue_{false};         // the transport plays x-rincon-queue:<uuid>#0
   std::vector<Station> stations_;
   uint32_t last_previous_ms_{0};
   bool had_previous_{false};
