@@ -73,26 +73,28 @@ struct Frame {
 };
 
 // Nearest-neighbour sampling of the centred square of the decoded picture
-// into the 368 px frame, block by block as JPEGDEC hands the pixels out.
+// into a `target` px square, block by block as JPEGDEC hands the pixels out.
 struct Sampler {
   uint16_t *out;
   int side;  // square edge in the (scaled) decoded picture
   int left;  // crop offsets in the decoded picture
   int top;
+  int target{LARGE};
 };
 
 inline int draw_block(JPEGDRAW *block) {
   const auto *s = static_cast<const Sampler *>(block->pUser);
-  for (int ty = 0; ty < LARGE; ty++) {
-    const int sy = s->top + ty * s->side / LARGE;
+  const int target = s->target;
+  for (int ty = 0; ty < target; ty++) {
+    const int sy = s->top + ty * s->side / target;
     if (sy < block->y) continue;
     if (sy >= block->y + block->iHeight) break;
     const uint16_t *row = block->pPixels + (sy - block->y) * block->iWidth;
-    for (int tx = 0; tx < LARGE; tx++) {
-      const int sx = s->left + tx * s->side / LARGE;
+    for (int tx = 0; tx < target; tx++) {
+      const int sx = s->left + tx * s->side / target;
       if (sx < block->x) continue;
       if (sx >= block->x + block->iWidthUsed) break;
-      s->out[ty * LARGE + tx] = row[sx - block->x];
+      s->out[ty * target + tx] = row[sx - block->x];
     }
   }
   return 1;
@@ -101,7 +103,7 @@ inline int draw_block(JPEGDRAW *block) {
 // PNG: pngle hands out single pixels (or blocks while interlaced). Each
 // covers the target pixels whose nearest source pixel it is; transparency is
 // composited onto black, the Orbit background.
-inline int target_first(int k, int side) { return k <= 0 ? 0 : (k * LARGE + side - 1) / side; }
+inline int target_first(int k, int side, int target) { return k <= 0 ? 0 : (k * target + side - 1) / side; }
 
 inline void png_init(pngle_t *png, uint32_t w, uint32_t h) {
   auto *s = static_cast<Sampler *>(pngle_get_user_data(png));
@@ -113,35 +115,36 @@ inline void png_init(pngle_t *png, uint32_t w, uint32_t h) {
 inline void png_draw(pngle_t *png, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t rgba[4]) {
   const auto *s = static_cast<const Sampler *>(pngle_get_user_data(png));
   if (s->side <= 0) return;
-  const int x0 = target_first(static_cast<int>(x) - s->left, s->side);
-  const int x1 = std::min(LARGE, target_first(static_cast<int>(x + w) - s->left, s->side));
-  const int y0 = target_first(static_cast<int>(y) - s->top, s->side);
-  const int y1 = std::min(LARGE, target_first(static_cast<int>(y + h) - s->top, s->side));
+  const int t = s->target;
+  const int x0 = target_first(static_cast<int>(x) - s->left, s->side, t);
+  const int x1 = std::min(t, target_first(static_cast<int>(x + w) - s->left, s->side, t));
+  const int y0 = target_first(static_cast<int>(y) - s->top, s->side, t);
+  const int y1 = std::min(t, target_first(static_cast<int>(y + h) - s->top, s->side, t));
   const uint32_t a = rgba[3];
   const uint16_t color = static_cast<uint16_t>(((rgba[0] * a / 255) >> 3) << 11 | ((rgba[1] * a / 255) >> 2) << 5 |
                                                ((rgba[2] * a / 255) >> 3));
   for (int ty = y0; ty < y1; ty++)
-    for (int tx = x0; tx < x1; tx++) s->out[ty * LARGE + tx] = color;
+    for (int tx = x0; tx < x1; tx++) s->out[ty * t + tx] = color;
 }
 
-// 124 px from 368 px: average of the covering 3x3 block (smoother than
-// sampling the source again).
-inline void shrink(const uint16_t *large, uint16_t *small) {
-  for (int y = 0; y < SMALL; y++) {
-    for (int x = 0; x < SMALL; x++) {
-      const int x0 = x * LARGE / SMALL, x1 = (x + 1) * LARGE / SMALL;
-      const int y0 = y * LARGE / SMALL, y1 = (y + 1) * LARGE / SMALL;
+// Box filter from a `from` px square to a `to` px square (124 px from
+// 368 px: the covering 3x3 block). Smoother than sampling the source again.
+inline void shrink(const uint16_t *large, uint16_t *small, int from = LARGE, int to = SMALL) {
+  for (int y = 0; y < to; y++) {
+    for (int x = 0; x < to; x++) {
+      const int x0 = x * from / to, x1 = std::max(x0 + 1, (x + 1) * from / to);
+      const int y0 = y * from / to, y1 = std::max(y0 + 1, (y + 1) * from / to);
       uint32_t r = 0, g = 0, b = 0, n = 0;
       for (int yy = y0; yy < y1; yy++) {
         for (int xx = x0; xx < x1; xx++) {
-          const uint16_t p = large[yy * LARGE + xx];
+          const uint16_t p = large[yy * from + xx];
           r += p >> 11;
           g += (p >> 5) & 0x3F;
           b += p & 0x1F;
           n++;
         }
       }
-      small[y * SMALL + x] = static_cast<uint16_t>(((r / n) << 11) | ((g / n) << 5) | (b / n));
+      small[y * to + x] = static_cast<uint16_t>(((r / n) << 11) | ((g / n) << 5) | (b / n));
     }
   }
 }
@@ -170,6 +173,17 @@ class Fetcher {
     std::lock_guard<std::mutex> lock(this->mutex_);
     if (this->frame_ == nullptr || this->want_.empty() || this->frame_->url != this->want_) return nullptr;
     return this->frame_;
+  }
+
+ public:
+  // Shared with the cover carousel (pw_carousel.h).
+  static uint8_t *download(const std::string &url, size_t *size) { return download_(url, size); }
+  // Decodes JPEG or PNG into a `target` px square (RGB565, centred crop).
+  static bool decode(uint8_t *data, size_t size, uint16_t *out, int target) {
+    int width = 0, height = 0;
+    const bool png = size > 8 && memcmp(data, "\x89PNG", 4) == 0;
+    return png ? decode_png_(data, size, out, &width, &height, target)
+               : decode_jpeg_(data, size, out, &width, &height, target);
   }
 
  protected:
@@ -213,7 +227,7 @@ class Fetcher {
     return ok ? frame : nullptr;
   }
 
-  static bool decode_jpeg_(uint8_t *data, size_t size, uint16_t *out, int *width, int *height) {
+  static bool decode_jpeg_(uint8_t *data, size_t size, uint16_t *out, int *width, int *height, int target = LARGE) {
     // JPEGDEC is ~25 KB: PSRAM, never the small internal heap.
     void *memory = heap_caps_malloc(sizeof(JPEGDEC), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (memory == nullptr) return false;
@@ -222,15 +236,15 @@ class Fetcher {
     if (ok) {
       *width = decoder->getWidth();
       *height = decoder->getHeight();
-      // Largest JPEG scale that still leaves at least 368 px.
+      // Largest JPEG scale that still leaves at least `target` px.
       int scale = 1;
-      while (scale < 8 && std::min(*width, *height) / (scale * 2) >= LARGE) scale *= 2;
+      while (scale < 8 && std::min(*width, *height) / (scale * 2) >= target) scale *= 2;
       const int options = scale == 8   ? JPEG_SCALE_EIGHTH
                           : scale == 4 ? JPEG_SCALE_QUARTER
                           : scale == 2 ? JPEG_SCALE_HALF
                                        : 0;
       const int w = *width / scale, h = *height / scale, side = std::min(w, h);
-      Sampler sampler{out, side, (w - side) / 2, (h - side) / 2};
+      Sampler sampler{out, side, (w - side) / 2, (h - side) / 2, target};
       decoder->setPixelType(RGB565_LITTLE_ENDIAN);  // as ESPHome's images for LVGL
       decoder->setUserPointer(&sampler);
       ok = side > 0 && decoder->decode(0, 0, options) != 0;
@@ -241,10 +255,10 @@ class Fetcher {
     return ok;
   }
 
-  static bool decode_png_(const uint8_t *data, size_t size, uint16_t *out, int *width, int *height) {
+  static bool decode_png_(const uint8_t *data, size_t size, uint16_t *out, int *width, int *height, int target = LARGE) {
     pngle_t *png = pngle_new();  // its inflate window lands in PSRAM (malloc >= 4 KB)
     if (png == nullptr) return false;
-    Sampler sampler{out, 0, 0, 0};
+    Sampler sampler{out, 0, 0, 0, target};
     pngle_set_user_data(png, &sampler);
     pngle_set_init_callback(png, &png_init);
     pngle_set_draw_callback(png, &png_draw);
@@ -260,7 +274,7 @@ class Fetcher {
     return used == size && sampler.side > 0;
   }
 
-  uint8_t *download_(const std::string &url, size_t *size) {
+  static uint8_t *download_(const std::string &url, size_t *size) {
     const uint32_t started = esp_log_timestamp();
     esp_http_client_config_t cfg{};
     cfg.url = url.c_str();

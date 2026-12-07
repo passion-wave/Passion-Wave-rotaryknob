@@ -62,7 +62,7 @@ priorisiert die übrigen Vorschläge.
 | Weitere Wege | nur Sonos | zusätzlich Music Assistant über Home Assistant (jeder MA-Player) | **Vorsprung** |
 | Mehr als Musik | – | Licht, Wetter, Timer und Wecker, Radar, Fotos (Home Assistant) | **Vorsprung** |
 | Drehverhalten | Normal / Dynamisch / Boost wählbar | fest dynamisch (×2 / ×5), Buddy gleichmäßig | **Lücke**, in beta.3 geschlossen (Übernahme 3) |
-| Titel wechseln | Wischen links/rechts | Tasten auf der Medienseite; auf dem Cover-Bildschirmschoner verließ jedes Wischen das Cover | **Lücke**, in beta.3 geschlossen (Übernahme 2) |
+| Titel wechseln | Wischen links/rechts | Tasten auf der Medienseite; auf dem Cover-Bildschirmschoner verließ jedes Wischen das Cover | in beta.3 überholt: Cover-Karussell über die ganze Warteschlange, Start per Tippen (Übernahme 2) |
 | Räume / Gruppen | Gruppen bilden, Gruppen- und Einzellautstärke | ein Lautsprecher; ein gruppierter Lautsprecher löst sich vor dem Abspielen | Lücke, Vorschlag P2 |
 | Klang | Bass, Höhen, Loudness, Sub, Surround, Nacht, Sprache | – | Lücke, Vorschlag P2 |
 | Auswahl | Kacheln, Sortierung, Gruppierung, „Zuletzt gespielt“ | Picker nach Playlist/Radio/Podcast in der Reihenfolge der Freigabe | kleine Lücke, Vorschlag P3 |
@@ -104,16 +104,90 @@ Code:
 
 Tests: `tests/sonos_protocol_test.cpp`, `tests/catalog_core_test.cpp`.
 
-### 2. Wischen auf dem Cover wechselt den Titel
+### 2. Cover-Karussell: Titel der Warteschlange wischen und antippen
 
-- **Verhalten:**
-  - Zeigt der Bildschirmschoner das Cover eines Titels, wechselt Wischen von rechts nach links zum nächsten Titel und von links nach rechts zum vorigen.
-  - Der Knob bleibt dabei auf dem Cover.
-  - Bei Radio ohne Titelsprung und ohne Cover gilt das bisherige Verhalten: Wischen verlässt den Bildschirmschoner.
-- **Buddy:** Die Lautstärkeregel für den Titelwechsel gilt wie bei den Tasten (`permits_transport`).
+Auftrag des Produkteigentümers: das nächste und das vorige Cover als
+Auswahl wischbar machen und per Tippen starten, mehrfach wischen, wenn die
+Leistung reicht. Entscheidungen: beide Wege (Music Assistant und Sonos
+Direkt), die ganze Warteschlange, Drehen bleibt Lautstärke, nach 6 s zurück
+zum laufenden Titel.
+
+- **Öffnen:**
+  - Music Assistant: waagerecht wischen auf dem Vollbild-Cover (Seite 6).
+  - Sonos Direkt: waagerecht wischen auf dem Cover-Bildschirmschoner. Der
+    erscheint in Sonos Direkt jetzt auch während der Wiedergabe, weil es dort
+    kein Vollbild-Cover wie in Music Assistant gibt.
+  - Rechts→links zeigt den nächsten Titel, links→rechts den vorigen.
+- **Ansicht:** Das gewählte Cover groß in der Mitte (216 px), die Nachbarn
+  angeschnitten am Rand (96 px), darunter „Nächster Titel“ / „3 Titel weiter“,
+  Titel und Interpret.
+- **Bedienung:**
+  - Jedes weitere Wischen geht einen Titel weiter, bis an beide Enden der
+    Warteschlange.
+  - Tippen startet den gezeigten Titel; auf dem laufenden Titel schließt
+    Tippen nur.
+  - Wischen nach oben oder unten schließt; nach 6 s ohne Eingabe geht es
+    zurück zum laufenden Titel.
+  - Drehen bleibt Lautstärke.
+- **Leistung:**
+  - Jedes Wischen zeichnet die Ansicht sofort neu, ohne Animation.
+  - Die Vorschaubilder lädt und dekodiert ein eigener Task auf Kern 0
+    (dieselben JPEG/PNG-Dekoder wie `pw_cover`). In PSRAM bleiben fünf
+    Bilder: das gewählte, die beiden Nachbarn und je eines dahinter.
+  - Die Warteschlange kommt in Seiten zu 10 Titeln; behalten werden 30 Titel
+    um den gewählten.
+  - Ohne Bild zeigt das Feld eine leere Kachel und „Lade …“, bis Titel und
+    Bild da sind.
+- **Rückfall:** Ist keine Warteschlange verfügbar (Radio, Stream, HA nicht
+  verbunden), springt Wischen auf dem Bildschirmschoner wie in beta.2 zum
+  nächsten oder vorigen Titel, auf Seite 6 verlässt es das Cover.
+
+Datenwege:
+
+| Weg | Warteschlange lesen | Titel starten |
+| --- | --- | --- |
+| Sonos Direkt | UPnP `Browse Q:0` in Seiten, Position aus `GetPositionInfo` (`Track`) | `Seek TRACK_NR` und `Play` |
+| Music Assistant | S3-Textsensor „PassionWave Queue Request“ (`w:<seq>:<start>:<anzahl>`); die Integration liest die Queue des MA-Players über den MA-Client und antwortet mit der S3-Action `pw_queue_window` (JSON) | Textsensor `p:<seq>:<queue_item_id>` → `player_queues.play_index` |
+
+Die Vorschaubilder lädt der S3 direkt: in Sonos Direkt vom Lautsprecher
+(`/getaa`), in Music Assistant vom MA-Bildproxy in 256 px. Die Bridge bleibt
+dabei außen vor.
+
 - **Code:**
-  - `orbit::Display::standby_cover_skips()`.
-  - `handle_fast_touch_swipe` in `esphome/rotaryknob-s3-ui-core.yaml`.
+  - `esphome/pw_carousel_core.h` (Modell, ohne LVGL),
+    `esphome/pw_carousel.h` (Vorschaubilder, Overlay).
+  - `esphome/pw_sonos.h`: `queue_page`, `play_queue_index`;
+    `esphome/pw_sonos_protocol.h`: `parse_queue_entries`, `seek_track`.
+  - `custom_components/passion_wave/carousel.py`.
+  - `handle_fast_touch_swipe` und der Tipp-Pfad in
+    `esphome/rotaryknob-s3-ui-core.yaml`; Provider in `esphome/v41-app.yaml`.
+- **Tests:** `tests/carousel_core_test.cpp`, `tests/sonos_protocol_test.cpp`,
+  `tests/test_passion_wave_carousel.py`.
+
+### Cover in Music Assistant: Weg und Vergleich
+
+TurnPilot kennt nur Sonos; das Cover kommt dort aus der Sonos-Cloud-API.
+Bei Passion Wave läuft das Cover in Music Assistant so:
+
+1. Music Assistant setzt `entity_picture` des Players.
+2. Die Integration sendet Zustand, Titel, Interpret und Cover-URL nach
+   0,25 s Beruhigung an die Bridge.
+3. Die Bridge lädt das Bild vom MA-Bildproxy (512 px) und schickt es über
+   den bestätigten UART-Datenstrom an den S3.
+4. Der S3 dekodiert 124 px für die Medienseite und 368 px für das
+   Vollbild-Cover. Das Vollbild erscheint 10 s nach der letzten Eingabe.
+
+Bewertung:
+- Titel, Interpret und Cover wechseln zusammen. Ein halb aktualisiertes Bild
+  wie bei reinen Bild-URLs gibt es nicht.
+- Die Bridge bleibt der einzige Weg für das laufende Cover, weil sie auch
+  ohne WLAN des S3 funktioniert.
+- Für das Karussell lädt der S3 die Vorschaubilder selbst. Der UART-Strom
+  schafft mehrere Bilder pro Sekunde nicht, und das laufende Cover soll nicht
+  warten müssen.
+- TurnPilot zeigt beim Wischen nur den Titelwechsel. Das Karussell zeigt
+  vorher, was kommt, und startet erst beim Tippen. Für Kinder ist das
+  vorhersehbarer.
 
 ### 3. Drehverhalten wählbar
 

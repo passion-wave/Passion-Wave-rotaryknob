@@ -17,6 +17,8 @@ esphome:
     - pw_sonos_protocol.h
     - pw_sonos.h
     - pw_cover.h
+    - pw_carousel_core.h
+    - pw_carousel.h
     - pw_web_ui.h
     - pw_version.h
     - pw_web.h
@@ -54,6 +56,40 @@ esphome:
               id(media_effective_label) = s.speaker_name.empty() ? std::string("Sonos") : s.speaker_name;
             }
             pw_web::start();
+
+            // 4.1 beta.3 cover carousel (pw_carousel.h): where the queue comes from.
+            auto &carousel = pw_carousel::carousel;
+            carousel.fonts = []() {
+              const auto &type = orbit::display.typography();
+              return pw_carousel::Carousel::Typography{type.title, type.caption};
+            };
+            if (sonos) {
+              carousel.provider.request = [](int start, int count) {
+                if (start < 0) {
+                  const int hint = std::max(0, pw_carousel::carousel.playing_hint);
+                  start = hint - hint % pw_carousel::PAGE;
+                }
+                pw_sonos::client.queue_page(start, count);
+              };
+              carousel.provider.play = [](int index, const pw_carousel::Entry &) {
+                return pw_sonos::client.play_queue_index(index);
+              };
+            } else {
+              // Music Assistant: Home Assistant reads the MA queue
+              // (custom_components/passion_wave/carousel.py) and answers with
+              // the pw_queue_window action.
+              carousel.provider.request = [](int start, int count) {
+                static uint32_t seq = 0;
+                id(pw_queue_request).publish_state("w:" + std::to_string(++seq) + ":" + std::to_string(start) +
+                                                   ":" + std::to_string(count));
+              };
+              carousel.provider.play = [](int, const pw_carousel::Entry &entry) {
+                static uint32_t seq = 0;
+                if (entry.ref.empty()) return false;
+                id(pw_queue_request).publish_state("p:" + std::to_string(++seq) + ":" + entry.ref);
+                return true;
+              };
+            }
             ESP_LOGW("pw41", "Mode %s, %u entries; internal %u psram %u", s.mode_name(),
                      static_cast<unsigned>(pw_catalog::store.size()), heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
@@ -103,6 +139,32 @@ api:
             int count = 0, rejected = 0;
             const bool ok = pw_catalog::store.replace(catalog.c_str(), catalog.size(), &count, &rejected);
             ESP_LOGW("pw41", "Catalog import %s: %d entries, %d rejected", ok ? "ok" : "failed", count, rejected);
+    # Cover carousel, Music Assistant route: one queue window as JSON
+    # {seq, queue, current, total, start, items: [{t, a, i, r}]}.
+    - service: pw_queue_window
+      variables:
+        payload: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) return;
+            auto &carousel = pw_carousel::carousel;
+            if (!carousel.model.is_open()) return;  // answer after the carousel closed
+            JsonDocument doc;
+            if (deserializeJson(doc, payload)) {
+              ESP_LOGW("pw41", "Queue window: invalid JSON");
+              return;
+            }
+            const int start = doc["start"] | 0;
+            carousel.answered(-1);
+            carousel.answered(start);
+            carousel.queue(doc["current"] | -1, doc["total"] | 0,
+                           pw_carousel::generation_of(doc["queue"] | ""));
+            int index = start;
+            for (JsonObject item : doc["items"].as<JsonArray>()) {
+              carousel.entry(index++, {std::string(item["t"] | ""), std::string(item["a"] | ""),
+                                       std::string(item["i"] | ""), std::string(item["r"] | "")});
+            }
+            ESP_LOGD("pw41", "Queue window %d+%d of %d", start, index - start, doc["total"] | 0);
     - service: pw_catalog_export
       supports_response: only
       then:
@@ -110,6 +172,15 @@ api:
             data: !lambda |-
               root["catalog"] = pw_catalog::store.json();
               root["mode"] = pw_catalog::settings.mode_name();
+
+text_sensor:
+  # Cover carousel, Music Assistant route: queue requests for Home Assistant
+  # ("w:<seq>:<start>:<count>" window, "p:<seq>:<queue item>" play).
+  - platform: template
+    id: pw_queue_request
+    name: "PassionWave Queue Request"
+    update_interval: never
+    entity_category: diagnostic
 
 globals:
   - id: pw_catalog_seeded_version
@@ -175,6 +246,32 @@ lvgl:
                 text_font: roboto_14
 
 interval:
+  # Cover carousel: requests, answers and previews while it is open.
+  - interval: 50ms
+    then:
+      - lambda: |-
+          auto &carousel = pw_carousel::carousel;
+          if (pw_catalog::settings.mode != pw_catalog::Mode::SONOS) {
+            carousel.browsable = api::global_api_server != nullptr && api::global_api_server->is_connected() &&
+                                 (id(music_state_cache) == "playing" || id(music_state_cache) == "paused");
+          }
+          if (!carousel.model.is_open()) return;
+          if (id(display_sleeping)) {
+            carousel.close();
+            return;
+          }
+          pw_sonos::QueuePage page;
+          while (pw_sonos::client.take_queue_page(&page)) {
+            carousel.answered(-1);
+            carousel.answered(page.start);
+            if (!page.ok) continue;
+            carousel.queue(carousel.playing_hint, page.total, 1);
+            for (size_t i = 0; i < page.entries.size(); i++) {
+              const auto &e = page.entries[i];
+              carousel.entry(page.start + static_cast<int>(i), {e.title, e.artist, e.art, ""});
+            }
+          }
+          carousel.loop();
   - interval: 250ms
     then:
       - lambda: |-
@@ -448,6 +545,7 @@ interval:
               id(media_route_play_finished).execute(s.play_result == pw_sonos::PlayResult::OK);
             }
             if (!s.reachable) {
+              pw_carousel::carousel.browsable = false;
               id(media_ui_dirty) = true;
               id(refresh_media_ui_if_needed).execute();
               id(refresh_ui_next_media_runtime).execute();
@@ -511,6 +609,14 @@ interval:
               if (id(media_runtime_artist_text).state != s.artist) id(media_runtime_artist_text).publish_state(s.artist);
             }
             orbit::display.media_skip(!s.radio);  // radio: Previous/Next greyed out
+            {
+              auto &carousel = pw_carousel::carousel;
+              carousel.browsable = s.queue;
+              carousel.playing_hint = s.track_number - 1;
+              // The playing track moved on while browsing: keep the browsed one.
+              if (carousel.model.is_open() && carousel.model.known() && s.track_number > 0)
+                carousel.queue(s.track_number - 1, carousel.model.total(), 1);
+            }
             // Cover: the speaker's album art; for radio the station's catalog
             // cover (pw_cover decodes JPEG and PNG, whatever the URL says).
             std::string cover = s.cover;

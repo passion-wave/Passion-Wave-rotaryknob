@@ -84,7 +84,7 @@ from .const import (
     SERVICE_GET_PLAYLIST_TRACKS,
     SUPPORTED_LIBRARY_TYPES,
 )
-from . import catalog_sync
+from . import carousel, catalog_sync
 from .entity import entity_by_original_name
 from .media import (
     MediaApproval,
@@ -732,11 +732,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
         )
     )
 
+    # 4.1 beta.3 cover carousel: the S3 asks for Music Assistant queue pages.
+    queue_requests = carousel.QueueRequests(hass, entry)
+    queue_requests.attach()
+    entry.async_on_unload(queue_requests.detach)
+
     @callback
     def async_periodic_runtime_snapshot(_now: Any) -> None:
         """Reconcile the complete device state even without HA state events."""
 
         async def reconcile() -> None:
+            queue_requests.attach()  # the S3 entity appears after its update
             try:
                 # Reasserting a changed S3 media target intentionally clears
                 # its old presentation cache. Always follow the target write
@@ -760,6 +766,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
     @callback
     def async_entity_registry_updated(event: Event[dict[str, Any]]) -> None:
         """Keep renamed customer targets and their labels in sync."""
+        queue_requests.attach()  # a new S3 entity (firmware update)
         old_entity_id = event.data.get("old_entity_id")
         entity_id = event.data.get("entity_id")
         configured_keys = (CONF_MEDIA_PLAYER, *LIGHT_SLOT_KEYS)

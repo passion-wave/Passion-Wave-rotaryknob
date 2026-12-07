@@ -62,6 +62,16 @@ struct Snapshot {
   int learned_sn{-1};           // learn mode: account of a Sonos-app Spotify track
   std::string cover;            // absolute album art URL, empty if none
   bool radio{false};            // a station the knob started plays
+  int track_number{0};          // 1-based queue position (cover carousel), 0 unknown
+  bool queue{false};            // a queue track plays (no station, no plain stream)
+};
+
+// One page of the speaker queue for the cover carousel.
+struct QueuePage {
+  int start{0};
+  int total{0};
+  bool ok{false};
+  std::vector<QueueEntry> entries;
 };
 
 // Flash record of a playlist's first tracks (one preference per playlist).
@@ -223,6 +233,36 @@ class Client {
     return this->favorites_state_ == FavoritesState::RUNNING;
   }
 
+  // Cover carousel: one page of the queue (0-based start). The answer is
+  // collected with take_queue_page().
+  void queue_page(int start, int count) {
+    Command cmd;
+    cmd.op = Op::QUEUE_PAGE;
+    cmd.value = std::max(0, start);
+    cmd.sequence = static_cast<uint32_t>(std::clamp(count, 1, 20));
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->queue_.push_back(cmd);
+    this->wake_.notify_all();
+  }
+  bool take_queue_page(QueuePage *out) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (this->pages_.empty()) return false;
+    *out = std::move(this->pages_.front());
+    this->pages_.pop_front();
+    return true;
+  }
+  // Cover carousel: plays the queue entry at the 0-based `index`.
+  bool play_queue_index(int index) {
+    if (index < 0) return false;
+    Command cmd;
+    cmd.op = Op::PLAY_INDEX;
+    cmd.value = index;
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->queue_.push_back(cmd);
+    this->wake_.notify_all();
+    return true;
+  }
+
   // Copies the snapshot when it changed since `*seen`. Called from the loop.
   bool snapshot_if_newer(uint32_t *seen, Snapshot *out) {
     std::lock_guard<std::mutex> lock(this->mutex_);
@@ -253,7 +293,7 @@ class Client {
   }
 
  private:
-  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME, FAVORITES };
+  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME, FAVORITES, QUEUE_PAGE, PLAY_INDEX };
   struct Command {
     Op op{Op::PLAY};
     Kind kind{Kind::UNKNOWN};
@@ -293,7 +333,8 @@ class Client {
   // not answer AVTransport (step 17): a new playlist and Next/Previous wait for
   // it. Volume (RenderingControl) and Pause/Play (mute, see execute_) pass.
   static bool waits_for_append_(const Command &cmd) {
-    return cmd.op == Op::PLAY || cmd.op == Op::CHIME || cmd.op == Op::FAVORITES ||
+    return cmd.op == Op::PLAY || cmd.op == Op::CHIME || cmd.op == Op::FAVORITES || cmd.op == Op::QUEUE_PAGE ||
+           cmd.op == Op::PLAY_INDEX ||
            (cmd.op == Op::TRANSPORT && cmd.value != static_cast<int>(media_route::Transport::PLAY_PAUSE));
   }
 
@@ -557,6 +598,26 @@ class Client {
         }
         ESP_LOGI(TAG, "Sonos favorites read: %s (%u ms)", ok ? "ok" : "failed",
                  static_cast<unsigned>(esphome::millis() - started));
+        return;
+      }
+      case Op::QUEUE_PAGE: {
+        QueuePage page;
+        page.start = cmd.value;
+        std::string response;
+        page.ok = this->request_(browse_queue(cmd.value, cmd.sequence), &response, 8000, 65536);
+        if (page.ok) {
+          page.entries = parse_queue_entries(response, this->host_copy_());
+          page.total = std::atoi(xml_tag(response, "TotalMatches").c_str());
+        }
+        std::lock_guard<std::mutex> lock(this->mutex_);
+        if (this->pages_.size() >= 4) this->pages_.pop_front();
+        this->pages_.push_back(std::move(page));
+        return;
+      }
+      case Op::PLAY_INDEX: {
+        const bool ok = this->request_(seek_track(static_cast<uint32_t>(cmd.value) + 1)) &&
+                        this->request_(pw_sonos::play());
+        ESP_LOGI(TAG, "Carousel: queue track %d %s", cmd.value + 1, ok ? "playing" : "failed");
         return;
       }
       case Op::CHIME: {
@@ -865,13 +926,16 @@ class Client {
       const std::string vol = xml_tag(volume, "CurrentVolume");
       next.volume_pct = vol.empty() ? -1 : std::atoi(vol.c_str());
       next.learned_sn = learned_account(track_uri);
+      next.track_number = std::atoi(xml_tag(position, "Track").c_str());
+      next.queue = next.track_number > 0 && !next.radio && stream.empty() && !looks_like_stream_file(title);
     }
     const bool changed = next.reachable != this->snapshot_.reachable ||
                          next.transport_state != this->snapshot_.transport_state ||
                          next.title != this->snapshot_.title || next.artist != this->snapshot_.artist ||
                          next.position_seconds != this->snapshot_.position_seconds ||
                          next.duration_seconds != this->snapshot_.duration_seconds ||
-                         next.volume_pct != this->snapshot_.volume_pct || next.learned_sn != this->snapshot_.learned_sn;
+                         next.volume_pct != this->snapshot_.volume_pct || next.learned_sn != this->snapshot_.learned_sn ||
+                         next.track_number != this->snapshot_.track_number || next.queue != this->snapshot_.queue;
     if (changed) {
       next.version = this->snapshot_.version + 1;
       this->snapshot_ = next;
@@ -895,6 +959,7 @@ class Client {
   std::deque<std::pair<std::string, std::vector<QueueTrack>>> learned_;  // to persist (loop thread)
   std::vector<Favorite> favorites_;
   FavoritesState favorites_state_{FavoritesState::IDLE};
+  std::deque<QueuePage> pages_;  // carousel answers (loop thread takes them)
   static constexpr uint32_t FAVORITES_PAGE = 20;
   static constexpr uint32_t FAVORITES_MAX = 100;
   // Configuration (mutex).

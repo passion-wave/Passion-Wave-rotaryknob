@@ -1811,6 +1811,13 @@ touchscreen:
           id(touch_swipe_direction) = dy > 0 ? 3 : 4;
           id(handle_fast_touch_swipe).execute();
         }
+        if (!recognized_swipe && pw_carousel::carousel.visible()) {
+          // Tap: start the shown track; on the playing one just close.
+          if (abs_dx < 40 && abs_dy < 40) pw_carousel::carousel.activate();
+          id(ui_last_activity_ms) = millis();
+          id(touch_swipe_start_ms) = 0;
+          return;
+        }
         if (!recognized_swipe && orbit::display.visible() && !id(media_picker_visible) &&
             !ui_next::framework.modal_open()) {
           const bool held = dt >= 600 && abs_dx <= 16 && abs_dy <= 16;
@@ -5863,12 +5870,23 @@ script:
             id(play_haptic_feedback).execute();
           };
 
+          // 4.1 beta.3 cover carousel: horizontal swipes browse the queue,
+          // vertical ones close it (pw_carousel.h).
+          if (pw_carousel::carousel.visible()) {
+            mark_handled();
+            if (direction == 1 || direction == 2) pw_carousel::carousel.step(direction == 1 ? 1 : -1);
+            else pw_carousel::carousel.close();
+            return;
+          }
+          const bool horizontal = direction == 1 || direction == 2;
           if (orbit::display.visible() && !ui_next::framework.modal_open()) {
             mark_handled();
             const auto active = orbit::display.page();
-            if (active == orbit::Page::Standby && (direction == 1 || direction == 2) &&
-                orbit::display.standby_cover_skips()) {
-              // Right to left: next track; left to right: previous.
+            const bool cover = active == orbit::Page::Standby && orbit::display.standby_cover_skips();
+            if (cover && horizontal && pw_carousel::carousel.open(direction == 1 ? 1 : -1)) {
+              // Right to left: the next tracks; left to right: the earlier ones.
+            } else if (cover && horizontal) {
+              // No browsable queue: skip as in beta.2.
               id(orbit_touch).execute(static_cast<int>(direction == 1 ? orbit::Input::Next : orbit::Input::Previous));
             } else if (active == orbit::Page::Standby || direction == 3) {
               id(orbit_touch).execute(static_cast<int>(orbit::Input::Back));
@@ -5889,7 +5907,8 @@ script:
           }
           if (page == 6) {
             mark_handled();
-            id(return_from_media_cover).execute();
+            if (!horizontal || !pw_carousel::carousel.open(direction == 1 ? 1 : -1))
+              id(return_from_media_cover).execute();
             return;
           }
 
@@ -9788,7 +9807,10 @@ interval:
                      !id(media_picker_visible) && !ui_next::framework.modal_open() &&
                      !id(timer_running) &&
                      !id(alarm_alert_active) &&
-                     id(music_state_cache) != "playing" &&
+                     // Sonos Direkt has no V4 full-screen cover: while music
+                     // plays the screensaver shows the cover (beta.3 carousel).
+                     (id(music_state_cache) != "playing" ||
+                      (!id(dual_mcu_ha_bridge_enabled) && orbit::display.built() && orbit::display.has_cover())) &&
                      (millis() - id(ui_last_activity_ms)) >= static_cast<uint32_t>(id(screensaver_timeout_seconds)) * 1000UL;
           then:
             - script.execute: show_weather_screensaver

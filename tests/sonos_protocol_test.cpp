@@ -129,6 +129,19 @@ int main() {
   CHECK_EQ(browse_queue(3, 3).body.find("<ObjectID>Q:0</ObjectID>") != std::string::npos, true);
   CHECK_EQ(browse_queue(3, 3).body.find("<StartingIndex>3</StartingIndex><RequestedCount>3</RequestedCount>") !=
                std::string::npos, true);
+  // Cover carousel: entries with artist and cover, cover made absolute.
+  const std::string carousel =
+      "<Result>&lt;DIDL-Lite&gt;&lt;item id=&quot;Q:0/1&quot;&gt;&lt;dc:title&gt;Eins&lt;/dc:title&gt;"
+      "&lt;dc:creator&gt;Die &amp;amp; Band&lt;/dc:creator&gt;"
+      "&lt;upnp:albumArtURI&gt;/getaa?s=1&amp;amp;u=x&lt;/upnp:albumArtURI&gt;&lt;/item&gt;"
+      "&lt;item id=&quot;Q:0/2&quot;&gt;&lt;dc:title&gt;Zwei&lt;/dc:title&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</Result>"
+      "<NumberReturned>2</NumberReturned><TotalMatches>12</TotalMatches>";
+  const auto entries = parse_queue_entries(carousel, "192.0.2.59");
+  CHECK_EQ(entries.size(), static_cast<size_t>(2));
+  CHECK_EQ(entries[0].artist, std::string("Die & Band"));
+  CHECK_EQ(entries[0].art, std::string("http://192.0.2.59:1400/getaa?s=1&u=x"));
+  CHECK_EQ(entries[1].art, std::string(""));
+  CHECK_EQ(seek_track(7).body.find("<Unit>TRACK_NR</Unit><Target>7</Target>") != std::string::npos, true);
   CHECK_EQ(remove_track_range(4, 3).body.find("<StartingIndex>4</StartingIndex><NumberOfTracks>3</NumberOfTracks>") !=
                std::string::npos, true);
 

@@ -284,6 +284,30 @@ inline std::vector<QueueTrack> parse_queue_tracks(const std::string &browse_resp
   return out;
 }
 
+// Cover carousel (beta.3): queue entries with artist and absolute cover URL.
+struct QueueEntry {
+  std::string title;
+  std::string artist;
+  std::string art;
+};
+inline std::vector<QueueEntry> parse_queue_entries(const std::string &browse_response, const std::string &host) {
+  std::vector<QueueEntry> out;
+  const std::string didl = xml_unescape(xml_tag(browse_response, "Result"));
+  size_t at = 0;
+  while ((at = didl.find("<item ", at)) != std::string::npos) {
+    const size_t end = didl.find("</item>", at);
+    if (end == std::string::npos) break;
+    const std::string item = didl.substr(at, end - at);
+    at = end;
+    QueueEntry entry;
+    entry.title = xml_unescape(xml_tag(item, "dc:title"));
+    entry.artist = xml_unescape(xml_tag(item, "dc:creator"));
+    entry.art = album_art_url(host, xml_unescape(xml_tag(item, "upnp:albumArtURI")));
+    out.push_back(std::move(entry));
+  }
+  return out;
+}
+
 inline std::string radio_metadata(const std::string &title) {
   return "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
          "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
@@ -455,6 +479,10 @@ inline Soap remove_track_range(uint32_t first_position, uint32_t count) {
                                               "</NumberOfTracks>");
 }
 inline Soap play() { return avt("Play", "<Speed>1</Speed>"); }
+// Queue positions are 1-based on the speaker.
+inline Soap seek_track(uint32_t track_number) {
+  return avt("Seek", "<Unit>TRACK_NR</Unit><Target>" + std::to_string(track_number) + "</Target>");
+}
 inline Soap seek_start() { return avt("Seek", "<Unit>REL_TIME</Unit><Target>0:00:00</Target>"); }
 inline Soap set_volume(int pct) {
   if (pct < 0) pct = 0;
