@@ -1066,3 +1066,36 @@ grün (neu `test_passion_wave_carousel.py`), lokaler S3-Build `factory-s3.yaml`
 Flash 94,9 %, RAM 56,5 %. Die MA-Schnittstelle (`get_active_queue`,
 `play_index`, `get_media_item_image_url(size)`, Player-ID = `unique_id`) im
 HA-Image 2026.11.2 geprüft.
+
+## 2026-12-07 · Schritt 38: 4.1.0-beta.3 veröffentlicht, Labor-Knob und Tests
+
+| Bereich | Ergebnis |
+| --- | --- |
+| Veröffentlichung | Marketplace `v4.1.0-beta.3`, Website (beide Manifeste, vier Downloads per Hash geprüft, Installer mit 180°-Hinweis). `promote` endete an `wrangler` (Login abgelaufen); Website nach Runbook 8.6 über Web-PR #44 (Baum gleich Kandidat). |
+| Integration | Vom Produkteigentümer aus dem Marketplace installiert, HA neu gestartet, drei Einträge geladen. |
+| Update Labor-Knob 6ea024 | Erster Versuch mit schlafendem S3: Bridge aktualisiert, Auftrag mit „Not connected“ abgebrochen; danach setzte das Öffnen der seriellen Schnittstelle die Bridge vor der Boot-Bestätigung zurück (Rollback auf beta.2). Zweiter Versuch: beide Prozessoren auf beta.3. |
+
+Fehler und Korrekturen für beta.4 (auf `codex/v4.1-beta`, nicht veröffentlicht):
+
+| Commit | Inhalt |
+| --- | --- |
+| `70a9eb5` | Update wartet, bis beide Prozessoren mit HA verbunden sind (Status-Entität verfügbar). |
+| `78b03bc` | Karussell MA: music-assistant-client 1.6 schreibt `w=$256&h=$256`; weserv liefert dann 640 px (69 KB statt 11,5 KB). Die Integration repariert die URL. |
+| `7a6e876` | Sonos Direkt: Karussell nur, wenn der Lautsprecher `x-rincon-queue:<uuid>#0` spielt. Music Assistant spielt seine eigene Warteschlange (`#22`, 12 Titel); beta.3 bot dabei die alte Sonos-App-Warteschlange (3830 Titel) mit falscher Position an, Tippen hätte in der MA-Warteschlange gesucht. |
+| `51a1907` | „Wach halten“ und „scrollwheel Vibration“ überlebten keinen Neustart: Template-Schalter ohne `restore_mode` sind `ALWAYS_OFF` und überschreiben beim Start den gespeicherten Wert. Jetzt `restore_mode: DISABLED`. Vibration beim Drehen war dadurch nach jedem Neustart aus. |
+
+Tests auf beta.3 (Kamera `.hil/optical/beta3-acceptance-20261207`, Roam 2 auf Lautstärke 0, Wächter aktiv):
+
+| Test | Ergebnis |
+| --- | --- |
+| Drehverhalten, Dimmen am Netzteil | HA → Knob und Web → HA ohne Neustart; zurück auf Dynamisch / 15. |
+| MA-Karussell öffnen | Fenster aus HA (aktuell 0, 94 Titel), weserv-Cover sichtbar. |
+| Mehrfach wischen | Wischer vor der Antwort bleiben erhalten; viermal weiter bis „Wings“. |
+| Tippen startet | `p:`-Anfrage, MA spielt den gewählten Titel („I Try“), neues Fenster zeigt ihn als aktuell. |
+| Schließen nach 6 s | Ja. |
+| „Alarm testen“, Lautsprecher 0 % | Weckerseite, nach 120 s selbständig aus; kein Ton, Lautstärke unverändert. |
+| Sonos Direkt umschalten | Neustart, Roam 2 erreichbar; leerer Katalog zeigt „Einrichten“-QR (Systemebene, liegt über dem Karussell, gewollt). |
+| Favoriten-Import | 3 gelesen, 3 nicht unterstützt: die Favoriten des Roam 2 sind Sonos-Radio-Kategorien (Container). Kontonummer 5 gelernt und übernommen (bleibt gespeichert). |
+| Cover-Schoner beim Abspielen (Sonos) | Orbit-Standby mit Cover und Titel: beta.2-Punkt behoben. |
+| Sonos-Karussell | `Q:0` mit Lautsprecher-Covern; Tippen auf +2 → UPnP Track 4 („Kapitel 03“). |
+| Rückstellung | Modus music_assistant, Lautsprecher leer, Katalog leer, Roam 2 pausiert. |
