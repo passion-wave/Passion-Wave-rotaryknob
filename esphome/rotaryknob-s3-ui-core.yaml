@@ -11114,6 +11114,8 @@ switch:
     name: "scrollwheel Vibration"
     id: haptic_enabled_switch
     entity_category: config
+    # The global is restored; ALWAYS_OFF (default) would switch it off at boot.
+    restore_mode: DISABLED
     lambda: "return id(haptic_enabled);"
     turn_on_action:
       - lambda: 'id(haptic_enabled) = true;'
@@ -11142,6 +11144,8 @@ switch:
     entity_category: config
     disabled_by_default: true
     icon: mdi:eye-outline
+    # The global is restored; ALWAYS_OFF (default) would switch it off at boot.
+    restore_mode: DISABLED
     lambda: "return id(display_keep_awake);"
     turn_on_action:
       - lambda: |-
