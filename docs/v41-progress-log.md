@@ -1027,3 +1027,20 @@ Prüfung: `tools/v41-check.sh` bestanden (neu `tests/orbit_model_test.cpp`),
 Docs-Index geprüft. Lokaler S3-Build `factory-s3.yaml` bestanden: OTA
 7 697 952 Bytes gegenüber 7 689 456 Bytes beta.2 (CI), also etwa
 +8,5 KB; Flash 94,7 %, RAM 56,3 %. Noch nicht auf einem Knob getestet.
+
+## 2026-12-07 · Schritt 36: clean-install beta.2 bestanden, Feedback
+
+| Gate | Ergebnis |
+| --- | --- |
+| `clean-install` | **bestanden** (16:35 UTC eingetragen). Labor-Knob über `www` gelöscht und neu installiert (Music Assistant, „Büro“), S3 und Bridge 4.1.0-beta.2; in HA beide Prozessoren verbunden, Update-Entität zeigt beta.2 auf beiden. Eingetragen auf den Contract-OIDs (Firmware `5dc988c`, Web `680a089`), danach zurück auf `codex/v4.1-beta`. |
+
+Feedback des Produkteigentümers und Umsetzung (für beta.3):
+- **Website-Installer, falsche Steckrichtung:** ESP Web Tools meldete nur
+  einen inkompatiblen Chip und blieb dann auf „Connecting“ hängen.
+  - `assets/site.js` erkennt die Seite jetzt an der USB-Vendor-ID: Espressif-USB beim S3, USB-UART-Brücke beim ESP32.
+  - Bei falscher Seite schließt sie den Port und meldet „Stecker um 180° drehen“. ESP Web Tools zeigt einen fehlgeschlagenen `open()` als Hinweis an und öffnet keinen Dialog.
+  - Web-Commit `22cc6f2`, noch nicht live.
+- **Logo in HA fehlt:**
+  - Seit HA 2026.3 liefert eine Custom-Integration ihr Logo selbst mit, in `custom_components/passion_wave/brand/`.
+  - Neu sind dort `icon.png` (256 px) und `icon@2x.png` (512 px): das Markenzeichen der Website, erzeugt mit `tools/build-brand-icon.py`.
+  - Kommt mit dem nächsten Marketplace-Release.
