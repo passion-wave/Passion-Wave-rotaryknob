@@ -722,3 +722,39 @@ def test_transport_progress_is_mapped_across_both_processors():
 
     entity._apply_transport_progress(1, "ota_progress:50")
     assert entity._attr_update_percentage == 75
+
+
+def test_job_waits_until_both_processors_are_connected(monkeypatch):
+    """4.1 beta.3 lab finding: the S3 slept, its action was still registered,
+    the job updated the Bridge and then failed on the S3 (mixed pair)."""
+    entry = SimpleNamespace(unique_id="u", entry_id="entry", title="Knob")
+    entity = PassionWaveFirmwareUpdate(entry)
+    s3_state = {"value": "unavailable"}
+    sleeps = []
+
+    def get(entity_id):
+        value = "idle" if entity_id == "sensor.bridge_status" else s3_state["value"]
+        return SimpleNamespace(state=value)
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+        s3_state["value"] = "idle"  # the S3 wakes up
+
+    class Loop:
+        def time(self):
+            return 0.0
+
+    entity.hass = SimpleNamespace(states=SimpleNamespace(get=get), loop=Loop())
+    entity._internal_action_available = lambda entry_id: True
+    monkeypatch.setattr(update_module, "_endpoint_entry_ids", lambda hass, entry: ("b", "s"))
+    monkeypatch.setattr(update_module, "_legacy_update_entities", lambda hass, entry: (None, None))
+    monkeypatch.setattr(
+        update_module,
+        "_firmware_status_entities",
+        lambda hass, entry: ("sensor.bridge_status", "sensor.s3_status"),
+    )
+    monkeypatch.setattr(update_module.asyncio, "sleep", fake_sleep)
+
+    asyncio.run(entity._wait_for_transports())
+
+    assert sleeps == [10]

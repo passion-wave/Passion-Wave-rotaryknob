@@ -292,6 +292,14 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
         service = self._service_name(config_entry_id)
         return bool(service and self.hass.services.has_service("esphome", service))
 
+    def _endpoint_online(self, index: int) -> bool:
+        """The processor is connected: its OTA status entity is available."""
+        entity_id = _firmware_status_entities(self.hass, self._entry)[index]
+        if entity_id is None:
+            return True  # firmware without the status entity
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state != STATE_UNAVAILABLE
+
     def _both_internal_actions_available(self) -> bool:
         return all(
             self._internal_action_available(config_entry_id)
@@ -417,7 +425,9 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
             s3_ready = self._internal_action_available(
                 s3_entry
             ) or self._legacy_source_available(legacy_s3)
-            if bridge_ready and s3_ready:
+            # A registered ESPHome action outlives the connection (an S3 in
+            # battery deep sleep): starting then updated only the Bridge.
+            if bridge_ready and s3_ready and self._endpoint_online(0) and self._endpoint_online(1):
                 return
             await asyncio.sleep(10)
         raise HomeAssistantError("Timed out waiting for both RotaryKnob processors")
