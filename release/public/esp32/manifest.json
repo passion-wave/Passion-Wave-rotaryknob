@@ -1,6 +1,6 @@
 {
   "name": "PassionWave RotaryKnob Bridge",
-  "version": "4.1.0-alpha.1",
+  "version": "4.1.0-beta.2",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 120,
   "builds": [
@@ -8,13 +8,13 @@
       "chipFamily": "ESP32",
       "passion_wave_setup": {"format": 1, "offset": 4190208, "size": 4096},
       "parts": [
-        { "path": "passion-wave-rotaryknob-esp32-4.1.0-alpha.1.factory.bin", "offset": 0 }
+        { "path": "passion-wave-rotaryknob-esp32-4.1.0-beta.2.factory.bin", "offset": 0 }
       ],
       "ota": {
-        "md5": "1551929f313af522bbbc4e2304814306",
-        "path": "passion-wave-rotaryknob-esp32-4.1.0-alpha.1.ota.bin",
-        "release_url": "https://github.com/passion-wave/Passion-Wave-rotaryknob/releases/tag/v4.1.0-alpha.1",
-        "summary": "PassionWave RotaryKnob Bridge 4.1.0-alpha.1"
+        "md5": "a6916c92b5aa7e3599161f0457e4424f",
+        "path": "passion-wave-rotaryknob-esp32-4.1.0-beta.2.ota.bin",
+        "release_url": "https://github.com/passion-wave/Passion-Wave-rotaryknob/releases/tag/v4.1.0-beta.2",
+        "summary": "PassionWave RotaryKnob Bridge 4.1.0-beta.2"
       }
     }
   ]

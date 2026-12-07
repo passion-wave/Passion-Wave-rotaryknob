@@ -1004,3 +1004,8 @@ Neuinstallation über die Website). Diese Wege decken die Integrationstests ab.
 Gate `physical-cover-media` für beta.2 eingetragen (Kamera, Beobachtungen
 oben). Offen: clean-install, update-timo, update-marco. Die sieben für beta.1
 eingeschalteten Diagnose-Sensoren sind wieder deaktiviert.
+
+Entscheidung des Produkteigentümers (2026-12-07): Timo und Marco bleiben auf
+3.0.1-beta.16 und bekommen die nächste stabile Version; `update-timo` und
+`update-marco` werden für beta.2 nicht durchgeführt und nicht als bestanden
+eingetragen. `clean-install` bleibt für beta.2 offen.
