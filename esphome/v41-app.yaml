@@ -616,9 +616,9 @@ interval:
               else if (newer && id(pw_update_via_ha_until_ms) != 0 &&
                        static_cast<int32_t>(millis() - id(pw_update_via_ha_until_ms)) < 0)
                 live.update_state = "via_ha";
+              else if (id(pw_update_bridge_failed) && newer) live.update_state = "bridge_failed";
               live.integration = sonos ? "" : id(dual_mcu_integration_version);
               live.weather = sonos ? pw_weather::fetcher.status() : "";
-              else if (id(pw_update_bridge_failed) && newer) live.update_state = "bridge_failed";
               live.update_progress = u.update_info.has_progress ? static_cast<int>(u.update_info.progress) : -1;
               live.bridge = id(dual_mcu_ha_bridge_ready);
               live.theme = orbit::display.profile().theme();
