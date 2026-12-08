@@ -1171,3 +1171,65 @@ erneut.
 Lehre für die Abnahme: vor jedem Kandidaten beide Modi (MA und Sonos Direkt)
 selbst prüfen, im MA-Modus mindestens Cover klein, Vollbild und Skip über
 die Diagnosesensoren und die Kamera.
+
+## 2026-12-08 · Schritt 41: Alpha-Modus, Backlog beta.5, Absturz nach OTA
+
+Erster echter Alpha-Lauf (`tools/alpha`). Was der Lauf an Werkzeug-Fehlern
+zeigte, ist behoben:
+
+- `tools/alpha` stürzte beim ersten S3-Build ab, weil der Build-Ordner von
+  einem deterministischen Release-Build konfiguriert war (`/root/.cache`
+  gegen `/config/.esphome`). `reset_foreign_cmake()` löscht so einen fremden
+  CMake-Ordner (danach einmal Vollbuild, ca. 10 min).
+- Kein Build mehr starten, während Dateien geändert werden: dev3 und dev5
+  enthielten Zwischenstände.
+
+MA-Cover (Backlog 0): Der S3 dekodierte das Cover („Cover aktiv“), der
+Abgleich in `v41-app.yaml` verlangte aber das Legacy-Widget
+`media_page_cover_image_widget`, das Orbit beim Start auf `nullptr` setzt.
+Orbit bekam das Cover deshalb nie. Neuer Diagnosesensor „S3 Cover Status“
+(Ladezeit, HTTP, Bytes, Decode-Zeit).
+
+Umgesetzt (Backlog 1–16, außer 10): Wetter (Drehen = Lautstärke, Tipp wechselt
+den Tag, Regen in mm, Min/Max-Bogen mit rotem Punkt, Regen der nächsten
+2 h stündlich), Wetter in Sonos Direkt über Open-Meteo mit Ort aus der
+Weboberfläche, Radar/Haus/Fotos ohne HA ausgeblendet und im Web ausgegraut,
+JPEG-Prüfung für Radar Code 13 gelockert, Fünffach-Tipp nur aus kurzen Tipps
+(nie aus Wischern), Systemseite reduziert, IP zentriert, Akkustand unten,
+ein Cover-Bildschirmschoner (3A), Web-Update in Sonos Direkt erst Bridge dann
+S3, in MA über das logische HA-Update samt Hinweis „Integration veraltet“,
+Startlogo 3 s (Eigentümer: Symbol 2 „Ring mit Lücke“, Name „Orbit“).
+Offen für beta.6: HA-Fotoquellen im Web anklickbar (Backlog 10).
+
+### Absturz nach jedem S3-OTA (dev7 bis dev14)
+
+Symptom: OTA erfolgreich, `verify-s3` scheitert, der Knob meldet weiter dev3.
+Der Bootloader rollt zurück, weil der S3 innerhalb der 90 s bis
+`boot_is_good_after` neu startet. Der S3 hat im Produkt keinen eigenen
+USB-Anschluss (am Mac nur der CH340 der Bridge), ein Backtrace war nicht
+lesbar; Markierungen über das HA-Log kamen nicht an, weil der S3 vor der
+API-Verbindung starb.
+
+Vorgehen: Vermutungen (Startlogo vor LVGL, JPEG-Prüfung, Zeichencode) per
+Bisect ausgeschlossen (dev8, dev10, dev11), dann eine Relais-Diagnose: der S3
+schickt Markierungen über die UART-Verbindung an die Bridge (`DIAG_TEXT`), die
+Bridge loggt sie, HA nimmt das Bridge-Log auf. Ergebnis dev14: alle neuen
+Pfade liefen durch, freier Stack der Hauptschleife 2572 B, interner RAM
+58 KB; WLAN nach 4,9 s, letzter Lebensbeweis 5,56 s.
+
+Ursache: `/api/status` baute das JSON als ein einziger Ausdruck mit etwa 90
+temporären Strings; beta.5 fügte zehn Felder hinzu. Alle Temporäre eines
+Ausdrucks leben bis zu dessen Ende, GCC reserviert ihren Platz beim Eintritt
+in die Funktion. Der Web-Server-Task hat nur 4096 + 256 B Stack: die erste
+Statusabfrage nach dem Start (`tools/alpha verify` fragt sofort) lief über.
+Behebung `1b2ba43`: JSON in kurzen Anweisungen, `Settings::save()` ebenso;
+Regressionstest `tests/test_v41_web_stack.py` (höchstens 8 Teile je Ausdruck
+in `pw_web.h` und `pw_catalog.h`). dev15 läuft über die 90 s hinaus.
+
+Nebenbefunde mit Test: `if/else`-Kette im Update-Status durch eine eingefügte
+Zeile zerrissen (Build-Fehler, `tests/test_v41_update_flow.py`); Akkustand bei
+y=342 außerhalb des Textradius 172, wurde nie gezeichnet (jetzt y=336).
+
+Lehre: Für den S3 gibt es ohne USB nur das Relais über die Bridge. Die
+Diagnose ist wieder entfernt; bei einem nächsten Absturz vor der API-Verbindung
+zuerst dieses Relais einbauen statt zu raten (spart Bisect-Runden à 10 min).
