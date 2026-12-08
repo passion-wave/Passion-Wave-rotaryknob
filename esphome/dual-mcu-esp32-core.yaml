@@ -31,6 +31,7 @@ esphome:
   min_version: 2026.7.0
   includes:
     - dual_mcu_link.h
+    - pw_cover_url.h
     - dual_mcu_encoder.h
     - dual_mcu_radar_proxy.h
     - dual_mcu_library_proxy.h
@@ -2213,7 +2214,10 @@ script:
             } else {
               url = std::string("${ha_base_url}/") + picture;
             }
-            url = tune_proxy(url);
+            // Internet images (fanart.tv originals, PNG/WebP station logos)
+            // as 368 px JPEG through weserv; LAN URLs stay (beta.4).
+            url = pw_cover_url::thumbnail(tune_proxy(url), 368,
+                                          dual_mcu::MEDIA_COVER_URL_MAX_LENGTH);
             return url.size() <= dual_mcu::MEDIA_COVER_URL_MAX_LENGTH
               ? url : "";
           };
