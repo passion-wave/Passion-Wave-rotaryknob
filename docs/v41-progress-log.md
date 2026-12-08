@@ -1099,3 +1099,32 @@ Tests auf beta.3 (Kamera `.hil/optical/beta3-acceptance-20261207`, Roam 2 auf La
 | Cover-Schoner beim Abspielen (Sonos) | Orbit-Standby mit Cover und Titel: beta.2-Punkt behoben. |
 | Sonos-Karussell | `Q:0` mit Lautsprecher-Covern; Tippen auf +2 → UPnP Track 4 („Kapitel 03“). |
 | Rückstellung | Modus music_assistant, Lautsprecher leer, Katalog leer, Roam 2 pausiert. |
+
+## 2026-12-08 · Schritt 39: 4.1.0-beta.4 veröffentlicht, Cover-Ursache, Alpha-Modus
+
+Freigegeben: Firmware `1e4798f`, Web `6d550fa`, CI-Lauf 48053531614,
+Asset-Release `v4.1.0-beta.4-assets`, Integration v4.1.0-beta.4 (Marketplace,
+Eigentümer), Web-PR #45 gemergt (Wrangler ohne Token, wie beta.3). Labor-Knob
+„Büro_rotaryknob“ per logischem HA-Update: Bridge, dann S3, 14:04 → 14:07,
+Phase `complete`. Timo und Marco bleiben auf 3.0.1-beta.16.
+
+Befunde während der Abnahme:
+
+| Befund | Ursache | Behebung |
+| --- | --- | --- |
+| „Nicht verfügbar“ auf der Medienseite | Music Assistant verlor den Sonos um 03:52 und versuchte es nicht erneut | MA-App neu gestartet (Eigentümer) |
+| Kein Vollbild-Cover, Cover verschwindet | fanart.tv-Originale bis 765 KB (Grenze 320 KB), PNG/WebP-Logos | weserv-JPEG für Internet-Cover (`063b926`) |
+| Playlist-Cover fehlt immer | Bridge-UART-Asset: 512-px-Cover (75–93 KB) brauchte 7 s, danach `Asset-Fehler cover code=13` (Prüfung auf freien *internen* RAM, obwohl JPEG-Puffer im PSRAM liegen); alle 12 s neuer Versuch | MA-Cover lädt der S3 direkt (`pw_cover`, wie Sonos Direkt), Bridge-Route aus (`2c23e34`) |
+| Weiße Ränder im Vollbild | `online_image` skaliert nicht-quadratische Bilder in die 368 px hinein | 368×368 mit `LV_IMAGE_ALIGN_COVER`, direkte Frames sind zentriert zugeschnitten |
+| Lautstärke im Vollbild passte nicht zum Theme | eigener pinker LVGL-Bogen | Orbit-Indikator der Medienseite (`orbit_ui.h`) |
+| Regen immer „—“ | met.no liefert kein `precipitation_probability` | offen, beta.5 (mm bzw. Stundenvorhersage) |
+
+Diagnose ohne Serielle: die deaktivierten Diagnosesensoren `ESP32 Media Cover
+Proxy/URL Status`, `ESP32 Radar Proxy Status` und `S3 Radar Proxy Status/Bytes`
+wurden in HA aktiviert; ihre Historie zeigte die Schleife Übertragung → code=13.
+
+Alpha-Modus (`1644c19`, `docs/alpha-channel.md`): `tools/alpha` baut lokal mit
+`x.y.z-alpha.0+devN`, flasht per ESPHome-OTA im LAN und prüft die Version über
+`/api/status`; `check` lief in 17 s mit einer Ausgabezeile. OTA-Pfad bisher nur
+per `config` geprüft (Ersatz der Version greift), erster echter Lauf in der
+nächsten Alpha-Runde.
