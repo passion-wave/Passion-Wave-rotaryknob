@@ -220,6 +220,16 @@ script:
             case Input::Library:
               if (orbit::display.media_ready()) id(ui_next_open_media_picker).execute();
               break;
+            case Input::Cover:
+              // Music Assistant: the V4 full-screen cover; Sonos Direkt has
+              // none, its screensaver shows the cover (Orbit standby).
+              if (current == Page::Media) {
+                if (id(dual_mcu_ha_bridge_enabled) && id(media_cover_ready))
+                  id(show_media_cover_page).execute();
+                else
+                  id(show_weather_screensaver).execute();
+              }
+              break;
             case Input::Extra:
               if (current == Page::Light && !profile.buddy())
                 ui_next::framework.orbit_action(Action::LIGHT_PRESETS);

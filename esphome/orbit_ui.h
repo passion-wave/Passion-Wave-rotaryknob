@@ -32,6 +32,7 @@ enum class Input {
   None, Open, Back, Toggle, Extra, Library, Previous, Next, LightTarget,
   Brightness, Kelvin, Timer, TimerReset, Alarm, Radar, Photos, House, Settings,
   Profiles, FocusPrevious, FocusNext, Avatars, ChooseAvatar,
+  Cover,  // beta.4: the small cover on the media page opens the full-screen cover
 };
 
 struct Forecast {
@@ -316,6 +317,8 @@ class Display {
         if (near(92, 212, 32)) return Input::Previous;
         if (near(268, 212, 32)) return Input::Next;
         if (near(255, controls_y, 32)) return Input::Extra;
+        if (this->media_ready_ && !this->title_.empty() && this->has_cover() && near(180, 58, 40))
+          return Input::Cover;
         return Input::None;
       }
       case Page::Weather:
