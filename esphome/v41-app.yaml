@@ -41,6 +41,11 @@ esphome:
     - priority: -220
       then:
         - lambda: |-
+            if (!id(pw_haptic_default_restored)) {
+              id(pw_haptic_default_restored) = true;
+              id(haptic_enabled) = true;
+              ESP_LOGW("pw41", "rotation vibration switched on once (beta.4 restart fix)");
+            }
             auto &s = pw_catalog::settings;
             // A V4 knob updated over the air has no 4.1 settings yet: it was
             // set up with Home Assistant, so it keeps that way (not saved, so
@@ -217,6 +222,13 @@ text_sensor:
     entity_category: diagnostic
 
 globals:
+  # beta.4: up to beta.3 the "scrollwheel Vibration" switch (restore_mode
+  # ALWAYS_OFF) stored "off" at every start. Once per knob the vibration is
+  # switched on again (its default); from then on the setting is kept.
+  - id: pw_haptic_default_restored
+    type: bool
+    restore_value: true
+    initial_value: 'false'
   - id: pw_catalog_seeded_version
     type: uint32_t
     restore_value: false
