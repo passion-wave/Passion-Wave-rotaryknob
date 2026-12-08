@@ -17,6 +17,7 @@ esphome:
     - pw_sonos_protocol.h
     - pw_sonos.h
     - pw_cover.h
+    - pw_cover_url.h
     - pw_carousel_core.h
     - pw_carousel.h
     - pw_web_ui.h
@@ -557,15 +558,36 @@ interval:
             }
           }
 
-          // 3. Cover for Orbit (media page and screensaver). Sonos Direkt:
-          // decoded by pw_cover on core 0; Music Assistant: the Bridge route
-          // with online_image as in V4.
-          if (sonos) {
+          // 3. Cover for Orbit (media page and screensaver) and the
+          // full-screen cover, decoded by pw_cover on core 0 in both modes.
+          // 4.1 beta.4: Music Assistant covers no longer take the Bridge
+          // route (UART stop-and-wait, 7 s for a 512 px cover, then rejected
+          // by the internal-heap check: code 13, no cover at all). The S3
+          // downloads them itself, internet images as small JPEGs via weserv.
+          if (!sonos) {
+            const std::string &url = id(media_cover_url_cache);
+            pw_cover::fetcher.want(url.empty() ? std::string()
+                                               : pw_cover_url::thumbnail(url, pw_cover::LARGE, 1024));
+          }
+          {
             static std::shared_ptr<const pw_cover::Frame> shown;
             auto frame = pw_cover::fetcher.frame();
-            if (frame != shown) {
+            if (frame != shown && media_cover_image_widget != nullptr &&
+                media_page_cover_image_widget != nullptr) {
               orbit::display.cover(frame ? &frame->small : nullptr, frame ? &frame->large : nullptr,
                                    frame ? frame->url : std::string());
+              // The full-screen cover follows before the old pixels go.
+              pw_cover::shown_large = frame ? &frame->large : nullptr;
+              pw_cover::shown_small = frame ? &frame->small : nullptr;
+              if (frame) {
+                lv_image_set_src(media_cover_image_widget, &frame->large);
+                lv_image_set_src(media_page_cover_image_widget, &frame->small);
+              } else {
+                lv_obj_add_flag(media_cover_image_widget, LV_OBJ_FLAG_HIDDEN);
+                lv_image_set_src(media_cover_image_widget, static_cast<const void *>(nullptr));
+                lv_obj_add_flag(media_page_cover_image_widget, LV_OBJ_FLAG_HIDDEN);
+                lv_image_set_src(media_page_cover_image_widget, static_cast<const void *>(nullptr));
+              }
               // Orbit no longer points at the old frame: drop LVGL's cache
               // entries before the pixels are freed.
               if (shown) {
@@ -574,11 +596,18 @@ interval:
               }
               shown = frame;
             }
-          } else {
-            orbit::display.cover(
-              id(media_page_cover_ready) ? id(media_page_cover_image).get_lv_image_dsc() : nullptr,
-              id(media_cover_ready) ? id(media_cover_image).get_lv_image_dsc() : nullptr,
-              id(media_page_cover_loaded_url) + "|" + id(media_full_cover_loaded_url));
+            // The V4 flags drive the full-screen cover, the cover tap and
+            // the cover screensaver.
+            const bool ready = frame != nullptr;
+            if (id(media_cover_ready) != ready || id(media_page_cover_ready) != ready) {
+              id(media_cover_ready) = ready;
+              id(media_page_cover_ready) = ready;
+              id(media_page_cover_loaded_url) = ready ? frame->url : std::string();
+              id(media_full_cover_loaded_url) = id(media_page_cover_loaded_url);
+              id(media_cover_update_pending) = false;
+              id(media_ui_dirty) = true;
+              id(refresh_media_ui_if_needed).execute();
+            }
           }
 
           // 4. Sonos speaker state -> the globals the bridge writes in V4.

@@ -5485,6 +5485,13 @@ script:
     mode: restart
     then:
       - lambda: |-
+          // 4.1 beta.4: covers are downloaded and decoded on the S3 itself
+          // (pw_cover, v41-app.yaml). The Bridge/UART route below stays for
+          // reference but no longer runs: it needed 7 s for a 512 px cover
+          // and then failed the internal-heap check (code 13).
+          id(media_cover_update_pending) = false;
+          id(media_cover_pipeline_state) = 0;
+          return;
           const uint32_t now = millis();
           // Internal RAM plus PSRAM: with CONFIG_SPIRAM_USE_CAPS_ALLOC the
           // default heap is internal only (~40 KB) and would block every
@@ -7157,7 +7164,11 @@ script:
           set_visible(media_list_hint_label, false);
           if (media_page_cover_image_widget != nullptr && media_page_cover_fallback != nullptr) {
             if (id(media_page_cover_ready)) {
-              lv_img_set_src(media_page_cover_image_widget, id(media_page_cover_image));
+              if (pw_cover::shown_small != nullptr) {
+                lv_image_set_src(media_page_cover_image_widget, pw_cover::shown_small);
+              } else {
+                lv_img_set_src(media_page_cover_image_widget, id(media_page_cover_image));
+              }
               lv_obj_clear_flag(media_page_cover_image_widget, LV_OBJ_FLAG_HIDDEN);
               lv_obj_add_flag(media_page_cover_fallback, LV_OBJ_FLAG_HIDDEN);
               lv_obj_invalidate(media_page_cover_image_widget);
@@ -7202,13 +7213,13 @@ script:
           };
           const int volume_pct = clamp_int(static_cast<int>(roundf(id(display_volume_level) * 100.0f)), 0, 100);
           if (id(media_cover_volume_arc) != nullptr) {
-            lv_arc_set_value(id(media_cover_volume_arc), volume_pct);
+            orbit::display.cover_volume(volume_pct);
             const bool show_volume =
               id(media_cover_volume_overlay_until_ms) != 0 &&
               millis() < id(media_cover_volume_overlay_until_ms);
             if (show_volume) {
               lv_obj_clear_flag(id(media_cover_volume_arc), LV_OBJ_FLAG_HIDDEN);
-              if (media_cover_volume_host != nullptr) lv_obj_move_foreground(media_cover_volume_host);
+              lv_obj_move_foreground(id(media_cover_volume_arc));
             } else {
               lv_obj_add_flag(id(media_cover_volume_arc), LV_OBJ_FLAG_HIDDEN);
             }
@@ -7221,7 +7232,16 @@ script:
           lv_label_set_text(media_cover_title_label, cover_title.c_str());
           lv_label_set_text(media_cover_artist_label, cover_subtitle.c_str());
           if (id(media_cover_ready)) {
-            lv_img_set_src(media_cover_image_widget, id(media_cover_image));
+            if (pw_cover::shown_large != nullptr) {
+              lv_image_set_src(media_cover_image_widget, pw_cover::shown_large);
+            } else {
+              lv_img_set_src(media_cover_image_widget, id(media_cover_image));
+            }
+            // 4.1 beta.4: fill the whole round panel. Non-square or small
+            // covers (station logos) used to keep their own size and left
+            // bars at the sides; COVER scales and crops them to 368x368.
+            lv_obj_set_size(media_cover_image_widget, 368, 368);
+            lv_image_set_inner_align(media_cover_image_widget, LV_IMAGE_ALIGN_COVER);
             lv_obj_clear_flag(media_cover_image_widget, LV_OBJ_FLAG_HIDDEN);
             lv_obj_invalidate(media_cover_image_widget);
             lv_obj_add_flag(media_cover_icon_label, LV_OBJ_FLAG_HIDDEN);
@@ -8788,7 +8808,7 @@ script:
             lv_arc_set_value(id(media_ring_arc), volume_pct);
           }
           if (id(media_cover_volume_arc) != nullptr) {
-            lv_arc_set_value(id(media_cover_volume_arc), volume_pct);
+            orbit::display.cover_volume(volume_pct);
           }
   - id: media_volume_down
     mode: restart
@@ -10818,7 +10838,7 @@ interval:
               if (id(media_ring_arc) != nullptr)
                 lv_arc_set_value(id(media_ring_arc), volume_pct);
               if (id(media_cover_volume_arc) != nullptr)
-                lv_arc_set_value(id(media_cover_volume_arc), volume_pct);
+                orbit::display.cover_volume(volume_pct);
               // Dispatch only after the changed pixels have been submitted
               // to LVGL. The network path never gates local feedback.
               if (!orbit::display.built()) id(media_sync_remote).execute();
@@ -14700,29 +14720,12 @@ lvgl:
               lv_obj_clear_flag(media_cover_volume_host, LV_OBJ_FLAG_CLICKABLE);
             }
             if (id(media_cover_volume_arc) == nullptr && media_cover_volume_host != nullptr) {
-              auto *arc = lv_arc_create(media_cover_volume_host);
-              lv_obj_set_size(arc, 356, 356);
-              lv_obj_center(arc);
-              lv_obj_remove_style(arc, nullptr, LV_PART_SCROLLBAR);
-              lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-              lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_pad_all(arc, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_color(arc, lv_color_hex(0x111827), LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_opa(arc, LV_OPA_80, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_width(arc, 9, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_color(arc, lv_color_hex(0xEC4899), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_width(arc, 9, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-              lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-              lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB | LV_STATE_DEFAULT);
-              lv_arc_set_range(arc, 0, 100);
-              lv_arc_set_rotation(arc, 106);
-              lv_arc_set_bg_angles(arc, 0, 159);
-              lv_arc_set_mode(arc, LV_ARC_MODE_NORMAL);
-              lv_arc_set_value(arc, static_cast<int>(roundf(id(display_volume_level) * 100.0f)));
-              lv_obj_add_flag(arc, LV_OBJ_FLAG_HIDDEN);
-              id(media_cover_volume_arc) = arc;
+              // 4.1 beta.4: the Orbit media page's own volume indicator, so
+              // the cover shows the active theme's slider instead of a
+              // separate pink arc.
+              id(media_cover_volume_arc) =
+                orbit::display.build_cover_volume(lv_obj_get_parent(media_cover_volume_host));
+              orbit::display.cover_volume(static_cast<int>(roundf(id(display_volume_level) * 100.0f)));
             }
             id(media_ui_dirty) = true;
         - script.execute: refresh_control_ui

@@ -201,7 +201,18 @@ class Fetcher {
       }
       if (url.empty()) continue;
       size_t size = 0;
-      uint8_t *jpeg = this->download_(url, &size);
+      uint8_t *jpeg = nullptr;
+      // 4.1 beta.4: Music Assistant covers come this way too; a busy image
+      // proxy or a Wi-Fi hiccup must not leave the track without a cover
+      // until the next song. Up to three tries while the URL stays wanted.
+      for (int attempt = 0; attempt < 3 && jpeg == nullptr; attempt++) {
+        if (attempt > 0) {
+          vTaskDelay(pdMS_TO_TICKS(2000 * attempt));
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          if (this->want_ != url) break;
+        }
+        jpeg = this->download_(url, &size);
+      }
       if (jpeg == nullptr) continue;  // keep the previous picture
       std::shared_ptr<Frame> frame = this->decode_(jpeg, size);
       heap_caps_free(jpeg);
@@ -325,5 +336,10 @@ class Fetcher {
 };
 
 inline Fetcher fetcher;
+
+// Loop thread: the full-screen cover (page 6) shows this 368 px frame; set
+// together with Orbit's cover in v41-app.yaml, nullptr while none.
+inline const lv_image_dsc_t *shown_large = nullptr;
+inline const lv_image_dsc_t *shown_small = nullptr;
 
 }  // namespace pw_cover

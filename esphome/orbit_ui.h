@@ -413,6 +413,28 @@ class Display {
   // there (TurnPilot benchmark) instead of leaving it.
   bool standby_cover_skips() const { return this->has_cover() && !this->title_.empty() && this->skip_enabled_; }
 
+  // 4.1 beta.4: the full-screen cover shows the volume with the media page's
+  // own indicator, so it looks exactly like the active theme's slider.
+  lv_obj_t *build_cover_volume(lv_obj_t *parent) {
+    if (this->cover_volume_) return this->cover_volume_;
+    auto *object = lv_obj_create(parent);
+    lv_obj_remove_style_all(object);
+    lv_obj_set_size(object, 360, 360);
+    lv_obj_set_pos(object, 0, 0);
+    lv_obj_clear_flag(object, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(object, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(object, &Display::cover_volume_event, LV_EVENT_DRAW_MAIN, this);
+    lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
+    this->cover_volume_ = object;
+    return object;
+  }
+  void cover_volume(int volume) {
+    if (this->cover_volume_value_ == volume) return;
+    this->cover_volume_value_ = volume;
+    if (this->cover_volume_ && !lv_obj_has_flag(this->cover_volume_, LV_OBJ_FLAG_HIDDEN))
+      lv_obj_invalidate(this->cover_volume_);
+  }
+
   void media_volume(int volume) {
     if (this->volume_ == volume) return;
     this->volume_ = volume;
@@ -523,6 +545,8 @@ class Display {
   static constexpr int avatar_row(size_t index) { return index < 2 ? 133 : 226; }
 
   lv_obj_t *object_{nullptr};
+  lv_obj_t *cover_volume_{nullptr};
+  int cover_volume_value_{0};
   std::array<Typography, 5> type_{};
   std::array<const lv_image_dsc_t *, 2> walls_{};
   const lv_image_dsc_t *sheen_{nullptr};
@@ -1406,6 +1430,15 @@ class Display {
     }
   }
 
+  static void cover_volume_event(lv_event_t *event) {
+    auto *display = static_cast<Display *>(lv_event_get_user_data(event));
+    lv_area_t coords;
+    lv_obj_get_coords(display->cover_volume_, &coords);
+    Draw draw{lv_event_get_layer(event), coords.x1, coords.y1, LV_OPA_COVER};
+    draw.screen = Page::Media;
+    draw.value = display->cover_volume_value_ / 100.0f;
+    display->indicator(draw, display->col().media, true, true, false);
+  }
   static void draw_event(lv_event_t *event) {
     auto *display = static_cast<Display *>(lv_event_get_user_data(event));
     lv_area_t coords;
