@@ -1568,7 +1568,7 @@ class Display {
     const auto &color = this->col();
     char value[8];
     snprintf(value, sizeof(value), "%d %%", info.battery);
-    this->text(draw, value, center, 342, this->type().caption, info.battery <= 15 ? color.crit : color.fg3, 80);
+    this->text(draw, value, center, 336, this->type().caption, info.battery <= 15 ? color.crit : color.fg3, 80);
   }
 
   void profile_screen(Draw draw) const {

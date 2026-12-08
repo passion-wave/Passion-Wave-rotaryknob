@@ -275,14 +275,30 @@ struct Settings {
   }
 
   bool save() {
-    std::string text = "{\"mode\":\"" + std::string(this->mode_name()) + "\",\"speaker_uuid\":\"" +
-                       json_escape(this->speaker_uuid) + "\",\"speaker_name\":\"" + json_escape(this->speaker_name) +
-                       "\",\"sn\":" + std::to_string(this->spotify_sn) + ",\"pin_hash\":\"" + this->pin_hash +
-                       "\",\"pin_salt\":\"" + this->pin_salt + "\",\"recovery_hash\":\"" + this->recovery_hash +
-                       "\",\"recovery_salt\":\"" + this->recovery_salt + "\",\"spotify_client_id\":\"" +
-                       json_escape(this->spotify_client_id) + "\",\"weather_place\":\"" +
-                       json_escape(this->weather_place) + "\",\"weather_lat\":" + coordinate_(this->weather_lat) +
-                       ",\"weather_lon\":" + coordinate_(this->weather_lon) + "}";
+    // Also runs on the web server task (4 KB stack): short statements only,
+    // see Handler::status_() in pw_web.h.
+    std::string text;
+    text.reserve(512);
+    const auto field = [&text](const char *key, const std::string &value, bool quoted) {
+      text += text.empty() ? "{\"" : ",\"";
+      text += key;
+      text += quoted ? "\":\"" : "\":";
+      text += value;
+      if (quoted) text += '"';
+    };
+    field("mode", this->mode_name(), true);
+    field("speaker_uuid", json_escape(this->speaker_uuid), true);
+    field("speaker_name", json_escape(this->speaker_name), true);
+    field("sn", std::to_string(this->spotify_sn), false);
+    field("pin_hash", this->pin_hash, true);
+    field("pin_salt", this->pin_salt, true);
+    field("recovery_hash", this->recovery_hash, true);
+    field("recovery_salt", this->recovery_salt, true);
+    field("spotify_client_id", json_escape(this->spotify_client_id), true);
+    field("weather_place", json_escape(this->weather_place), true);
+    field("weather_lat", coordinate_(this->weather_lat), false);
+    field("weather_lon", coordinate_(this->weather_lon), false);
+    text += '}';
     this->version++;
     this->saved = true;
     return nvs_write("settings", text.data(), text.size());

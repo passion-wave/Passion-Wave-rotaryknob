@@ -329,37 +329,80 @@ class Handler : public AsyncWebHandler {
     this->send_(req, 200, "{\"token\":\"" + this->issue_token_() + "\",\"recovery\":\"" + fresh + "\"}");
   }
 
+  // Runs on the web server task (ESPHome web_server_idf: 4096 + 256 bytes of
+  // stack). Build the JSON in short statements: every temporary std::string
+  // of one full-expression lives until its end, and GCC reserves all of their
+  // slots when the function is entered. beta.5 alpha dev7-dev14 grew the old
+  // single expression by ten fields and overflowed that stack on the first
+  // /api/status request (rollback after every OTA).
   std::string status_(bool authed) {
     std::lock_guard<std::mutex> lock(this->mutex_);
     using pw_catalog::json_escape;
-    std::string out = "{\"name\":\"" + json_escape(this->live_.name) + "\",\"firmware\":\"" +
-                      json_escape(this->live_.firmware) + "\",\"pin_set\":" + (settings.pin_hash.empty() ? "false" : "true") +
-                      ",\"recovery_set\":" + (settings.recovery_hash.empty() ? "false" : "true") +
-                      ",\"authed\":" + (authed ? "true" : "false") + ",\"docs\":\"" + DOCS_URL + "\"";
+    std::string out;
+    out.reserve(authed ? 1024 : 192);
+    const auto text = [&out](const char *key, const std::string &value) {
+      out += ",\"";
+      out += key;
+      out += "\":\"";
+      out += json_escape(value);
+      out += '"';
+    };
+    const auto raw = [&out](const char *key, const std::string &value) {
+      out += ",\"";
+      out += key;
+      out += "\":";
+      out += value;
+    };
+    const auto flag = [&raw](const char *key, bool value) { raw(key, value ? "true" : "false"); };
+    const auto number = [&raw](const char *key, long value) { raw(key, std::to_string(value)); };
+    out += "{\"name\":\"";
+    out += json_escape(this->live_.name);
+    out += '"';
+    text("firmware", this->live_.firmware);
+    flag("pin_set", !settings.pin_hash.empty());
+    flag("recovery_set", !settings.recovery_hash.empty());
+    flag("authed", authed);
+    text("docs", DOCS_URL);
     if (authed) {
       const auto snap = pw_sonos::client.snapshot();
-      out += ",\"mode\":\"" + std::string(settings.mode_name()) + "\",\"configured\":" +
-             (settings.configured() ? "true" : "false") + ",\"speaker\":{\"uuid\":\"" + json_escape(settings.speaker_uuid) +
-             "\",\"name\":\"" + json_escape(settings.speaker_name) + "\",\"reachable\":" +
-             (snap.reachable ? "true" : "false") + "},\"sn\":" + std::to_string(settings.spotify_sn) +
-             ",\"learned_sn\":" + std::to_string(snap.learned_sn) + ",\"playing\":\"" + json_escape(snap.title) +
-             "\",\"state\":\"" + json_escape(snap.transport_state) + "\",\"spotify_client_id\":\"" +
-             json_escape(settings.spotify_client_id) + "\",\"catalog\":" + std::to_string(store.size()) +
-             ",\"ip\":\"" + this->live_.ip + "\",\"ha\":\"" + json_escape(this->live_.ha) + "\",\"bridge\":" +
-             (this->live_.bridge ? "true" : "false") + ",\"update\":{\"latest\":\"" + json_escape(this->live_.latest) +
-             "\",\"state\":\"" + json_escape(this->live_.update_state) + "\",\"progress\":" +
-             std::to_string(this->live_.update_progress) + "},\"theme\":" + std::to_string(this->live_.theme) +
-             ",\"turn\":" + std::to_string(this->live_.turn) + ",\"dim_usb\":" + std::to_string(this->live_.dim_usb) +
-             ",\"integration\":\"" + json_escape(this->live_.integration) + "\"" +
-             ",\"weather_place\":\"" + json_escape(settings.weather_place) + "\"" +
-             ",\"weather_status\":\"" + json_escape(this->live_.weather) + "\"" +
-             ",\"haptic\":" + std::to_string(this->live_.haptic) +
-             ",\"rotary_effect\":" + std::to_string(this->live_.rotary_effect) +
-             ",\"timer_effect\":" + std::to_string(this->live_.timer_effect) +
-             ",\"screensaver\":" + std::to_string(this->live_.screensaver) +
-             ",\"keep_awake\":" + std::to_string(this->live_.keep_awake);
+      text("mode", settings.mode_name());
+      flag("configured", settings.configured());
+      out += ",\"speaker\":{\"uuid\":\"";
+      out += json_escape(settings.speaker_uuid);
+      out += "\",\"name\":\"";
+      out += json_escape(settings.speaker_name);
+      out += "\",\"reachable\":";
+      out += snap.reachable ? "true}" : "false}";
+      number("sn", settings.spotify_sn);
+      number("learned_sn", snap.learned_sn);
+      text("playing", snap.title);
+      text("state", snap.transport_state);
+      text("spotify_client_id", settings.spotify_client_id);
+      number("catalog", static_cast<long>(store.size()));
+      text("ip", this->live_.ip);
+      text("ha", this->live_.ha);
+      flag("bridge", this->live_.bridge);
+      out += ",\"update\":{\"latest\":\"";
+      out += json_escape(this->live_.latest);
+      out += "\",\"state\":\"";
+      out += json_escape(this->live_.update_state);
+      out += "\",\"progress\":";
+      out += std::to_string(this->live_.update_progress);
+      out += '}';
+      number("theme", this->live_.theme);
+      number("turn", this->live_.turn);
+      number("dim_usb", this->live_.dim_usb);
+      text("integration", this->live_.integration);
+      text("weather_place", settings.weather_place);
+      text("weather_status", this->live_.weather);
+      number("haptic", this->live_.haptic);
+      number("rotary_effect", this->live_.rotary_effect);
+      number("timer_effect", this->live_.timer_effect);
+      number("screensaver", this->live_.screensaver);
+      number("keep_awake", this->live_.keep_awake);
     }
-    return out + "}";
+    out += '}';
+    return out;
   }
 
   // The scan needs more stack than the web server task has (it crashed there):

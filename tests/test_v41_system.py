@@ -1,6 +1,7 @@
 """4.1 beta.5 regressions: System page, HA-only pages, battery, web settings."""
 
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).parents[1]
@@ -25,7 +26,11 @@ class SystemPageTest(unittest.TestCase):
 
     def test_battery_caption_only_without_charger(self) -> None:
         self.assertIn("if (info.battery < 0 || info.charging) return;", ORBIT)
-        self.assertIn("this->text(draw, value, center, 342", ORBIT)
+        # beta.5 alpha: y=342 lay outside text_radius (172) and Orbit
+        # skipped the caption: never visible. Keep it inside the circle.
+        y = int(re.search(r"this->text\(draw, value, center, (\d+), this->type\(\)\.caption, info\.battery", ORBIT).group(1))
+        self.assertLess(y + 12 - 180, 172)
+        self.assertGreater(y, 325)  # below the Zurück plate (283-325)
 
 
 class HomeAssistantOnlyTest(unittest.TestCase):
