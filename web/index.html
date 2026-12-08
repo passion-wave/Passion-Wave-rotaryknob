@@ -154,12 +154,22 @@ a{color:var(--accent)}
   </div>
   <div class="card">
     <h2>Display</h2>
-    <p class="sub">Display dimmen am Netzteil nach</p>
+    <p class="sub">Helligkeit <b id="brightVal"></b></p>
+    <input id="bright" type="range" min="30" max="100" step="10" style="width:100%">
+    <p class="sub" style="margin-top:14px">Display dimmen im Akkubetrieb nach</p>
+    <select id="dimBat"><option value="15">15 Sekunden</option><option value="30">30 Sekunden</option><option value="60">1 Minute</option><option value="120">2 Minuten</option></select>
+    <p class="sub" style="margin-top:14px">Display dimmen am Netzteil nach</p>
     <select id="dimUsb"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="30">30 Minuten</option><option value="60">1 Stunde</option><option value="0">nie</option></select>
     <p class="sub" style="margin-top:14px">Bildschirmschoner nach</p>
     <select id="saver"><option value="10">10 Sekunden</option><option value="30">30 Sekunden</option><option value="60">1 Minute</option><option value="120">2 Minuten</option><option value="300">5 Minuten</option><option value="600">10 Minuten</option></select>
     <p class="sub" style="margin-top:14px">Wach halten (Display und Akku-Schlaf aus, für Tests)</p>
     <div class="seg" id="awakeSeg"><button data-awake="1">An</button><button data-awake="0">Aus</button></div>
+  </div>
+  <div class="card" id="alarmCard">
+    <h2>Timer und Wecker</h2>
+    <p class="sub" id="alarmHint"></p>
+    <p class="sub">Am Lautsprecher hören (Lautstärke)</p>
+    <select id="alarmVol"><option value="0">Aus: nur am Knob</option><option value="10">10 %</option><option value="20">20 %</option><option value="30">30 %</option><option value="40">40 %</option><option value="50">50 %</option></select>
   </div>
   <div class="card" id="weatherCard">
     <h2>Wetter</h2>
@@ -234,8 +244,11 @@ $('#pinBtn').onclick=async()=>{
 };
 $('#pin').onkeydown=e=>{if(e.key==='Enter')$('#pinBtn').click()};
 
+let FW='';
 async function load(){
   S=await (await fetch('/api/status',{headers:{'X-PW-Token':token}})).json();
+  // beta.5: a tab left open across a firmware update loads the new page.
+  if(FW&&S.firmware&&S.firmware!==FW){location.reload();return}FW=S.firmware||FW;
   $('#name').textContent='Passion Wave';$('#fw').textContent=(S.name||'')+' · '+(S.firmware||'');
   $('#docs').href=S.docs;$('#docsSpotify').href=S.docs+'spotify/';
   if(!S.pin_set||!S.authed)return showLogin();
@@ -275,6 +288,11 @@ function render(){
   $$('#hapticSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.haptic)===S.haptic));
   $$('#awakeSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.awake)===S.keep_awake));
   for(const [id,key] of [['#rotEffect','rotary_effect'],['#timerEffect','timer_effect']])if(S[key]>0&&document.activeElement!==$(id))$(id).value=S[key];
+  // beta.5 (test 3): brightness, dimming on battery, timer/alarm on the speaker.
+  if(S.brightness>0&&document.activeElement!==$('#bright')){$('#bright').value=S.brightness;$('#brightVal').textContent=S.brightness+' %'}
+  for(const [id,key,unit] of [['#dimBat','dim_battery',' Sekunden'],['#alarmVol','alarm_volume',' %']])if(S[key]>=0&&document.activeElement!==$(id)){if(![...$(id).options].some(o=>Number(o.value)===S[key]))$(id).add(new Option(S[key]+unit,S[key]));$(id).value=String(S[key])}
+  $('#alarmVol').disabled=sonos;$('#alarmCard').style.opacity=sonos?.45:1;
+  $('#alarmHint').textContent=sonos?'Nur mit Home Assistant (Modus Music Assistant): in Sonos Direkt klingelt der Knob selbst.':'Ein ablaufender Timer oder Wecker klingelt zusätzlich am Lautsprecher.';
   if(S.screensaver>0&&document.activeElement!==$('#saver')){if(![...$('#saver').options].some(o=>Number(o.value)===S.screensaver))$('#saver').add(new Option(S.screensaver+' Sekunden',S.screensaver));$('#saver').value=String(S.screensaver)}
   // beta.5: Radar, House and Photos come from Home Assistant: greyed out in
   // Sonos Direkt (hidden on the knob there), with one sentence why.
@@ -284,7 +302,9 @@ function render(){
   $('#weatherSearch').style.opacity=sonos?1:.45;$('#placeQ').disabled=$('#placeBtn').disabled=!sonos;
   $('#weatherText').textContent=sonos?(S.weather_place?`Ort: ${S.weather_place}${S.weather_status?' · '+S.weather_status:''}`:'Noch kein Ort gewählt: suche deinen Ort für die Wetterseite.'):'Kommt aus Home Assistant (Wetter-Entität). Eigener Ort nur in Sonos Direkt.';
   $('#haHint').textContent=sonos?'Nur mit Home Assistant (Modus Music Assistant): in Sonos Direkt auf dem Knob ausgeblendet.':'Aktiv über Home Assistant.';
-  $('#devText').textContent=`Adresse: http://${S.ip}/ · Einträge: ${S.catalog}/100`;
+  // beta.5 (test 3, B4): how the knob started last, so a deep sleep shows.
+  const BOOT={deepsleep:'aus dem Tiefschlaf geweckt',poweron:'eingeschaltet',software:'neu gestartet',external:'neu gestartet'};
+  $('#devText').textContent=`Adresse: http://${S.ip}/ · Einträge: ${S.catalog}/100`+(S.boot?` · Letzter Start: ${BOOT[S.boot]||S.boot}`:'');
   spotifyHint();
 }
 // "4.1.0-beta.5+dev3" -> comparable number; alpha < beta < rc < release.
@@ -306,8 +326,12 @@ function renderCatalog(c){
   $('#kindPanel').style.setProperty('--k',color);
   const list=items.map((it,i)=>[it,i]).filter(([it])=>group(it)===kindSel);
   $('#catalogEmpty').textContent=EMPTY[kindSel];
-  $('#catalogEmpty').classList.toggle('hidden',list.length>0);
-  $('#catalog').innerHTML=list.map(([it,i],j)=>`<li data-id="${esc(it.id)}" data-prev="${j?list[j-1][1]-i:0}"><div class="cover"${cover(it.cover)}></div><div class="grow"><div class="title">${esc(it.title)}</div><div class="sub">${KIND[it.kind]||(it.id.startsWith('ma:')?'Music Assistant':'Spotify-Playlist')}${it.routes===2?'<span class="tag">nur Music Assistant</span>':''}</div></div>
+  // beta.5: Sonos Direkt plays no Music Assistant entries: say so instead of
+  // leaving the knob list empty without a reason.
+  const maOnly=S.mode==='sonos'&&list.length>0&&list.every(([it])=>it.routes===2||it.id.startsWith('ma:'));
+  if(maOnly)$('#catalogEmpty').textContent='Diese Einträge laufen nur mit Music Assistant. Für Sonos Direkt unten Spotify-Links oder Sender freigeben.';
+  $('#catalogEmpty').classList.toggle('hidden',list.length>0&&!maOnly);
+  $('#catalog').innerHTML=list.map(([it,i],j)=>`<li data-id="${esc(it.id)}" data-prev="${j?list[j-1][1]-i:0}"><div class="cover"${cover(it.cover)}></div><div class="grow"><div class="title">${esc(it.title)}</div><div class="sub">${KIND[it.kind]||(it.id.startsWith('ma:')?'Music Assistant':'Spotify-Playlist')}${it.routes===2||it.id.startsWith('ma:')?'<span class="tag">nur Music Assistant</span>':''}</div></div>
   <button class="icon" data-act="play" title="Abspielen">▶</button><button class="icon" data-act="up" title="Nach oben" ${j?'':'disabled'}>↑</button><button class="icon" data-act="remove" title="Entfernen">✕</button></li>`).join('');
   render();
 }
@@ -350,9 +374,12 @@ $('#results').onclick=async e=>{
 };
 const RB=['de1','de2','at1','nl1'].map(h=>`https://${h}.api.radio-browser.info`);
 async function radioSearch(q){
+  // beta.5: a stream address works without the directory.
+  if(/^https?:\/\/\S+$/i.test(q)){const name=prompt('Wie soll der Sender heißen?')||'';if(!name)return showResults([]);
+    return showResults([{id:q,title:name.slice(0,80),stream:q,cover:'',info:'Eigene Stream-Adresse'}])}
   let data=null;
   for(const base of RB){try{const r=await fetch(`${base}/json/stations/search?name=${encodeURIComponent(q)}&limit=25&hidebroken=true&order=clickcount&reverse=true`);if(r.ok){data=await r.json();break}}catch(e){}}
-  if(!data)throw new Error('Radio-Verzeichnis nicht erreichbar');
+  if(!data)throw new Error('Radio-Verzeichnis (radio-browser.info) gerade gestört. Später erneut suchen oder die Stream-Adresse (http…) einfügen.');
   showResults(data.filter(s=>/^(MP3|AAC|AAC\+)$/i.test(s.codec)&&/^https?:\/\//.test(s.url_resolved||s.url)).slice(0,15).map(s=>({id:'radio:rb:'+s.stationuuid,title:s.name.trim(),stream:s.url_resolved||s.url,cover:/^https?:\/\//.test(s.favicon)?s.favicon:'',info:[s.country,s.codec,s.bitrate?s.bitrate+' kbit/s':''].filter(Boolean).join(' · ')})));
 }
 function spotifyLink(q){const m=q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?|spotify:)(playlist|album|track)[\/:]([0-9A-Za-z]{22})/);return m?`spotify:${m[1]}:${m[2]}`:''}
@@ -413,6 +440,10 @@ $('#awakeSeg').onclick=e=>{const b=e.target.closest('button');if(b)setDevice({ke
 $('#rotEffect').onchange=e=>setDevice({rotary_effect:Math.min(123,Math.max(1,Number(e.target.value)||1))});
 $('#timerEffect').onchange=e=>setDevice({timer_effect:Math.min(123,Math.max(1,Number(e.target.value)||1))});
 $('#saver').onchange=e=>setDevice({screensaver:Number(e.target.value)});
+$('#bright').oninput=e=>{$('#brightVal').textContent=e.target.value+' %'};
+$('#bright').onchange=e=>setDevice({brightness:Number(e.target.value)});
+$('#dimBat').onchange=e=>setDevice({dim_battery:Number(e.target.value)});
+$('#alarmVol').onchange=e=>setDevice({alarm_volume:Number(e.target.value)});
 $('#dimUsb').onchange=async e=>{try{await api('settings',{dim_usb:Number(e.target.value)});S.dim_usb=Number(e.target.value);toast('Gespeichert')}catch(err){toast(msg(err))}};
 $('#favBtn').onclick=async()=>{const b=$('#favBtn');b.disabled=true;try{let r=await api('sonos/favorites',{});for(let i=0;i<30&&r.state==='running';i++){$('#favText').textContent=favText(r);await new Promise(f=>setTimeout(f,1000));r=await api('sonos/favorites')}$('#favText').textContent=favText(r);if(r.state==='done'){toast(r.added?'Favoriten übernommen':'Nichts Neues gefunden');renderCatalog(await api('catalog'))}}catch(e){toast(msg(e))}b.disabled=false};
 $('#learnBtn').onclick=async()=>{try{await api('sonos/learn',{});toast('Spotify-Konto übernommen');await load()}catch(e){toast(msg(e))}};

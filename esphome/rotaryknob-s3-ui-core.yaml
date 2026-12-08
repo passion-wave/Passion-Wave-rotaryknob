@@ -6,7 +6,7 @@ substitutions:
   friendly_name: "Passion Wave RotaryKnob"
   device_description: "ESP32S3-1.8-inch JC3636K518C"
   project_name: "passion-wave.rotaryknob"
-  project_version: "4.1.0-beta.4"
+  project_version: "4.1.0-beta.5"
   ui_next_enabled: "false"
   dual_mcu_ha_bridge_enabled: "true"
   # V3 has no direct S3 application-network fallback. The classic ESP32 owns
@@ -107,6 +107,9 @@ esphome:
     - priority: -100
       then:
         - lambda: |-
+            // beta.5 (HIL dev21): the restored duration is what the Time page
+            // shows and turns from; remaining is not restored (was 60).
+            id(timer_remaining_seconds) = std::clamp(id(timer_duration_seconds), 1, 5999);
             auto reset_reason_to_text = [](esp_reset_reason_t reason) -> const char * {
               switch (reason) {
                 case ESP_RST_POWERON: return "poweron";
@@ -1053,7 +1056,7 @@ globals:
     type: int
     restore_value: yes
     initial_value: '47'
-  # 4.1.0-beta.4: timer/alarm end. 0 = off, 1 = once, 2 = repeat until stopped.
+  # 4.1.0-beta.5: timer/alarm end. 0 = off, 1 = once, 2 = repeat until stopped.
   - id: alarm_vibration_mode
     type: int
     restore_value: yes
@@ -1091,10 +1094,16 @@ globals:
     type: bool
     restore_value: yes
     initial_value: 'false'
+  # beta.5 (test 3): dimming on battery after 1 minute without input.
   - id: display_dim_delay_seconds
     type: int
     restore_value: yes
-    initial_value: '15'
+    initial_value: '60'
+  # beta.5: brightness from the web interface, % of the theme's level.
+  - id: display_brightness_percent
+    type: int
+    restore_value: yes
+    initial_value: '100'
   # Dimming on the power supply (full battery): minutes without input,
   # 0 = never. Was a fixed 15 minutes up to 4.1 beta.2.
   - id: display_dim_usb_minutes
@@ -1110,10 +1119,11 @@ globals:
     type: int
     restore_value: yes
     initial_value: '10'
+  # beta.5: off 30 s after dimming (dimming now after 1 minute).
   - id: display_sleep_no_playback_seconds
     type: int
     restore_value: yes
-    initial_value: '60'
+    initial_value: '90'
   - id: display_sleep_playback_seconds
     type: int
     restore_value: yes
@@ -1717,6 +1727,12 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  # beta.5: the finger moved during this touch (largest distance so far), so
+  # the release is no tap even when the last reported point is near the start.
+  - id: touch_swipe_moved
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: touch_swipe_started_in_picker
     type: bool
     restore_value: no
@@ -1750,6 +1766,7 @@ touchscreen:
         id(touch_swipe_start_ms) = millis();
         id(touch_swipe_direction) = 0;
         id(touch_swipe_handled) = false;
+        id(touch_swipe_moved) = false;
         id(touch_swipe_started_sleeping) = id(display_sleeping);
         id(touch_swipe_started_in_picker) = id(media_picker_visible);
         if (id(ui_next_enabled) && !id(display_sleeping) &&
@@ -1773,6 +1790,7 @@ touchscreen:
         const int abs_dx = abs(dx);
         const int abs_dy = abs(dy);
         const uint32_t dt = millis() - id(touch_swipe_start_ms);
+        if (abs_dx >= 24 || abs_dy >= 24) id(touch_swipe_moved) = true;
         if (dt > 550) {
           return;
         }
@@ -1818,16 +1836,20 @@ touchscreen:
           id(handle_fast_touch_swipe).execute();
         }
         if (!recognized_swipe && pw_carousel::carousel.visible()) {
-          // Tap: start the shown track; on the playing one just close.
-          if (abs_dx < 40 && abs_dy < 40) pw_carousel::carousel.activate();
+          // Tap: start the shown track; on the playing one just close. A
+          // touch that moved is a failed swipe, never a selection (beta.5).
+          if (!id(touch_swipe_moved) && abs_dx < 40 && abs_dy < 40) pw_carousel::carousel.activate();
+          // beta.5: the full-screen cover stays; its own tap button must not
+          // take this release as "back to the media page".
+          id(touch_swipe_nav_suppress_until_ms) = millis() + 450;
           id(ui_last_activity_ms) = millis();
           id(touch_swipe_start_ms) = 0;
           return;
         }
         if (!recognized_swipe && orbit::display.visible() && !id(media_picker_visible) &&
             !ui_next::framework.modal_open()) {
-          const bool held = dt >= 600 && abs_dx <= 16 && abs_dy <= 16;
-          if (held || (abs_dx < 40 && abs_dy < 40)) {
+          const bool held = dt >= 600 && abs_dx <= 16 && abs_dy <= 16 && !id(touch_swipe_moved);
+          if (held || (!id(touch_swipe_moved) && abs_dx < 40 && abs_dy < 40)) {
             const auto action = held ? orbit::Input::Back :
               orbit::display.tap(id(touch_swipe_last_x), id(touch_swipe_last_y));
             id(orbit_touch).execute(static_cast<int>(action));
@@ -3721,6 +3743,9 @@ script:
             id(display_sleep_no_playback_seconds));
           id(display_sleep_playback_number).publish_state(
             id(display_sleep_playback_seconds));
+          // beta.5: was "unknown" in HA until first set (HIL dev20).
+          id(display_brightness_number).publish_state(
+            id(display_brightness_percent));
   - id: play_haptic_feedback
     mode: restart
     then:
@@ -8574,7 +8599,7 @@ script:
               int next = count;
               if (count == 0) {
                 const char *empty[] = {playlist.empty() ? "Wähle zuerst eine Playlist" : "Keine Titel verfügbar",
-                                       "Keine Playlists verfügbar", "Keine Sender verfügbar", "Keine Podcasts verfügbar"};
+                                       "Keine Playlists freigegeben", "Keine Sender freigegeben", "Keine Podcasts freigegeben"};
                 set_row(next++, loading ? "Wird geladen …" : empty[tab], false, false);
               }
               if (more && start + count == total && next < 16 && (count > 0 || !loading))
@@ -8771,10 +8796,40 @@ script:
                 id(publish_media_debug).execute(
                   request != 0 ? "esp_media_route_play_sent" : "esp_media_route_play_failed",
                   id(chosen_playlist_name), id(chosen_media_type), id(chosen_playlist_uri));
+      # beta.5 (test 3): with the 4.1 catalog the knob's list is not the HA
+      # library the Bridge indexes ("Sunset Chill" played another library
+      # entry at the same index). Home Assistant starts the catalog entry
+      # by its ID instead (carousel.py, "c:" request).
       - if:
           condition:
             lambda: |-
-              return !media_route::active() &&
+              return !media_route::active() && !pw_catalog::store.empty() &&
+                     pw_catalog::settings.mode == pw_catalog::Mode::MUSIC_ASSISTANT &&
+                     !id(chosen_playlist_uri).empty();
+          then:
+            - lambda: |-
+                std::string entry;
+                pw_catalog::store.for_each([&](const pw_catalog::Item &item) {
+                  if (entry.empty() && item.title == id(chosen_playlist_name) &&
+                      pw_catalog::play_uri(item, pw_catalog::ROUTE_MA) == id(chosen_playlist_uri))
+                    entry = item.id;
+                });
+                const bool connected = api::global_api_server != nullptr && api::global_api_server->is_connected();
+                static uint32_t seq = 0;
+                if (!entry.empty() && connected)
+                  id(pw_queue_request).publish_state("c:" + std::to_string(++seq) + ":" + entry);
+                id(media_selection_loading) = false;
+                if (entry.empty() || !connected) {
+                  id(media_selection_feedback_text) = connected ? "Titel nicht verfügbar" : "Home Assistant nicht verbunden";
+                  id(media_selection_feedback_until_ms) = millis() + 4000;
+                }
+                id(publish_media_debug).execute(
+                  !entry.empty() && connected ? "esp_media_catalog_play_sent" : "esp_media_catalog_play_failed",
+                  id(chosen_playlist_name), id(chosen_media_type), entry);
+      - if:
+          condition:
+            lambda: |-
+              return !media_route::active() && pw_catalog::store.empty() &&
                      id(dual_mcu_ha_bridge_enabled) &&
                      id(dual_mcu_ha_bridge_ready) &&
                      id(dual_mcu_ha_bridge_media_selection) &&
@@ -10029,6 +10084,7 @@ interval:
                 }}, id(orbit_glass_wall_night), id(orbit_glass_wall_day), id(orbit_glass_sheen),
                     {id(orbit_boy_blond), id(orbit_boy_brown), id(orbit_girl_blond), id(orbit_girl_brown)});
                 ui_next::framework.prepare_orbit(orbit_backing_page);
+                orbit::display.brightness(id(display_brightness_percent));  // beta.5
                 orbit::display.show(orbit::Page::Weather);
                 id(current_page) = 20;
                 id(ui_next_last_refresh_ms) = 0;
@@ -10487,6 +10543,12 @@ interval:
           }
 
           auto encoder_batch = ec1_pcnt::encoder.take();
+          #ifdef PW_TEST_INPUT
+          if (encoder_batch.pulse_count() == 0) {  // beta.5: pw_test_input action
+            const int injected = pw_test::input.take_encoder();
+            if (injected != 0) encoder_batch = {std::max(-injected, 0), std::max(injected, 0)};
+          }
+          #endif
           #ifdef PW_USB_HIL
           if (encoder_batch.pulse_count() == 0) {
             const int injected = pw_hil::lab.take_encoder();
@@ -10518,8 +10580,11 @@ interval:
             id(wake_display).execute();
             return;
           }
+          // beta.5 (HIL dev21): the Orbit Time page (23) turns through
+          // orbit_rotate too: a chosen digit, else volume. The legacy timer
+          // branch below stepped the stored duration in minutes.
           if (orbit::display.visible() && !id(media_picker_visible) &&
-              !ui_next::framework.modal_open() && id(current_page) != 23 &&
+              !ui_next::framework.modal_open() &&
               (id(current_page) >= 20 || id(current_page) == 7)) {
             id(orbit_rotate).execute(steps);
             return;
@@ -11408,6 +11473,31 @@ number:
             lambda: 'return id(display_charge_dimmed) && !id(display_sleeping);'
           then:
             - script.execute: dim_display_below_full
+  - platform: template
+    name: "Display Helligkeit"
+    id: display_brightness_number
+    entity_category: config
+    icon: mdi:brightness-6
+    lambda: "return id(display_brightness_percent);"
+    update_interval: never
+    min_value: 30
+    max_value: 100
+    step: 5
+    mode: slider
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          id(display_brightness_percent) = std::clamp(static_cast<int>(roundf(x)), 30, 100);
+          id(display_brightness_number).publish_state(id(display_brightness_percent));
+          orbit::display.brightness(id(display_brightness_percent));
+          id(ui_last_activity_ms) = millis();
+      - if:
+          condition:
+            lambda: 'return !id(display_sleeping) && !id(display_charge_dimmed) && orbit::display.visible();'
+          then:
+            - script.execute:
+                id: orbit_apply_backlight
+                standby: false
   - platform: template
     name: "Display aus ohne Playback"
     id: display_sleep_no_playback_number
@@ -14855,7 +14945,15 @@ lvgl:
             border_width: 0
             pad_all: 0
             on_click:
-              - script.execute: return_from_media_cover
+              # beta.5: LVGL reports a click after a swipe too. A swipe or a
+              # tap in the cover carousel keeps the full-screen cover.
+              - if:
+                  condition:
+                    lambda: |-
+                      return millis() >= id(touch_swipe_nav_suppress_until_ms) &&
+                             !id(touch_swipe_moved) && !pw_carousel::carousel.visible();
+                  then:
+                    - script.execute: return_from_media_cover
             on_long_press:
               - script.execute: nav_open_settings
       on_swipe_down:

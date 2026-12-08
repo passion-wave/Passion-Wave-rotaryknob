@@ -7,6 +7,10 @@ Request":
     w:<seq>:<start>:<count>   queue window; start -1 = the page around the
                               playing track
     p:<seq>:<queue_item_id>   start this queue item
+    c:<seq>:<catalog id>      beta.5: start this entry of the knob catalog
+                              (the knob's list; the Bridge only knows the
+                              HA library and played its entry at the same
+                              index, test 3)
 
 Home Assistant answers a window with the S3 action ``pw_queue_window``
 (one JSON string: seq, queue, current, total, start, items[t, a, i, r]).
@@ -32,7 +36,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .catalog_sync import _mass, _value, s3_action
+from . import catalog
+from .catalog_sync import _mass, _value, async_export, s3_action
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
     ATTR_LIMIT,
@@ -60,15 +65,15 @@ RADIO_QUEUE = "radio"
 def parse_request(text: str) -> tuple[str, int, int, int, str] | None:
     """(kind, seq, start, count, ref) of a request, None when malformed."""
     parts = text.split(":", 2)
-    if len(parts) != 3 or parts[0] not in ("w", "p"):
+    if len(parts) != 3 or parts[0] not in ("w", "p", "c"):
         return None
     try:
         seq = int(parts[1])
     except ValueError:
         return None
-    if parts[0] == "p":
+    if parts[0] in ("p", "c"):
         ref = parts[2].strip()
-        return ("p", seq, 0, 0, ref) if ref else None
+        return (parts[0], seq, 0, 0, ref) if ref else None
     try:
         start_text, count_text = parts[2].split(":", 1)
         start, count = int(start_text), int(count_text)
@@ -247,12 +252,55 @@ async def async_play(hass: HomeAssistant, entry: Any, ref: str) -> None:
     await mass.player_queues.play_index(queue.queue_id, ref)
 
 
+def catalog_target(item: dict[str, Any]) -> tuple[str, str] | None:
+    """(media_id, media_type) that Music Assistant plays for a catalog entry."""
+    content_id = str(item.get("id", ""))
+    if int(item.get("routes") or catalog.default_routes(content_id)) & catalog.ROUTE_MA == 0:
+        return None
+    if content_id.startswith("spotify:"):
+        return content_id, content_id.split(":")[1]
+    if content_id.startswith("radio:"):
+        stream = str(item.get("stream", ""))
+        return (stream, "radio") if catalog.is_http_url(stream) else None
+    if content_id.startswith("ma:"):
+        kind = str(item.get("kind", "")) or "playlist"
+        return content_id[3:], "podcast" if kind == "podcast" else kind
+    return None
+
+
+async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -> None:
+    """Start one entry of the knob catalog; only approved entries play."""
+    items = (await async_export(hass, entry))["items"]
+    item = next((i for i in items if i.get("id") == content_id), None)
+    if item is None:
+        raise HomeAssistantError("The entry is not in the knob catalog")
+    target = catalog_target(item)
+    if target is None:
+        raise HomeAssistantError("The entry does not play with Music Assistant")
+    media_id, media_type = target
+    await hass.services.async_call(
+        "music_assistant",
+        "play_media",
+        {
+            "entity_id": _value(entry, CONF_MEDIA_PLAYER),
+            "media_id": media_id,
+            "media_type": media_type,
+            "enqueue": "replace",
+        },
+        blocking=True,
+    )
+
+
 async def async_handle_request(hass: HomeAssistant, entry: Any, text: str) -> None:
     request = parse_request(text)
     if request is None:
         _LOGGER.debug("Ignoring malformed queue request %r", text)
         return
     kind, seq, start, count, ref = request
+    if kind == "c":
+        await async_play_catalog(hass, entry, ref)
+        _LOGGER.debug("Catalog %s: started %s", seq, ref)
+        return
     if kind == "p":
         await async_play(hass, entry, ref)
         _LOGGER.debug("Carousel %s: started queue item %s", seq, ref)

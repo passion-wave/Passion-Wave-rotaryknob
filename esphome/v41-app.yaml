@@ -20,6 +20,7 @@ esphome:
     - pw_cover_url.h
     - pw_taps.h
     - pw_weather.h
+    - pw_test_input.h
     - pw_carousel_core.h
     - pw_carousel.h
     - pw_web_ui.h
@@ -214,6 +215,15 @@ api:
                                        std::string(item["i"] | ""), std::string(item["r"] | "")});
             }
             ESP_LOGD("pw41", "Queue window %d+%d of %d", start, index - start, doc["total"] | 0);
+    # beta.5: turn, tap, hold and swipe for acceptance tests (pw_test_input.h).
+    - service: pw_test_input
+      variables:
+        command: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) return;
+            const bool ok = pw_test::input.command(command);
+            ESP_LOGW("pw41", "Test input %s: %s", command.c_str(), ok ? "ok" : "refused");
     - service: pw_catalog_export
       supports_response: only
       then:
@@ -358,10 +368,22 @@ interval:
             shown_at = millis();
             return;
           }
-          if (millis() - shown_at < 3000) return;
+          // beta.5 (test 3, N1): Orbit builds its root on the same top layer
+          // and could cover the logo when it came up during these 3 s
+          // (seen on the charger). Keep the logo in front until it goes.
+          if (millis() - shown_at < 3000) {
+            if (lv_obj_get_index(logo) != static_cast<int32_t>(lv_obj_get_child_count(lv_layer_top())) - 1)
+              lv_obj_move_foreground(logo);
+            return;
+          }
           lv_obj_delete(logo);
           logo = nullptr;
           done = true;
+
+  # beta.5: test input (pw_test_input action) through the real touch path.
+  - interval: 10ms
+    then:
+      - lambda: pw_test::input.poll(id(my_touchscreen));
 
   # Cover carousel: requests, answers and previews while it is open.
   - interval: 50ms
@@ -552,6 +574,28 @@ interval:
                   call.perform();
                 }
               }
+              // beta.5 (test 3): dimming on battery must stay before the
+              // display goes off, so the off time moves along if needed.
+              if (const int v = pw_web::handler->take_device(H::DIM_BATTERY); v >= 0) {
+                if (id(display_sleep_no_playback_seconds) < v + 30) {
+                  auto call = id(display_sleep_no_playback_number).make_call();
+                  call.set_value(v + 30);
+                  call.perform();
+                }
+                auto call = id(display_dim_delay_number).make_call();
+                call.set_value(v);
+                call.perform();
+              }
+              if (const int v = pw_web::handler->take_device(H::ALARM_VOLUME); v >= 0) {
+                auto call = id(alarm_speaker_volume_number).make_call();
+                call.set_value(v);
+                call.perform();
+              }
+              if (const int v = pw_web::handler->take_device(H::BRIGHTNESS); v >= 0) {
+                auto call = id(display_brightness_number).make_call();
+                call.set_value(v);
+                call.perform();
+              }
               if (const int v = pw_web::handler->take_device(H::KEEP_AWAKE); v >= 0) {
                 if (v) id(display_keep_awake_switch).turn_on(); else id(display_keep_awake_switch).turn_off();
               }
@@ -633,6 +677,10 @@ interval:
               live.timer_effect = id(timer_done_haptic_effect_index);
               live.screensaver = id(screensaver_timeout_seconds);
               live.keep_awake = id(display_keep_awake) ? 1 : 0;
+              live.brightness = id(display_brightness_percent);
+              live.dim_battery = id(display_dim_delay_seconds);
+              live.alarm_volume = id(alarm_speaker_volume);
+              live.boot = id(media_debug_reset_reason_text).state;
               live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
               if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
                 for (auto &ip : wifi::global_wifi_component->get_ip_addresses()) {

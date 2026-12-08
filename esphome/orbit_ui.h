@@ -35,6 +35,7 @@ enum class Input {
   Brightness, Kelvin, Timer, TimerReset, Alarm, Radar, Photos, House, Settings,
   Profiles, FocusPrevious, FocusNext, Avatars, ChooseAvatar,
   Cover,  // beta.4: the small cover on the media page opens the full-screen cover
+  TimeSelect,  // beta.5: tab or digit chosen on the Time page (haptic only)
 };
 
 // beta.5: what the System page and the battery caption show.
@@ -126,8 +127,13 @@ class Display {
   Page last_primary() const { return this->last_primary_; }
   const Profile &profile() const { return this->profile_; }
   int backlight(bool standby = false) const {
-    return panel_backlight_percent(palettes[this->profile_.index].backlight, standby);
+    // beta.5: the parent's brightness (web interface) scales the theme's level.
+    const int level = panel_backlight_percent(palettes[this->profile_.index].backlight, standby) *
+                      this->backlight_scale_ / 100;
+    return standby ? level : std::max(12, level);
   }
+  // beta.5: brightness from the web interface, 30-100 % of the theme level.
+  void brightness(int percent) { this->backlight_scale_ = std::clamp(percent, 30, 100); }
   const Palette &palette() const { return this->col(); }
   const Typography &typography() const { return this->type(); }
   int control_radius(int height) const {
@@ -241,6 +247,7 @@ class Display {
     if (page == Page::Menu) this->focus_ = this->menu_index(this->last_primary_);
     if (page == Page::Profiles) this->profile_focus_ = this->profile_.index;
     if (page == Page::Avatars) this->avatar_focus_ = this->avatar_;
+    if (page == Page::System) this->marquee_start_ = lv_tick_get();
     this->page_ = page;
     if (page <= Page::More) this->last_primary_ = page;
     this->last_rot_ = 0;
@@ -347,12 +354,33 @@ class Display {
           this->dirty();
         }
         return Input::None;
-      case Page::Time:
-        if (near(180, 178, 70) || (x >= 134 && x <= 226 && y >= 218 && y <= 253))
-          return Input::Timer;
-        if (near(113, 278, 34)) return Input::TimerReset;
-        if (near(245, 278, 40)) return Input::Alarm;
+      case Page::Time: {
+        if (y >= time_tabs_y - 24 && y <= time_tabs_y + 24 && x >= 70 && x <= 290) {
+          const bool alarm = x >= center;
+          if (alarm != this->alarm_view_ || this->time_field_ >= 0) {
+            this->alarm_view_ = alarm;
+            this->time_field_ = -1;
+            this->dirty();
+          }
+          return Input::TimeSelect;
+        }
+        if (y >= 116 && y <= 222 && x >= 60 && x <= 300) {
+          if (!this->alarm_view_ && (this->running_ || this->finished_)) return Input::Timer;
+          const int field = x < center ? 0 : 1;
+          this->time_field_ = this->time_field_ == field ? -1 : field;
+          this->time_field_tick_ = lv_tick_get();
+          this->dirty();
+          return Input::TimeSelect;
+        }
+        const bool button_row = y >= time_button_y - 26 && y <= time_button_y + 26;
+        if (this->alarm_view_) {
+          if (button_row && x >= 95 && x <= 265) return Input::Alarm;
+          return Input::None;
+        }
+        if (near(time_reset_x, time_button_y, 30)) return Input::TimerReset;
+        if (button_row && x >= 120 && x <= 245) return Input::Timer;
         return Input::None;
+      }
       case Page::More:
         if (!this->ha_) {
           if (near(center, 150, touch_radius + 12)) return Input::Settings;
@@ -368,7 +396,8 @@ class Display {
         return Input::None;
       case Page::Radar: return Input::Back;
       case Page::System:
-        if (near(center, 292, 60) || (y >= 266 && y <= 318 && x >= 100 && x <= 260)) return Input::Toggle;
+        if (near(center, system_home_y, 34)) return Input::Back;
+        if (y >= system_toggle_y - 26 && y <= system_toggle_y + 26 && x >= 100 && x <= 260) return Input::Toggle;
         return Input::None;
       case Page::Avatars:
         if (near(180, 304, 31)) return Input::Back;
@@ -537,7 +566,14 @@ class Display {
     this->alarm_minute_ = minute;
     this->alarm_ = alarm;
     if (this->page_ == Page::Time) this->dirty();
+    else this->dirty_strip(14, 80);  // beta.5: the timer/alarm badge (y 34, media 62)
   }
+
+  // beta.5 (test 3): the Time page has two tabs, Timer and Wecker. A tap on
+  // the digits selects minutes/seconds (hours/minutes); turning sets them.
+  bool alarm_view() const { return this->alarm_view_; }
+  int time_field() const { return this->page_ == Page::Time ? this->time_field_ : -1; }
+  void time_touch() { this->time_field_tick_ = lv_tick_get(); }
 
   void rotated() {
     this->last_rot_ = lv_tick_get();
@@ -583,6 +619,21 @@ class Display {
       this->value_ = target + (this->value_from_ - target) * rest * rest * rest;
       this->dirty_value(previous, this->value_);
     }
+    // beta.5: a chosen timer/alarm digit lets go after 8 s without input.
+    if (this->time_field_ >= 0 && (this->page_ != Page::Time || now - this->time_field_tick_ >= 8000)) {
+      this->time_field_ = -1;
+      this->dirty();
+    }
+    // beta.5: the running firmware line on the System page.
+    if (this->page_ == Page::System && this->marquee_y_ >= 0 && this->transition_ == 0 &&
+        now - this->marquee_frame_ >= 50) {
+      this->marquee_frame_ = now;
+      lv_area_t strip;
+      lv_obj_get_coords(this->object_, &strip);
+      strip.y1 += this->marquee_y_ - 14;
+      strip.y2 = strip.y1 + 28;
+      lv_obj_invalidate_area(this->object_, &strip);
+    }
     // beta.5 (owner decision 1A): after 10 s without input back to today.
     if (this->day_tick_ != 0 && (this->page_ != Page::Weather || now - this->day_tick_ >= 10000)) {
       this->day_tick_ = 0;
@@ -612,6 +663,12 @@ class Display {
   static constexpr int text_radius = 172;
   static constexpr int touch_radius = 32;
   static constexpr int chip_height = 46;
+  static constexpr int system_toggle_y = 262;
+  static constexpr int time_tabs_y = 82;
+  static constexpr int time_digits_y = 168;
+  static constexpr int time_button_y = 250;
+  static constexpr int time_reset_x = 84;
+  static constexpr int system_home_y = 318;
   static constexpr int weather_details_x = 255;
   static constexpr int weather_details_y = 292;
   static constexpr int avatar_column(size_t index) { return index % 2 == 0 ? 123 : 237; }
@@ -636,6 +693,13 @@ class Display {
   bool ha_{true};
   SystemInfo system_{};
   std::string place_;
+  mutable int marquee_y_{-1};
+  bool alarm_view_{false};
+  int time_field_{-1};
+  uint32_t time_field_tick_{0};
+  int backlight_scale_{100};
+  uint32_t marquee_start_{0};
+  uint32_t marquee_frame_{0};
   static constexpr uint32_t weather_volume_ms = 2500;
   std::string lamp_{"Licht"}, title_, artist_, clock_{"--:--"}, date_;
   Temperature temperature_{};
@@ -719,6 +783,15 @@ class Display {
   static const Geometry &geometry_for(const Profile &profile) { return orbit::geometry[profile.theme()]; }
   const Typography &type() const { return this->type_[this->profile_.theme()]; }
   void dirty() const { if (this->visible()) lv_obj_invalidate(this->object_); }
+  // Redraws one horizontal strip (rows top..bottom of the 360 px screen).
+  void dirty_strip(int top, int bottom) const {
+    if (!this->visible()) return;
+    lv_area_t strip;
+    lv_obj_get_coords(this->object_, &strip);
+    strip.y2 = strip.y1 + bottom;
+    strip.y1 += top;
+    lv_obj_invalidate_area(this->object_, &strip);
+  }
 
   void dirty_value(float before, float after) const {
     if (!this->visible()) return;
@@ -1280,7 +1353,15 @@ class Display {
     const auto at = polar(radius - 30, (right_start + right_end) / 2);
     this->icon(draw, Icon::DROP, at.x, at.y - 12, 16, color.fg2);
     this->text(draw, today ? caption : "", at.x, at.y + 10, this->type().caption, color.fg2, 60);
-    if (today) this->text(draw, "2 h", at.x, at.y + 28, this->type().caption, color.fg3, 40);
+    if (today) {
+      // beta.5: where "now" is. The rain arc runs clockwise from now (top)
+      // through the next three hours; a white tick marks its start.
+      tick_mark(draw, radius - width / 2 - 5, radius + width / 2 + 3, right_start, 3, white);
+      const auto now_at = polar(radius - 24, right_start + 7);
+      this->text(draw, "jetzt", now_at.x, now_at.y, this->type().caption, color.fg1, 56);
+      const auto end_at = polar(radius - 24, right_end - 6);
+      this->text(draw, "+3 h", end_at.x, end_at.y, this->type().caption, color.fg3, 48);
+    }
   }
 
   void weather_screen(Draw draw) const {
@@ -1496,18 +1577,89 @@ class Display {
     const auto &type = this->type();
     this->background(draw, true);
     this->domain_dots(draw);
-    this->title(draw, Icon::SUN, "Timer");
-    char buffer[24];
-    snprintf(buffer, sizeof(buffer), "%02d:%02d", this->timer_ / 60, this->timer_ % 60);
-    this->hero(draw, buffer, "", color.fg1, 175);
-    this->plate(draw, center, 228, 92, 34, this->running_, true);
-    this->text(draw, this->running_ ? "Läuft" : this->finished_ ? "Fertig" : "Start", center, 228,
-               type.label, this->running_ ? color.onAccent : color.fg1);
-    this->plate(draw, 113, 278, 68, chip_height, false, true);
-    this->icon(draw, Icon::STOP, 113, 278, 21, color.fg2);
-    this->plate(draw, 245, 278, 112, 46, this->alarm_, true);
-    snprintf(buffer, sizeof(buffer), "%02d:%02d", this->alarm_hour_, this->alarm_minute_);
-    this->text(draw, buffer, 245, 278, type.label, this->alarm_ ? color.onAccent : color.fg2);
+    // Tabs: Timer | Wecker, the active one filled.
+    const struct { int x; const char *label; bool alarm; } tabs[]{{128, "Timer", false}, {232, "Wecker", true}};
+    for (const auto &tab : tabs) {
+      const bool on = tab.alarm == this->alarm_view_;
+      this->plate(draw, tab.x, time_tabs_y, 100, 40, on, true);
+      this->text(draw, tab.label, tab.x, time_tabs_y, type.caption, on ? color.onAccent : color.fg1, 92);
+    }
+    int first, second;
+    if (this->alarm_view_) {
+      first = this->alarm_hour_;
+      second = this->alarm_minute_;
+    } else {
+      first = std::clamp(this->timer_, 0, 5999) / 60;
+      second = std::clamp(this->timer_, 0, 5999) % 60;
+    }
+    // Digits: two fields around the colon; the chosen one in the accent with
+    // a bar below it.
+    char left[4], right[4];
+    snprintf(left, sizeof(left), "%02d", first);
+    snprintf(right, sizeof(right), "%02d", second);
+    const int digits = text_width("00", type.hero), colon = text_width(":", type.hero);
+    const int gap = 6, x0 = center - (2 * digits + colon + 2 * gap) / 2;
+    const int cap = type.hero_size * type.cap_percent / 100;
+    const int field = this->time_field_;
+    const Ink idle = color.fg1;
+    this->text(draw, left, x0, time_digits_y, type.hero, field == 0 ? color.accent : idle, 200, true, cap);
+    this->text(draw, ":", x0 + digits + gap, time_digits_y, type.hero, color.fg2, 60, true, cap);
+    this->text(draw, right, x0 + digits + colon + 2 * gap, time_digits_y, type.hero,
+               field == 1 ? color.accent : idle, 200, true, cap);
+    if (field >= 0) {
+      const int bar_x = field == 0 ? x0 : x0 + digits + colon + 2 * gap;
+      rect(draw, bar_x + 6, time_digits_y + cap / 2 + 10, digits - 12, 4, 2, color.accent);
+    }
+    const char *hint;
+    if (this->alarm_view_) {
+      this->plate(draw, center, time_button_y, 150, 44, this->alarm_, true);
+      this->text(draw, this->alarm_ ? "Wecker an" : "Wecker aus", center, time_button_y, type.label,
+                 this->alarm_ ? color.onAccent : color.fg1, 140);
+      hint = field == 0 ? "Drehen: Stunden" : field == 1 ? "Drehen: Minuten" : "Antippen, dann drehen";
+    } else {
+      // A ring keeps the reset button visible in every theme.
+      const Ink reset = this->finished_ ? color.accent : color.fg1;
+      circle(draw, time_reset_x, time_button_y, 24, transparent, this->finished_ ? color.accent : color.fg3, 2);
+      this->icon(draw, Icon::STOP, time_reset_x, time_button_y, 22, reset);
+      this->plate(draw, center + 8, time_button_y, 112, 44, this->running_, true);
+      this->text(draw, this->running_ ? "Pause" : this->finished_ ? "Fertig" : "Start", center + 8,
+                 time_button_y, type.label, this->running_ ? color.onAccent : color.fg1, 104);
+      hint = this->running_ ? "Läuft" : field == 0 ? "Drehen: Minuten" : field == 1 ? "Drehen: Sekunden"
+                                                                     : "Antippen, dann drehen";
+    }
+    this->text(draw, hint, center, 300, type.caption, field >= 0 ? color.fg1 : color.fg3, 240);
+  }
+
+  // beta.5 (test 3): a running timer or an armed alarm shows at the top of
+  // every page, so it is never forgotten.
+  void time_badge(Draw draw) const {
+    if (draw.screen == Page::Time || draw.screen == Page::Radar) return;
+    const bool timer = this->running_ || this->finished_;
+    if (!timer && !this->alarm_) return;
+    const auto &color = this->col();
+    char value[24];
+    char clock[8] = "", alarm[8] = "";
+    if (timer) {
+      if (this->finished_) snprintf(clock, sizeof(clock), "Fertig");
+      else snprintf(clock, sizeof(clock), "%02d:%02d", std::clamp(this->timer_, 0, 5999) / 60,
+                    std::clamp(this->timer_, 0, 5999) % 60);
+    }
+    // The small cover sits at the top of the media page: the badge moves
+    // left of it and shows one value (the timer before the alarm).
+    const bool cover = draw.screen == Page::Media && this->has_cover();
+    const bool alarm_shown = this->alarm_ && !(cover && timer);
+    if (alarm_shown) snprintf(alarm, sizeof(alarm), "%02d:%02d", this->alarm_hour_, this->alarm_minute_);
+    snprintf(value, sizeof(value), "%s%s%s", clock, timer && alarm_shown ? " · " : "", alarm);
+    const auto *font = this->type().caption;
+    const int width = text_width(value, font, this->letter_space(font)) + 20;
+    // Kept clear of the bezel: y 26 / x 61 were hidden under it (HIL dev20).
+    const int y = cover ? 62 : 34;
+    const int left = cover ? 140 - width : center - width / 2;
+    const Ink ink = this->finished_ ? color.crit : color.accent;
+    circle(draw, left + 7, y, 7, transparent, ink, 2);
+    line(draw, {left + 7, y}, {left + 7, y - 4}, 2, ink);  // clock hands
+    line(draw, {left + 7, y}, {left + 10, y}, 2, ink);
+    this->text(draw, value, left + 20, y, font, ink, width, true);
   }
 
   void more(Draw draw) const {
@@ -1545,26 +1697,69 @@ class Display {
       circle(draw, start + 5, y, 5, ok ? color.ok : color.crit);
       this->text(draw, label, start + 18, y, caption, ok ? color.fg1 : color.fg2, 200, true);
     };
-    int y = 140;
+    int y = 128;
     status(y, info.wifi, "WLAN");
-    this->text(draw, info.wifi && !info.ip.empty() ? info.ip.c_str() : "nicht verbunden", center, y + 26, caption,
+    this->text(draw, info.wifi && !info.ip.empty() ? info.ip.c_str() : "nicht verbunden", center, y + 24, caption,
                color.fg2, 240);
-    y += 64;
+    y += 58;
     if (this->ha_) {
       status(y, info.ha, "Home Assistant");
-      y += 34;
+      y += 32;
     }
-    this->text(draw, info.version.c_str(), center, y, caption, color.fg3, 240);
-    this->plate(draw, center, 292, 156, chip_height, info.haptic, true);
-    this->text(draw, info.haptic ? "Vibration an" : "Vibration aus", center, 292, this->type().label,
+    // beta.5: a long firmware name runs through instead of ending in "…".
+    this->marquee(draw, info.version.c_str(), y, caption, color.fg3, 220);
+    this->plate(draw, center, system_toggle_y, 156, chip_height, info.haptic, true);
+    this->text(draw, info.haptic ? "Vibration an" : "Vibration aus", center, system_toggle_y, this->type().label,
                info.haptic ? color.onAccent : color.fg1, 150);
+    // beta.5: back to More with the house, like every other auxiliary page.
+    this->button(draw, center, system_home_y, 24, Icon::HOME, 22);
+  }
+
+  // One line of text that scrolls when it is wider than max_width; tick()
+  // redraws only its strip while it moves.
+  void marquee(Draw draw, const char *value, int y, const lv_font_t *font, Ink ink, int max_width) const {
+    const int width = text_width(value, font);
+    if (width <= max_width) {
+      this->marquee_y_ = -1;
+      this->text(draw, value, center, y, font, ink, max_width);
+      return;
+    }
+    this->marquee_y_ = y;
+    const int gap = 48, period = width + gap;
+    const uint32_t elapsed = lv_tick_get() - this->marquee_start_;
+    // 1.5 s still at the start of each round, then 40 px/s.
+    const uint32_t cycle = 1500 + static_cast<uint32_t>(period) * 25;
+    const uint32_t phase = elapsed % cycle;
+    const int offset = phase < 1500 ? 0 : static_cast<int>((phase - 1500) / 25);
+    const auto pos = point(draw, center - max_width / 2, y - font->line_height / 2);
+    lv_area_t clip{pos.x, pos.y, pos.x + max_width - 1, pos.y + font->line_height - 1};
+    const lv_area_t saved = draw.layer->_clip_area;
+    clip.x1 = std::max(clip.x1, saved.x1);
+    clip.y1 = std::max(clip.y1, saved.y1);
+    clip.x2 = std::min(clip.x2, saved.x2);
+    clip.y2 = std::min(clip.y2, saved.y2);
+    if (clip.x1 > clip.x2 || clip.y1 > clip.y2) return;
+    draw.layer->_clip_area = clip;
+    lv_draw_label_dsc_t descriptor;
+    lv_draw_label_dsc_init(&descriptor);
+    descriptor.text = value;
+    descriptor.text_local = true;  // LVGL draws later: keep its own copy
+    descriptor.font = font;
+    descriptor.color = lv_color_hex(ink.rgb);
+    descriptor.opa = opacity(draw, ink);
+    for (int copy = 0; copy < 2; ++copy) {
+      const int left = pos.x - offset + copy * period;
+      const lv_area_t area{left, pos.y, left + width + 1, pos.y + font->line_height - 1};
+      lv_draw_label(draw.layer, &descriptor, &area);
+    }
+    draw.layer->_clip_area = saved;
   }
 
   // beta.5: battery level at the bottom centre while not charging.
   void battery_caption(Draw draw) const {
     const auto &info = this->system_;
     if (info.battery < 0 || info.charging) return;
-    if (this->page_ == Page::Standby || this->page_ == Page::Radar) return;
+    if (this->page_ == Page::Standby || this->page_ == Page::Radar || this->page_ == Page::System) return;
     const auto &color = this->col();
     char value[8];
     snprintf(value, sizeof(value), "%d %%", info.battery);
@@ -1628,6 +1823,7 @@ class Display {
       case Page::System: this->system_screen(draw); break;
       case Page::Radar: break;
     }
+    this->time_badge(draw);
     this->battery_caption(draw);
   }
 

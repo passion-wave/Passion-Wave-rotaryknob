@@ -209,3 +209,46 @@ def test_play_without_player_raises():
     missing = SimpleNamespace(async_get=lambda _eid: None)
     with patch.object(carousel.er, "async_get", return_value=missing), pytest.raises(HomeAssistantError):
         asyncio.run(carousel.async_play(hass, entry, "qi1"))
+
+
+# beta.5 (test 3): the knob list is the 4.1 catalog; the Bridge indexes the HA
+# library, so "Kontor Sunset Chill 2027" played another entry at index 0. The
+# knob now asks for the catalog entry by its ID ("c:" request).
+SUNSET = {"id": "spotify:playlist:5MlpM2zWEsKkzR3NMmjojt", "kind": "playlist",
+          "title": "Kontor Sunset Chill 2027"}
+
+
+def test_parse_catalog_request():
+    assert carousel.parse_request("c:3:spotify:playlist:5MlpM2zWEsKkzR3NMmjojt") == (
+        "c", 3, 0, 0, "spotify:playlist:5MlpM2zWEsKkzR3NMmjojt")
+    assert carousel.parse_request("c:3:") is None
+
+
+def test_catalog_targets():
+    assert carousel.catalog_target(SUNSET) == ("spotify:playlist:5MlpM2zWEsKkzR3NMmjojt", "playlist")
+    assert carousel.catalog_target({"id": "spotify:album:5MlpM2zWEsKkzR3NMmjojt", "kind": "playlist"}) == (
+        "spotify:album:5MlpM2zWEsKkzR3NMmjojt", "album")
+    assert carousel.catalog_target({"id": "radio:url:0123456789abcdef", "kind": "radio",
+                                    "stream": "https://example.org/live.mp3"}) == (
+        "https://example.org/live.mp3", "radio")
+    assert carousel.catalog_target({"id": "ma:library://podcast/4", "kind": "podcast"}) == (
+        "library://podcast/4", "podcast")
+    # Sonos-only entry (routes 1) never plays through Music Assistant.
+    assert carousel.catalog_target({**SUNSET, "routes": 1}) is None
+
+
+def test_catalog_request_plays_the_entry_by_id():
+    hass, entry, queues, calls, registry = make(QUEUE, [])
+
+    async def export(_hass, _entry):
+        return {"mode": "music_assistant", "items": [SUNSET]}
+
+    with patch.object(carousel.er, "async_get", return_value=registry), \
+            patch.object(carousel, "async_export", export):
+        asyncio.run(carousel.async_handle_request(hass, entry, "c:1:" + SUNSET["id"]))
+        with pytest.raises(HomeAssistantError):
+            asyncio.run(carousel.async_play_catalog(hass, entry, "spotify:playlist:0000000000000000000000"))
+    assert calls[-1] == ("music_assistant", "play_media", {
+        "entity_id": "media_player.kinderzimmer", "media_id": SUNSET["id"],
+        "media_type": "playlist", "enqueue": "replace"})
+    assert queues.played == []

@@ -40,6 +40,9 @@ struct Live {
   int dim_usb{-1};  // minutes, 0 = never
   // beta.5: settings moved from the knob's system page to the page.
   int haptic{-1}, rotary_effect{-1}, timer_effect{-1}, screensaver{-1}, keep_awake{-1};
+  // beta.5 (test 3): brightness, dimming on battery, timer/alarm on the speaker.
+  int brightness{-1}, dim_battery{-1}, alarm_volume{-1};
+  std::string boot;  // beta.5: reason of the last start (deepsleep, poweron, software, ...)
   bool bridge{false};
 };
 static constexpr int THEMES = 5;
@@ -177,7 +180,8 @@ class Handler : public AsyncWebHandler {
   int take_turn() { return this->turn_request_.exchange(-1); }
   int take_dim_usb() { return this->dim_usb_request_.exchange(-1); }
   // beta.5 device settings (owner decision 2A): -1 when nothing is pending.
-  enum Device { HAPTIC, ROTARY_EFFECT, TIMER_EFFECT, SCREENSAVER, KEEP_AWAKE, DEVICE_COUNT };
+  enum Device { HAPTIC, ROTARY_EFFECT, TIMER_EFFECT, SCREENSAVER, KEEP_AWAKE, BRIGHTNESS, DIM_BATTERY,
+                ALARM_VOLUME, DEVICE_COUNT };
   int take_device(Device which) { return this->device_request_[which].exchange(-1); }
 
   // Home Assistant sets a new parent PIN (MA mode, forgotten PIN). Only an
@@ -203,8 +207,18 @@ class Handler : public AsyncWebHandler {
   }
 
  private:
+  // beta.5: ESPHome's web_server_idf knows only these status lines and sends
+  // "500 Internal Server Error" for every other code (202 made the Sonos
+  // favorites import look like a crash). The page reads the error from the
+  // JSON body, so map the rest onto the nearest known code.
+  static int wire_code_(int code) {
+    switch (code) {
+      case 200: case 204: case 400: case 401: case 404: case 409: case 422: return code;
+      default: return code >= 200 && code < 300 ? 200 : code == 413 ? 400 : code >= 500 ? 500 : 409;
+    }
+  }
   void send_(AsyncWebServerRequest *req, int code, const std::string &json) {
-    auto *r = req->beginResponse(code, "application/json", json);
+    auto *r = req->beginResponse(wire_code_(code), "application/json", json);
     r->addHeader("Cache-Control", "no-store");
     req->send(r);
   }
@@ -214,16 +228,13 @@ class Handler : public AsyncWebHandler {
   }
   void request_(Pending p) { this->pending_.store(p); }
 
+  // beta.5: always the whole page (24 KB gzip). web_server_idf turns 304 into
+  // "500" with an empty body, so a cached page never revalidated and the
+  // parent kept seeing the page of the previous firmware.
   void send_ui_(AsyncWebServerRequest *req) {
-    auto inm = req->get_header("If-None-Match");
-    if (inm.has_value() && inm.value() == PW_WEB_UI_ETAG) {
-      req->send(304);
-      return;
-    }
     auto *r = req->beginResponse(200, "text/html; charset=utf-8", PW_WEB_UI_GZ, sizeof(PW_WEB_UI_GZ));
     r->addHeader("Content-Encoding", "gzip");
-    r->addHeader("ETag", PW_WEB_UI_ETAG);
-    r->addHeader("Cache-Control", "no-cache");
+    r->addHeader("Cache-Control", "no-store");
     req->send(r);
   }
 
@@ -400,6 +411,10 @@ class Handler : public AsyncWebHandler {
       number("timer_effect", this->live_.timer_effect);
       number("screensaver", this->live_.screensaver);
       number("keep_awake", this->live_.keep_awake);
+      number("brightness", this->live_.brightness);
+      number("dim_battery", this->live_.dim_battery);
+      number("alarm_volume", this->live_.alarm_volume);
+      text("boot", this->live_.boot);
     }
     out += '}';
     return out;
@@ -477,7 +492,8 @@ class Handler : public AsyncWebHandler {
         const struct { const char *key; Device which; int low, high; } device[]{
             {"haptic", HAPTIC, 0, 1},          {"rotary_effect", ROTARY_EFFECT, 1, 123},
             {"timer_effect", TIMER_EFFECT, 1, 123}, {"screensaver", SCREENSAVER, 10, 600},
-            {"keep_awake", KEEP_AWAKE, 0, 1}};
+            {"keep_awake", KEEP_AWAKE, 0, 1},       {"brightness", BRIGHTNESS, 30, 100},
+            {"dim_battery", DIM_BATTERY, 15, 120},  {"alarm_volume", ALARM_VOLUME, 0, 100}};
         for (const auto &d : device) {
           if (!o[d.key].is<int>()) continue;
           const int value = o[d.key].as<int>();
@@ -539,7 +555,10 @@ class Handler : public AsyncWebHandler {
   std::atomic<int> theme_request_{-1};
   std::atomic<int> turn_request_{-1};
   std::atomic<int> dim_usb_request_{-1};
-  std::atomic<int> device_request_[DEVICE_COUNT]{-1, -1, -1, -1, -1};
+  // Every slot starts "nothing pending" (-1); a missing initializer would be
+  // 0 and apply brightness, dimming and alarm volume 0 at the first loop.
+  std::atomic<int> device_request_[DEVICE_COUNT]{-1, -1, -1, -1, -1, -1, -1, -1};
+  static_assert(DEVICE_COUNT == 8, "initialize every device_request_ slot with -1");
 };
 
 inline Handler *handler = nullptr;

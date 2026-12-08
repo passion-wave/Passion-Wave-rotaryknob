@@ -22,7 +22,7 @@ class SystemPageTest(unittest.TestCase):
 
     def test_ip_is_centred_on_its_own_row(self) -> None:
         # beta.4: "IP 192.168.x.y" was left-aligned and cut off at the edge.
-        self.assertIn('info.ip.c_str() : "nicht verbunden", center, y + 26', ORBIT)
+        self.assertIn('info.ip.c_str() : "nicht verbunden", center, y + 24', ORBIT)
 
     def test_battery_caption_only_without_charger(self) -> None:
         self.assertIn("if (info.battery < 0 || info.charging) return;", ORBIT)
@@ -88,7 +88,7 @@ class StartLogoTest(unittest.TestCase):
     def test_logo_stays_three_seconds(self) -> None:
         # Owner test 2 (B5): no logo at start; wanted: 3 s.
         self.assertIn("file: ../assets/boot/boot-logo.png", APP)
-        self.assertIn("if (millis() - shown_at < 3000) return;", APP)
+        self.assertIn("if (millis() - shown_at < 3000) {", APP)
         self.assertTrue((ROOT / "assets" / "boot" / "boot-logo.png").is_file())
 
     def test_logo_waits_for_lvgl(self) -> None:

@@ -92,7 +92,8 @@ flash() {  # chip
 ha_copy() {
   local dst="$HA_CONFIG/custom_components/passion_wave"
   [[ -d "$dst" ]] || { echo "missing $dst"; return 1; }
-  rsync -a --delete --exclude __pycache__ custom_components/passion_wave/ "$dst/"
+  # --inplace: the SMB share refuses rsync's temp names ("._*" = AppleDouble).
+  rsync -a --inplace --delete --exclude __pycache__ custom_components/passion_wave/ "$dst/"
 }
 
 target="${1:-status}"

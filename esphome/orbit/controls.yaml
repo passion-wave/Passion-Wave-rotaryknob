@@ -249,8 +249,11 @@ script:
               break;
             case Input::TimerReset: id(timer_reset).execute(); break;
             case Input::Alarm:
-              id(show_alarm_page).execute();
+              // beta.5 (test 3): the Wecker tab of the Time page switches the
+              // alarm itself; the old alarm page is gone from Orbit.
+              id(alarm_toggle).execute();
               break;
+            case Input::TimeSelect: break;  // tab or digit chosen: haptic only
             case Input::Radar: show(Page::Radar); break;
             case Input::Photos:
               ui_next::framework.show_legacy(ui_next::View::MORE);
@@ -325,6 +328,30 @@ script:
             return;
           }
           const uint32_t now = millis();
+          // beta.5 (test 3): a chosen timer/alarm digit takes the turn;
+          // without one, turning is volume as everywhere.
+          if (current == Page::Time && orbit::display.time_field() >= 0) {
+            const int field = orbit::display.time_field();
+            const auto wrap = [](int value, int size) { return ((value % size) + size) % size; };
+            if (orbit::display.alarm_view()) {
+              if (field == 0) id(alarm_hour) = wrap(id(alarm_hour) + steps, 24);
+              else id(alarm_minute) = wrap(id(alarm_minute) + steps, 60);
+            } else if (!id(timer_running)) {
+              // From the value on screen (remaining), not the stored duration.
+              const int shown = std::clamp(id(timer_remaining_seconds), 0, 5999);
+              int minutes = shown / 60, seconds = shown % 60;
+              if (field == 0) minutes = std::clamp(minutes + steps, 0, 99);
+              else seconds = wrap(seconds + steps, 60);
+              id(timer_duration_seconds) = std::max(1, minutes * 60 + seconds);
+              id(timer_remaining_seconds) = id(timer_duration_seconds);
+              id(timer_finished) = false;
+            }
+            orbit::display.time_touch();
+            orbit::display.timer(id(timer_remaining_seconds), id(timer_running), id(timer_finished),
+                                 id(alarm_hour), id(alarm_minute), id(alarm_enabled) || id(alarm_alert_active));
+            id(play_haptic_feedback).execute();
+            return;
+          }
           const int scaled = orbit::rotary.scale(steps, now, profile, static_cast<orbit::Turn>(id(orbit_turn_mode)));
           if (current == Page::Light && orbit::display.light_ready()) {
             if (orbit::display.kelvin_selected()) {
