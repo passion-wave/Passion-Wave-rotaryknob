@@ -1128,3 +1128,46 @@ Alpha-Modus (`1644c19`, `docs/alpha-channel.md`): `tools/alpha` baut lokal mit
 `/api/status`; `check` lief in 17 s mit einer Ausgabezeile. OTA-Pfad bisher nur
 per `config` geprüft (Ersatz der Version greift), erster echter Lauf in der
 nächsten Alpha-Runde.
+
+## 2026-12-08 · Schritt 40: Abnahme beta.4 durch den Eigentümer (Test 2), Rückmeldungen
+
+Ergebnis Test 2 (MA, Spotify-Playlist auf dem Roam 2):
+
+| Punkt | Rückmeldung | Bewertung |
+| --- | --- | --- |
+| A1 Playlist-Cover | weder kleines noch Vollbild-Cover, Skip daher nicht prüfbar | **Fehler beta.4**, Ursache unten |
+| A2–A7 Füllen, Lautstärke im Vollbild, Karussell, Schließen, Radio-Karussell, Tipp aufs kleine Cover | nicht prüfbar (hängen am Cover) | nach der Behebung erneut testen |
+| A8 Vibration | spürbar | bestanden |
+| B1 Alarm mit Lautsprecher > 0 % | am Lautsprecher nicht hörbar | **Fehler**, offen |
+| B2 Boost | „very responsive“ | bestanden |
+| B3 Dimmen am Netzteil | nicht geprüft, Dauer fehlte | Dauer im nächsten Test angeben: 15 min ohne Eingabe (HA „Display dimmen am Netzteil“) |
+| B4 Deep Sleep | nicht geprüft, Dauer fehlte | auf Akku, „Wach halten“ aus, keine Wiedergabe: Display aus nach 60 s, Deep Sleep 75 s danach (≈ 2,5 min); im Test angeben |
+| B5 Logo beim Start | kein Logo | **neu**: Startlogo, 3 s stehen lassen |
+| B6 180°-Hinweis im Web-Installer | kommt | bestanden |
+| B7 QR schließen | Tipp aufs Display schließt | bestanden |
+
+Neue Fehler und Vorgaben des Eigentümers:
+
+- Auf der Wetterseite soll Drehen die Lautstärke ändern, nicht die Tage
+  (gleiche Regel wie überall: Drehen = Lautstärke).
+- Die Schwachstellen der Bewertung (QR-Fehlauslösung beim Wischen, HA-Knöpfe
+  in Sonos Direkt, Wetter schwer lesbar, Systemeinstellungen überladen,
+  IP abgeschnitten, kein Akkustand, zwei verschiedene Cover-Schoner) nach den
+  zentralen Vorgaben ändern, bei Unsicherheit beim Eigentümer nachfragen
+  (HA-Seite `claude-auftraege`).
+
+Ursache „kein Cover“ (A1): beta.4 lässt MA-Cover vom S3 selbst laden
+(`pw_cover`) und hat die Bridge-Route abgeschaltet, startet die
+Lade-Task `pw_cover::fetcher.start()` aber nur im Sonos-Zweig von
+`v41-app.yaml`. In MA kam die URL an (Bridge-Sensor „S3 hat Cover-URL
+übernommen“, `resolved=118`, MA-Imageproxy 512 px, Baseline-JPEG 65 KB,
+HTTP 200), heruntergeladen wurde sie nie. Die Abnahme vor dem Release lief nur
+mit Sonos Direkt und auf der Kamera; MA-Cover waren nicht im eigenen Test.
+Behebung `30837b8`: Task in beiden Modi starten, Regressionstest
+`tests/test_v41_cover_fetcher.py` im `tools/v41-check.sh` (schlägt auf beta.4
+fehl). Noch nicht geflasht: erster echter `tools/alpha`-Lauf, danach A1–A7
+erneut.
+
+Lehre für die Abnahme: vor jedem Kandidaten beide Modi (MA und Sonos Direkt)
+selbst prüfen, im MA-Modus mindestens Cover klein, Vollbild und Skip über
+die Diagnosesensoren und die Kamera.
