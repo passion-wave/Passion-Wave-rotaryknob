@@ -1233,3 +1233,60 @@ y=342 außerhalb des Textradius 172, wurde nie gezeichnet (jetzt y=336).
 Lehre: Für den S3 gibt es ohne USB nur das Relais über die Bridge. Die
 Diagnose ist wieder entfernt; bei einem nächsten Absturz vor der API-Verbindung
 zuerst dieses Relais einbauen statt zu raten (spart Bisect-Runden à 10 min).
+
+## Schritt 42: Test 3 des Eigentümers (2026-12-08 abends)
+
+Rückmeldung zu Test 3 (A1-B4), alle Befunde mit Regressionstest in
+`tests/test_v41_test3.py` (plus `tests/test_passion_wave_carousel.py`).
+
+Ursachen, die mehr als einen Befund erklärten:
+
+- **ESPHome `web_server_idf` kennt nur 200/204/400/401/404/409/422.** Jeder
+  andere Code geht als „500 Internal Server Error“ hinaus. „Sonos Favoriten
+  übernehmen“ antwortete 202 (S3: Fehler 500), die Startseite bei gültigem
+  ETag 304 (N7: leere Antwort, der Browser behielt die Seite der Vorversion;
+  die drei vermissten Karten gab es erst seit 16:36). `send_()` bildet jetzt
+  auf bekannte Codes ab, die Seite geht immer ganz hinaus (24 KB) und lädt
+  sich nach einem Firmware-Wechsel selbst neu.
+- **LVGL meldet nach einem Wisch einen Klick.** Der 360-px-Knopf des
+  Vollbild-Covers führte nach jedem Wisch (und nach einem Karussell-Tipp)
+  zurück zur Medienseite (A5). Dazu galt ein Wisch, dessen letzter Punkt nahe
+  am Start lag, als Tipp und wählte im Karussell einen Titel. Neu:
+  `touch_swipe_moved` (größte Auslenkung ≥ 24 px) und Sperre des Knopfs.
+- **Falsche Playlist in MA (20:37).** Die Knob-Liste ist seit 4.1 der
+  Katalog, die Bridge spielt per Index aus der HA-Bibliothek. Index 0 war
+  dort ein anderer Eintrag (11 Titel ab „Gitarrenschmiede“ statt „Kontor
+  Sunset Chill 2027“, geprüft über das Spotify-Embed). Neu: der S3 sendet
+  `c:<seq>:<Katalog-ID>` an HA, die Integration spielt den Katalogeintrag.
+- **Startlogo am Netzteil (N1):** Orbit baut seine Wurzel auf derselben
+  Top-Ebene und verdeckte das Logo; es bleibt jetzt 3 s im Vordergrund.
+  Kamera: nach USB-Reset am Netzteil ist das Logo zu sehen.
+
+Weitere Änderungen: Lautstärke-Bogen „jetzt“/„+3 h“ (N2, vorher stand „2 h“
+bei drei Stunden), Systemseite mit Lauftext und Haus (N4), Timer/Wecker als
+eine Seite mit Reitern und antippbaren Ziffern, Uhr-Abzeichen oben auf allen
+Seiten, Weboberfläche: Helligkeit (Feature, 30-100 % des Themenwerts),
+Dimmen im Akkubetrieb (Standard 60 s, Display aus 90 s), Timer/Wecker am
+Lautsprecher (B1, nur MA), letzter Startgrund (B4, Tiefschlaf sichtbar);
+Radio-Suche mit Stream-Adresse statt Verzeichnis (radio-browser.info war
+gestört, 503/502), MA-only-Einträge markiert („Keine Inhalte“ in Sonos
+Direkt), Knob-Text „freigegeben“ statt „verfügbar“.
+
+Werkzeug: `pw_test_input` (nur mit gekoppeltem HA) dreht, tippt, hält und
+wischt über den echten Touch-Pfad; damit sind Bedienabläufe ohne Finger
+prüfbar. `tools/alpha ha` kopiert mit `rsync --inplace` (die SMB-Freigabe
+verweigert rsyncs Temp-Namen „._*“).
+
+HIL dev20/dev21 (Kamera, `pw_test_input`): Fehler 500 weg, neue Karten
+sichtbar, Wetter „jetzt“/„+3 h“, Reiter Timer/Wecker, „Wecker an“,
+Systemseite mit laufender Versionszeile und Haus-Knopf. Gefunden und
+behoben: Drehen auf der Zeitseite lief noch über den alten Timer-Zweig
+(Seite 23 war von `orbit_rotate` ausgenommen: Minutenschritte von der
+gespeicherten Dauer, Minimum 10 s); nach dem Start zeigte die Seite 01:00
+statt der gespeicherten Dauer; Hinweis abgeschnitten, Reset-Knopf kaum
+sichtbar (jetzt mit Ring); Abzeichen lag unter dem Rand (y 26 → 34, auf der
+Medienseite links neben dem Cover); „Display Helligkeit“ war in HA
+„unbekannt“ bis zur ersten Änderung.
+
+Offen: S4 (Moduswechsel zurück nach MA „nicht sauber“) ohne Details nicht
+nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
