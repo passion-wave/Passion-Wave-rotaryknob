@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Alpha channel: fast development iterations on the own test knob, one line
+# of output per step. Never for beta or production; those go through the
+# Control release pipeline (pin, CI, receipt, Marketplace).
+#
+#   tools/alpha check            host, rule and HA integration tests
+#   tools/alpha s3|bridge|both   build as x.y.z-alpha.0+devN, OTA to the knob, verify
+#   tools/alpha ha               copy the integration into the HA config
+#   tools/alpha all              check + both + ha
+#   tools/alpha status           versions on the knob
+#
+# Local settings in .hil/alpha.env (untracked):
+#   S3_HOST=192.168.2.x  BRIDGE_HOST=192.168.2.y  HA_CONFIG=/Volumes/config
+# Full logs: .hil/alpha/<time>-<step>.log; on failure only the first errors.
+set -uo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+[[ -f .hil/alpha.env ]] || { echo "FAIL config: .hil/alpha.env fehlt (S3_HOST, BRIDGE_HOST, HA_CONFIG)"; exit 2; }
+# shellcheck disable=SC1091
+source .hil/alpha.env
+source tools/release-toolchain.env
+logs=.hil/alpha; mkdir -p "$logs"
+stamp="$(date +%H%M%S)"
+status=0
+
+branch="$(git branch --show-current)"
+case "$branch" in main|release/*) echo "FAIL branch: alpha nur auf Entwicklungszweigen ($branch)"; exit 2;; esac
+
+base="$(sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/' VERSION)"
+counter_file=.hil/alpha.counter
+version() {
+  # x.y.z-alpha.0+devN: the knob and Home Assistant read it as alpha.0, below
+  # every official alpha, beta and release, so the next official update always
+  # takes the knob back; the counter keeps dev builds apart in logs.
+  local n; n=$(( $(cat "$counter_file" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$counter_file"
+  echo "$base-alpha.0+dev$n"
+}
+
+fail_tail() { grep -E "error:|Error|FAILED|failed" "$1" | grep -v "on_error\|_error\b" | head -12; echo "  log: $1"; }
+
+step() {  # name, command...
+  local name="$1"; shift
+  local log="$logs/$stamp-$name.log" started=$SECONDS
+  if "$@" >"$log" 2>&1; then echo "PASS $name $((SECONDS - started))s"
+  else echo "FAIL $name $((SECONDS - started))s"; fail_tail "$log"; status=1; return 1; fi
+}
+
+esphome_run() {  # profile, host, version
+  local cache="${PW_HIL_CACHE:-$root/.esphome_cache/linux-amd64}"
+  mkdir -p "$cache/esphome" "$cache/ccache"
+  docker run --rm --platform "$ESPHOME_PLATFORM_DEFAULT" \
+    -v "$root:/config" -v "$cache/esphome:/root/.cache/esphome" \
+    -v "$cache/ccache:/root/.ccache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/root/.ccache \
+    -e ESPHOME_COMPILE_PROCESS_LIMIT="${PW_HIL_JOBS:-6}" \
+    "$ESPHOME_IMAGE_DEFAULT" -s project_version "$3" run --no-logs --device "$2" "/config/esphome/$1"
+}
+
+reachable() { ping -c1 -t2 "$1" >/dev/null 2>&1; }
+
+s3_firmware() { curl -s -m 4 "http://$S3_HOST/api/status" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("firmware",""))' 2>/dev/null; }
+
+wait_s3() {  # version
+  for _ in $(seq 1 40); do [[ "$(s3_firmware)" == "$1" ]] && return 0; sleep 3; done; return 1
+}
+wait_bridge() { sleep 20; for _ in $(seq 1 30); do reachable "$BRIDGE_HOST" && return 0; sleep 3; done; return 1; }
+
+flash() {  # chip
+  local chip="$1" v profile host
+  if [[ "$chip" == s3 ]]; then profile=factory-s3.yaml; host="$S3_HOST"; else profile=factory-esp32.yaml; host="$BRIDGE_HOST"; fi
+  reachable "$host" || { echo "FAIL $chip: $host nicht erreichbar (S3 schläft? 'Wach halten' an)"; status=1; return 1; }
+  v="$(version)"
+  echo "OTA $chip -> $host mit $v"   # the announcement line
+  step "build+ota-$chip" esphome_run "$profile" "$host" "$v" || return 1
+  if [[ "$chip" == s3 ]]; then step "verify-s3 ($v)" wait_s3 "$v"
+  else step "verify-bridge" wait_bridge; fi
+}
+
+ha_copy() {
+  local dst="$HA_CONFIG/custom_components/passion_wave"
+  [[ -d "$dst" ]] || { echo "missing $dst"; return 1; }
+  rsync -a --delete --exclude __pycache__ custom_components/passion_wave/ "$dst/"
+}
+
+target="${1:-status}"
+case "$target" in
+  check)  step tests tools/v41-check.sh ;;
+  s3|bridge) flash "$target" ;;
+  both)   flash bridge && flash s3 ;;
+  ha)     step ha-copy ha_copy && echo "HINWEIS Python geändert: Home Assistant neu starten" ;;
+  all)    step tests tools/v41-check.sh && flash bridge && flash s3 && step ha-copy ha_copy ;;
+  status) echo "s3 $(s3_firmware || true) · bridge $(reachable "$BRIDGE_HOST" && echo erreichbar || echo offline) · zähler $(cat "$counter_file" 2>/dev/null || echo 0)" ;;
+  beta|prod|release) echo "FAIL $target läuft nur über Passion-Wave-control (tools/release)"; exit 2 ;;
+  *) sed -n 2,14p "$0"; exit 2 ;;
+esac
+exit $status
