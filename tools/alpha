@@ -46,9 +46,22 @@ step() {  # name, command...
   else echo "FAIL $name $((SECONDS - started))s"; fail_tail "$log"; status=1; return 1; fi
 }
 
+reset_foreign_cmake() {  # profile
+  # Release builds (deterministic) keep ESP-IDF in /root/.cache, alpha builds
+  # in /config/.esphome; a CMake cache from the other mode aborts with
+  # "Run 'idf.py fullclean'". Drop only that cache, like tools/build.sh.
+  local bp cache_file
+  bp="$(awk '/^[[:space:]]*build_path:/{print $2; exit}' "esphome/$1")"
+  cache_file="esphome/.esphome/$bp/build/CMakeCache.txt"
+  if [[ -f "$cache_file" ]] && grep -q "/root/.cache/esphome/idf/penvs/" "$cache_file"; then
+    rm -rf "esphome/.esphome/$bp/build"
+  fi
+}
+
 esphome_run() {  # profile, host, version
   local cache="${PW_HIL_CACHE:-$root/.esphome_cache/linux-amd64}"
   mkdir -p "$cache/esphome" "$cache/ccache"
+  reset_foreign_cmake "$1"
   docker run --rm --platform "$ESPHOME_PLATFORM_DEFAULT" \
     -v "$root:/config" -v "$cache/esphome:/root/.cache/esphome" \
     -v "$cache/ccache:/root/.ccache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/root/.ccache \
