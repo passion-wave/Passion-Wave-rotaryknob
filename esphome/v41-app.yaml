@@ -341,6 +341,10 @@ interval:
           static uint32_t shown_at = 0;
           static bool done = false;
           if (done) return;
+          // The interval is set up before LVGL (setup priority DATA > PROCESSOR)
+          // and can fire during setup: no LVGL object before lv_init and the
+          // display exist (dev7 crashed at boot and rolled back).
+          if (!lv_is_initialized() || lv_display_get_default() == nullptr) return;
           if (logo == nullptr) {
             logo = lv_obj_create(lv_layer_top());
             lv_obj_remove_style_all(logo);

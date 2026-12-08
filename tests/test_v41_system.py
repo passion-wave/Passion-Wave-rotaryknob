@@ -86,6 +86,11 @@ class StartLogoTest(unittest.TestCase):
         self.assertIn("if (millis() - shown_at < 3000) return;", APP)
         self.assertTrue((ROOT / "assets" / "boot" / "boot-logo.png").is_file())
 
+    def test_logo_waits_for_lvgl(self) -> None:
+        # dev7 crashed at boot: the 100 ms interval fired before lv_init.
+        guard = APP.index("if (!lv_is_initialized() || lv_display_get_default() == nullptr) return;")
+        self.assertLess(guard, APP.index("logo = lv_obj_create(lv_layer_top());"))
+
 
 if __name__ == "__main__":
     unittest.main()
