@@ -20,6 +20,13 @@ class CoverFetcherStartTest(unittest.TestCase):
     def test_music_assistant_feeds_the_fetcher(self) -> None:
         self.assertIn("if (!sonos) {\n            const std::string &url = id(media_cover_url_cache);", APP)
 
+    def test_orbit_gets_the_cover_without_legacy_widgets(self) -> None:
+        # beta.5 alpha: Orbit nulls media_page_cover_image_widget, and the
+        # sync block required it, so MA covers never reached Orbit although
+        # the S3 decoded them ("S3 Cover Status": Cover aktiv).
+        self.assertIn("if (frame != shown) {\n              orbit::display.cover(", APP)
+        self.assertNotIn("frame != shown && media_cover_image_widget != nullptr", APP)
+
 
 if __name__ == "__main__":
     unittest.main()

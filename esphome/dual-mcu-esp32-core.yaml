@@ -80,46 +80,9 @@ api:
       variables:
         target_version: string
       then:
-        - lambda: |-
-            id(passion_wave_firmware_update).status_clear_error();
-            id(firmware_update_status).publish_state(
-                std::string("checking:") + target_version);
-        - update.check: passion_wave_firmware_update
-        - wait_until:
-            condition:
-              lambda: |-
-                return id(passion_wave_firmware_update).status_has_error() ||
-                       (id(passion_wave_firmware_update).state ==
-                            update::UPDATE_STATE_AVAILABLE &&
-                        id(passion_wave_firmware_update).update_info.latest_version ==
-                            target_version);
-            timeout: 60s
-        - if:
-            condition:
-              lambda: |-
-                return !id(passion_wave_firmware_update).status_has_error() &&
-                       id(passion_wave_firmware_update).state ==
-                           update::UPDATE_STATE_AVAILABLE &&
-                       id(passion_wave_firmware_update).update_info.latest_version ==
-                           target_version;
-            then:
-              - lambda: |-
-                  id(firmware_update_status).publish_state(
-                      std::string("manifest_ready:") + target_version);
-              - update.perform: passion_wave_firmware_update
-            else:
-              - lambda: |-
-                  if (id(passion_wave_firmware_update).status_has_error()) {
-                    id(firmware_update_status).publish_state("manifest_error");
-                  } else if (id(passion_wave_firmware_update).update_info.latest_version !=
-                             target_version) {
-                    id(firmware_update_status).publish_state(
-                        std::string("manifest_mismatch:") +
-                        id(passion_wave_firmware_update).update_info.latest_version);
-                  } else {
-                    id(firmware_update_status).publish_state(
-                        "manifest_not_installable");
-                  }
+        - script.execute:
+            id: bridge_install_firmware
+            target_version: !lambda 'return target_version;'
     - action: passion_wave_receive_integration_version
       variables:
         version: string
@@ -449,9 +412,13 @@ globals:
   - id: bridge_orbit_targets
     type: std::array<uint8_t, 29>
     initial_value: 'std::array<uint8_t, 29>{}'
+  # beta.5 ORBIT_FORECAST (6 bytes): rain of today, tomorrow and the day
+  # after, then of the next three hours, each in tenths of mm (254 = 25.4 mm
+  # or more, 255 = unknown). Up to beta.4: 3 bytes of rain probability,
+  # which met.no never sends ("—" on the knob).
   - id: bridge_orbit_forecast
-    type: std::array<uint8_t, 3>
-    initial_value: 'std::array<uint8_t, 3>{255, 255, 255}'
+    type: std::array<uint8_t, 6>
+    initial_value: 'std::array<uint8_t, 6>{255, 255, 255, 255, 255, 255}'
   - id: bridge_integration_version
     type: std::string
     restore_value: false
@@ -1510,6 +1477,53 @@ button:
             id(refresh_all_bridge_light_details).execute();
 
 script:
+  # beta.5: the install flow of the HA action as a script, so the S3 can
+  # start it too (web interface update in Sonos Direkt: Bridge first).
+  - id: bridge_install_firmware
+    mode: single
+    parameters:
+      target_version: string
+    then:
+      - lambda: |-
+          id(passion_wave_firmware_update).status_clear_error();
+          id(firmware_update_status).publish_state(
+              std::string("checking:") + target_version);
+      - update.check: passion_wave_firmware_update
+      - wait_until:
+          condition:
+            lambda: |-
+              return id(passion_wave_firmware_update).status_has_error() ||
+                     (id(passion_wave_firmware_update).state ==
+                          update::UPDATE_STATE_AVAILABLE &&
+                      id(passion_wave_firmware_update).update_info.latest_version ==
+                          target_version);
+          timeout: 60s
+      - if:
+          condition:
+            lambda: |-
+              return !id(passion_wave_firmware_update).status_has_error() &&
+                     id(passion_wave_firmware_update).state ==
+                         update::UPDATE_STATE_AVAILABLE &&
+                     id(passion_wave_firmware_update).update_info.latest_version ==
+                         target_version;
+          then:
+            - lambda: |-
+                id(firmware_update_status).publish_state(
+                    std::string("manifest_ready:") + target_version);
+            - update.perform: passion_wave_firmware_update
+          else:
+            - lambda: |-
+                if (id(passion_wave_firmware_update).status_has_error()) {
+                  id(firmware_update_status).publish_state("manifest_error");
+                } else if (id(passion_wave_firmware_update).update_info.latest_version !=
+                           target_version) {
+                  id(firmware_update_status).publish_state(
+                      std::string("manifest_mismatch:") +
+                      id(passion_wave_firmware_update).update_info.latest_version);
+                } else {
+                  id(firmware_update_status).publish_state(
+                      "manifest_not_installable");
+                }
   # Device-to-HA commands are ordinary ESPHome state publications. The
   # PassionWave integration validates and executes them, so the ESPHome
   # administrator permission for Home Assistant actions is not required.
@@ -1578,6 +1592,18 @@ script:
             id(bridge_library_proxy_status).publish_state(
               "Bibliotheksanfrage zu lang");
           }
+
+  - id: publish_bridge_device_update_request
+    mode: single
+    then:
+      - lambda: |-
+          DynamicJsonDocument doc(128);
+          doc["v"] = 1;
+          doc["seq"] = ++id(bridge_command_sequence);
+          doc["type"] = "device_update";
+          std::string encoded;
+          serializeJson(doc, encoded);
+          id(bridge_command_envelope).publish_state(encoded);
 
   - id: publish_bridge_forecast_request
     mode: restart
@@ -2261,7 +2287,7 @@ script:
           auto &state = dual_mcu::bridge_forecast_cache;
           state.daily_valid_mask = 0;
           auto &orbit_forecast = id(bridge_orbit_forecast);
-          orbit_forecast.fill(255);
+          std::fill_n(orbit_forecast.begin(), 3, 255);
           std::string diagnostics;
           const size_t count = std::min<size_t>(5, forecasts.size());
           for (size_t index = 0; index < count; index++) {
@@ -2280,11 +2306,11 @@ script:
             state.daily_valid_mask |= static_cast<uint8_t>(1U << index);
             if (!diagnostics.empty()) diagnostics += " | ";
             diagnostics += std::to_string(index) + ":" + condition;
-            if (index < orbit_forecast.size()) {
-              const float probability = read_float(forecast["precipitation_probability"], -1.0f);
-              if (std::isfinite(probability) && probability >= 0.0f)
+            if (index < 3) {
+              const float millimetres = read_float(forecast["precipitation"], -1.0f);
+              if (std::isfinite(millimetres) && millimetres >= 0.0f)
                 orbit_forecast[index] = static_cast<uint8_t>(std::clamp(
-                  static_cast<int>(lroundf(probability)), 0, 100));
+                  static_cast<int>(lroundf(millimetres * 10.0f)), 0, 254));
             }
             if (index == 0) {
               float probability =
@@ -2416,6 +2442,27 @@ script:
           state.rain_minutes = static_cast<int16_t>(
             std::clamp(eta_minutes, -1, 32767));
           dual_mcu::link.send_weather_forecast(state);
+          // beta.5: rain of the next three hours for the weather page's
+          // right arc (tenths of mm per hour, from the hourly forecast).
+          {
+            auto &orbit_forecast = id(bridge_orbit_forecast);
+            std::fill(orbit_forecast.begin() + 3, orbit_forecast.end(), 255);
+            const time_t hour_start = now_epoch - now.minute * 60 - now.second;
+            for (JsonObjectConst forecast : forecasts) {
+              const time_t entry_epoch =
+                forecast_epoch(forecast["datetime"].as<const char *>());
+              if (entry_epoch == static_cast<time_t>(0)) continue;
+              const long slot = lroundf(difftime(entry_epoch, hour_start) / 3600.0f);
+              if (slot < 0 || slot > 2) continue;
+              const float millimetres = read_float(forecast["precipitation"], -1.0f);
+              if (!std::isfinite(millimetres) || millimetres < 0.0f) continue;
+              orbit_forecast[3 + slot] = static_cast<uint8_t>(std::clamp(
+                static_cast<int>(lroundf(millimetres * 10.0f)), 0, 254));
+            }
+            if (id(bridge_orbit_peer))
+              dual_mcu::link.send(dual_mcu::MessageType::ORBIT_FORECAST,
+                orbit_forecast.data(), orbit_forecast.size());
+          }
 
   - id: fetch_bridge_forecast
     mode: restart
@@ -2873,6 +2920,23 @@ interval:
                 if (frame.length == 8) {
                   id(received_s3_ec1_count) = dual_mcu::Link::read_i32(&frame.payload[0]);
                   id(s3_reported_ec2_count) = dual_mcu::Link::read_i32(&frame.payload[4]);
+                }
+                break;
+              case dual_mcu::MessageType::BRIDGE_UPDATE:
+                // beta.5 web interface update. 'B'+version: Sonos Direkt,
+                // the Bridge installs itself first. 'H'+version: Music
+                // Assistant, Home Assistant's logical device update runs
+                // (Bridge, then S3, with the integration's checks).
+                if (frame.length > 1 && frame.length < 40) {
+                  const char how = static_cast<char>(frame.payload[0]);
+                  const std::string target(
+                    reinterpret_cast<const char *>(frame.payload.data() + 1), frame.length - 1);
+                  if (how == 'H' && id(bridge_api_connected)) {
+                    id(publish_bridge_device_update_request).execute();
+                  } else if (how == 'B' && target != "${project_version}" &&
+                             !id(bridge_install_firmware).is_running()) {
+                    id(bridge_install_firmware).execute(target);
+                  }
                 }
                 break;
               case dual_mcu::MessageType::PING:

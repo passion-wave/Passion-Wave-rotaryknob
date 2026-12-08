@@ -14,13 +14,13 @@ gate() {  # name, command...
   if "$@" >"$out/$name.log" 2>&1; then echo "PASS $name"; else echo "FAIL $name ($out/$name.log)"; tail -20 "$out/$name.log"; status=1; fi
 }
 host_cpp() {
-  for t in sonos_protocol catalog_core web_api recovery orbit_model carousel_core cover_url; do
+  for t in sonos_protocol catalog_core web_api recovery orbit_model carousel_core cover_url taps; do
     [[ -f "tests/${t}_test.cpp" ]] || continue
     c++ -std=c++17 -Wall -Wextra -Werror -o "$out/$t" "tests/${t}_test.cpp" && "$out/$t" tests/fixtures/catalog | grep -qx OK || return 1
   done
 }
 gate host-cpp host_cpp
-gate firmware-rules python3 -m unittest -q tests/test_v41_cover_fetcher.py
+gate firmware-rules python3 -m unittest -q tests/test_v41_*.py
 if [[ "$scope" == all ]]; then
   [[ -f tools/build-web-ui.py ]] && gate web-ui python3 tools/build-web-ui.py --check
   tests=()

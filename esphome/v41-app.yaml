@@ -18,6 +18,8 @@ esphome:
     - pw_sonos.h
     - pw_cover.h
     - pw_cover_url.h
+    - pw_taps.h
+    - pw_weather.h
     - pw_carousel_core.h
     - pw_carousel.h
     - pw_web_ui.h
@@ -54,6 +56,9 @@ esphome:
             if (!s.saved && id(factory_onboarding_completed)) s.mode = pw_catalog::Mode::MUSIC_ASSISTANT;
             const bool sonos = s.mode == pw_catalog::Mode::SONOS;
             id(dual_mcu_ha_bridge_enabled) = !sonos;
+            orbit::display.ha_available(!sonos);  // beta.5: hide Radar, House, Photos
+            // beta.5: own weather in Sonos Direkt (Open-Meteo, place from the page).
+            if (sonos) pw_weather::fetcher.start();
             if (sonos) {
               pw_sonos::client.configure(s.speaker_uuid, s.spotify_sn, ${pw_spotify_service_id});
               pw_sonos::install_route();
@@ -225,8 +230,31 @@ text_sensor:
     name: "PassionWave Queue Request"
     update_interval: never
     entity_category: diagnostic
+  # beta.5: last cover download/decode on the S3 (both modes), so covers can
+  # be checked from Home Assistant without the serial port.
+  - platform: template
+    id: pw_cover_status
+    name: "S3 Cover Status"
+    update_interval: never
+    entity_category: diagnostic
 
 globals:
+  # beta.5 web update: Bridge first (target version, give up after 8 min).
+  - id: pw_update_bridge_target
+    type: std::string
+    restore_value: false
+  - id: pw_update_bridge_deadline_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: pw_update_via_ha_until_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: pw_update_bridge_failed
+    type: bool
+    restore_value: false
+    initial_value: 'false'
   # beta.4: up to beta.3 the "scrollwheel Vibration" switch (restore_mode
   # ALWAYS_OFF) stored "off" at every start. Once per knob the vibration is
   # switched on again (its default); from then on the setting is kept.
@@ -296,7 +324,41 @@ lvgl:
                 text_color: 0x9AA4B8
                 text_font: roboto_14
 
+image:
+  # beta.5: start logo (product name and symbol, owner's choice), 3 s.
+  - platform: file
+    file: ../assets/boot/boot-logo.png
+    id: pw_boot_logo
+    type: RGB565
+    resize: 360x360
+
 interval:
+  # beta.5: the start logo stays 3 s after the first frame, then goes.
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static lv_obj_t *logo = nullptr;
+          static uint32_t shown_at = 0;
+          static bool done = false;
+          if (done) return;
+          if (logo == nullptr) {
+            logo = lv_obj_create(lv_layer_top());
+            lv_obj_remove_style_all(logo);
+            lv_obj_set_size(logo, LV_PCT(100), LV_PCT(100));
+            lv_obj_set_style_bg_color(logo, lv_color_black(), 0);
+            lv_obj_set_style_bg_opa(logo, LV_OPA_COVER, 0);
+            lv_obj_clear_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+            auto *picture = lv_image_create(logo);
+            lv_image_set_src(picture, id(pw_boot_logo)->get_lv_image_dsc());
+            lv_obj_center(picture);
+            shown_at = millis();
+            return;
+          }
+          if (millis() - shown_at < 3000) return;
+          lv_obj_delete(logo);
+          logo = nullptr;
+          done = true;
+
   # Cover carousel: requests, answers and previews while it is open.
   - interval: 50ms
     then:
@@ -416,9 +478,33 @@ interval:
               case pw_web::Pending::UPDATE_CHECK:
                 id(passion_wave_firmware_update)->update();
                 break;
-              case pw_web::Pending::UPDATE_INSTALL:
-                id(passion_wave_firmware_update)->perform(false);
+              case pw_web::Pending::UPDATE_INSTALL: {
+                // beta.5: one product, two chips at one version. The page
+                // updates the Bridge first (it installs over its own HTTP
+                // OTA), then the S3 once the Bridge reports the new version.
+                const std::string latest = id(passion_wave_firmware_update)->update_info.latest_version;
+                const std::string bridge = id(dual_mcu_bridge_version);
+                const bool via_ha = !sonos && id(dual_mcu_ha_bridge_ready);
+                if (via_ha && id(dual_mcu_esp32_link_connected).state && !latest.empty()) {
+                  // Music Assistant: Home Assistant's device update does both.
+                  const std::string payload = "H" + latest;
+                  dual_mcu::link.send(dual_mcu::MessageType::BRIDGE_UPDATE,
+                                      reinterpret_cast<const uint8_t *>(payload.data()), payload.size());
+                  id(pw_update_via_ha_until_ms) = millis() + 10 * 60 * 1000;
+                  ESP_LOGW("pw41", "Web update: asked Home Assistant for %s", latest.c_str());
+                } else if (id(dual_mcu_esp32_link_connected).state && !latest.empty() && !bridge.empty() &&
+                    bridge != latest) {
+                  const std::string payload = "B" + latest;
+                  dual_mcu::link.send(dual_mcu::MessageType::BRIDGE_UPDATE,
+                                      reinterpret_cast<const uint8_t *>(payload.data()), payload.size());
+                  id(pw_update_bridge_target) = latest;
+                  id(pw_update_bridge_deadline_ms) = millis() + 8 * 60 * 1000;
+                  ESP_LOGW("pw41", "Web update: Bridge %s -> %s first", bridge.c_str(), latest.c_str());
+                } else {
+                  id(passion_wave_firmware_update)->perform(false);
+                }
                 break;
+              }
               case pw_web::Pending::SHOW_QR:
                 id(pw_setup_overlay_until_ms) = millis() + 90000;
                 id(pw_setup_overlay_dismissed) = false;
@@ -445,6 +531,75 @@ interval:
               call.set_value(minutes);
               call.perform();
             }
+            // beta.5: device settings from the page (moved off the knob).
+            {
+              using H = pw_web::Handler;
+              if (const int v = pw_web::handler->take_device(H::HAPTIC); v >= 0) {
+                if (v) id(haptic_enabled_switch).turn_on(); else id(haptic_enabled_switch).turn_off();
+              }
+              const struct { H::Device which; number::Number *target; } numbers[]{
+                  {H::ROTARY_EFFECT, id(haptic_effect_number)},
+                  {H::TIMER_EFFECT, id(timer_done_haptic_effect_number)},
+                  {H::SCREENSAVER, id(screensaver_timeout_number)}};
+              for (const auto &n : numbers) {
+                if (const int v = pw_web::handler->take_device(n.which); v >= 0) {
+                  auto call = n.target->make_call();
+                  call.set_value(v);
+                  call.perform();
+                }
+              }
+              if (const int v = pw_web::handler->take_device(H::KEEP_AWAKE); v >= 0) {
+                if (v) id(display_keep_awake_switch).turn_on(); else id(display_keep_awake_switch).turn_off();
+              }
+            }
+            // beta.5: Bridge update running for the page: the S3 follows as
+            // soon as the Bridge runs the target version.
+            if (!id(pw_update_bridge_target).empty()) {
+              if (id(dual_mcu_bridge_version) == id(pw_update_bridge_target)) {
+                ESP_LOGW("pw41", "Web update: Bridge on %s, S3 follows", id(pw_update_bridge_target).c_str());
+                id(pw_update_bridge_target).clear();
+                id(passion_wave_firmware_update)->perform(false);
+              } else if (static_cast<int32_t>(millis() - id(pw_update_bridge_deadline_ms)) > 0) {
+                ESP_LOGW("pw41", "Web update: Bridge did not reach %s", id(pw_update_bridge_target).c_str());
+                id(pw_update_bridge_target).clear();
+                id(pw_update_bridge_failed) = true;
+              }
+            }
+            // beta.5: Sonos Direkt weather into the values the Bridge fills
+            // in Music Assistant mode, so the weather page draws the same.
+            if (sonos) {
+              pw_weather::fetcher.place(settings.weather_lat, settings.weather_lon);
+              orbit::display.place(settings.weather_place);
+              static uint32_t weather_version = 0;
+              if (pw_weather::fetcher.version() != weather_version) {
+                weather_version = pw_weather::fetcher.version();
+                const auto w = pw_weather::fetcher.data();
+                const auto tenths = [](float mm) -> uint8_t {
+                  return mm < 0 ? 255 : static_cast<uint8_t>(std::clamp(static_cast<int>(lroundf(mm * 10)), 0, 254));
+                };
+                id(weather_temperature) = w.temperature;
+                id(weather_condition_raw) = pw_weather::condition(w.code);
+                id(weather_minimum) = w.days[0].low;
+                id(weather_maximum) = w.days[0].high;
+                id(weather_forecast_min_1) = w.days[1].low;
+                id(weather_forecast_max_1) = w.days[1].high;
+                id(weather_forecast_condition_1) = pw_weather::condition(w.days[1].code);
+                id(weather_forecast_min_2) = w.days[2].low;
+                id(weather_forecast_max_2) = w.days[2].high;
+                id(weather_forecast_condition_2) = pw_weather::condition(w.days[2].code);
+                auto &rain = id(orbit_ha_forecast);
+                uint8_t mask = 0;
+                for (int i = 0; i < 3; i++) {
+                  rain[i] = w.days[i].valid ? tenths(w.days[i].rain_mm) : 255;
+                  rain[3 + i] = tenths(w.hours[i]);
+                  if (w.days[i].valid) mask |= 1 << i;
+                }
+                id(orbit_forecast_valid) = mask;
+                id(orbit_weather_valid) = w.valid;
+                id(pw_weather_direct_ready) = w.valid;
+                id(weather_ui_dirty) = true;
+              }
+            }
             static uint32_t live_at = 0;
             if (millis() - live_at > 1000) {
               live_at = millis();
@@ -457,11 +612,23 @@ interval:
               live.update_state = u.state == update::UPDATE_STATE_INSTALLING ? "installing"
                                 : newer ? "available"
                                 : u.state == update::UPDATE_STATE_UNKNOWN ? "unknown" : "current";
+              if (!id(pw_update_bridge_target).empty()) live.update_state = "bridge";
+              else if (newer && id(pw_update_via_ha_until_ms) != 0 &&
+                       static_cast<int32_t>(millis() - id(pw_update_via_ha_until_ms)) < 0)
+                live.update_state = "via_ha";
+              live.integration = sonos ? "" : id(dual_mcu_integration_version);
+              live.weather = sonos ? pw_weather::fetcher.status() : "";
+              else if (id(pw_update_bridge_failed) && newer) live.update_state = "bridge_failed";
               live.update_progress = u.update_info.has_progress ? static_cast<int>(u.update_info.progress) : -1;
               live.bridge = id(dual_mcu_ha_bridge_ready);
               live.theme = orbit::display.profile().theme();
               live.turn = id(orbit_turn_mode);
               live.dim_usb = id(display_dim_usb_minutes);
+              live.haptic = id(haptic_enabled) ? 1 : 0;
+              live.rotary_effect = id(haptic_effect_index);
+              live.timer_effect = id(timer_done_haptic_effect_index);
+              live.screensaver = id(screensaver_timeout_seconds);
+              live.keep_awake = id(display_keep_awake) ? 1 : 0;
               live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
               if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
                 for (auto &ip : wifi::global_wifi_component->get_ip_addresses()) {
@@ -575,21 +742,25 @@ interval:
           {
             static std::shared_ptr<const pw_cover::Frame> shown;
             auto frame = pw_cover::fetcher.frame();
-            if (frame != shown && media_cover_image_widget != nullptr &&
-                media_page_cover_image_widget != nullptr) {
+            // beta.5: Orbit deletes the legacy media page (its cover widget
+            // pointer becomes nullptr), so beta.4 never handed MA covers to
+            // Orbit. Orbit and the full-screen cover always get the frame;
+            // legacy widgets only while they exist.
+            if (frame != shown) {
               orbit::display.cover(frame ? &frame->small : nullptr, frame ? &frame->large : nullptr,
                                    frame ? frame->url : std::string());
               // The full-screen cover follows before the old pixels go.
               pw_cover::shown_large = frame ? &frame->large : nullptr;
               pw_cover::shown_small = frame ? &frame->small : nullptr;
-              if (frame) {
-                lv_image_set_src(media_cover_image_widget, &frame->large);
-                lv_image_set_src(media_page_cover_image_widget, &frame->small);
-              } else {
-                lv_obj_add_flag(media_cover_image_widget, LV_OBJ_FLAG_HIDDEN);
-                lv_image_set_src(media_cover_image_widget, static_cast<const void *>(nullptr));
-                lv_obj_add_flag(media_page_cover_image_widget, LV_OBJ_FLAG_HIDDEN);
-                lv_image_set_src(media_page_cover_image_widget, static_cast<const void *>(nullptr));
+              for (auto *widget : {media_cover_image_widget, media_page_cover_image_widget}) {
+                if (widget == nullptr) continue;
+                const bool large = widget == media_cover_image_widget;
+                if (frame) {
+                  lv_image_set_src(widget, large ? &frame->large : &frame->small);
+                } else {
+                  lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
+                  lv_image_set_src(widget, static_cast<const void *>(nullptr));
+                }
               }
               // Orbit no longer points at the old frame: drop LVGL's cache
               // entries before the pixels are freed.
@@ -598,6 +769,14 @@ interval:
                 lv_image_cache_drop(&shown->large);
               }
               shown = frame;
+            }
+            {
+              static uint32_t status_at = 0;
+              if (millis() - status_at > 2000) {
+                status_at = millis();
+                const std::string status = pw_cover::fetcher.status();
+                if (id(pw_cover_status).state != status) id(pw_cover_status).publish_state(status);
+              }
             }
             // The V4 flags drive the full-screen cover, the cover tap and
             // the cover screensaver.
@@ -718,17 +897,23 @@ interval:
             id(refresh_ui_next_media_runtime).execute();  // Orbit media page, as the bridge does
           }
 
-# Five quick taps show the setup QR code again for 90 s (parents). on_touch
-# fires at the start of every touch, for real fingers and HIL taps alike.
+# Five quick taps show the setup QR code again for 90 s (parents). beta.5:
+# counted on release only, swipes and holds never count (pw_taps.h).
 touchscreen:
   on_touch:
     - lambda: |-
-        static uint32_t first_tap = 0;
-        static int taps = 0;
+        pw_taps::press_ms = millis();
+        pw_taps::press_x = touch.x;
+        pw_taps::press_y = touch.y;
+  on_release:
+    - lambda: |-
         const uint32_t now = millis();
-        if (taps == 0 || now - first_tap > 4000) { first_tap = now; taps = 0; }
-        if (++taps >= 5) {
-          taps = 0;
+        if (pw_taps::press_ms == 0) return;
+        const bool five = pw_taps::counter.release(
+            now, now - pw_taps::press_ms, id(touch_swipe_last_x) - pw_taps::press_x,
+            id(touch_swipe_last_y) - pw_taps::press_y, id(touch_swipe_handled));
+        pw_taps::press_ms = 0;
+        if (five) {
           ESP_LOGW("pw41", "Five taps: showing the setup QR code");
           id(pw_setup_overlay_until_ms) = now + 90000;
           id(pw_setup_overlay_dismissed) = false;

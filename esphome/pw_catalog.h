@@ -243,6 +243,9 @@ struct Settings {
   std::string recovery_hash;  // hex SHA-256 of salt + recovery code, empty = none yet
   std::string recovery_salt;
   std::string spotify_client_id;
+  // beta.5: weather place for Sonos Direkt (web interface, Open-Meteo).
+  std::string weather_place;
+  double weather_lat{0}, weather_lon{0};
   uint32_t version{0};
   bool saved{false};  // settings exist in NVS (else defaults, see v41-app.yaml)
 
@@ -265,6 +268,9 @@ struct Settings {
     this->recovery_hash = doc["recovery_hash"] | "";
     this->recovery_salt = doc["recovery_salt"] | "";
     this->spotify_client_id = doc["spotify_client_id"] | "";
+    this->weather_place = doc["weather_place"] | "";
+    this->weather_lat = doc["weather_lat"] | 0.0;
+    this->weather_lon = doc["weather_lon"] | 0.0;
     this->version++;
   }
 
@@ -274,10 +280,18 @@ struct Settings {
                        "\",\"sn\":" + std::to_string(this->spotify_sn) + ",\"pin_hash\":\"" + this->pin_hash +
                        "\",\"pin_salt\":\"" + this->pin_salt + "\",\"recovery_hash\":\"" + this->recovery_hash +
                        "\",\"recovery_salt\":\"" + this->recovery_salt + "\",\"spotify_client_id\":\"" +
-                       json_escape(this->spotify_client_id) + "\"}";
+                       json_escape(this->spotify_client_id) + "\",\"weather_place\":\"" +
+                       json_escape(this->weather_place) + "\",\"weather_lat\":" + coordinate_(this->weather_lat) +
+                       ",\"weather_lon\":" + coordinate_(this->weather_lon) + "}";
     this->version++;
     this->saved = true;
     return nvs_write("settings", text.data(), text.size());
+  }
+
+  static std::string coordinate_(double value) {
+    char buffer[24];
+    snprintf(buffer, sizeof(buffer), "%.4f", value);
+    return buffer;
   }
 
   static std::string hex_(const uint8_t *data, size_t len) {

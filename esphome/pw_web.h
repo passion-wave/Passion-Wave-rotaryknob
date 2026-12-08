@@ -32,10 +32,14 @@ using pw_catalog::store;
 // Filled by the ESPHome loop (sonos-route.yaml / catalog.yaml).
 struct Live {
   std::string firmware, latest, update_state, ip, name, ha;
+  std::string integration;  // beta.5: HA integration version (MA mode)
+  std::string weather;      // beta.5: Sonos Direkt weather fetch status
   int update_progress{-1};
   int theme{-1};  // Orbit theme: 0 Glass, 1 Drive, 2 Precision, 3 Hearth, 4 Buddy
   int turn{-1};     // orbit::Turn
   int dim_usb{-1};  // minutes, 0 = never
+  // beta.5: settings moved from the knob's system page to the page.
+  int haptic{-1}, rotary_effect{-1}, timer_effect{-1}, screensaver{-1}, keep_awake{-1};
   bool bridge{false};
 };
 static constexpr int THEMES = 5;
@@ -172,6 +176,9 @@ class Handler : public AsyncWebHandler {
   // Turn behaviour and dimming on the power supply, from the page.
   int take_turn() { return this->turn_request_.exchange(-1); }
   int take_dim_usb() { return this->dim_usb_request_.exchange(-1); }
+  // beta.5 device settings (owner decision 2A): -1 when nothing is pending.
+  enum Device { HAPTIC, ROTARY_EFFECT, TIMER_EFFECT, SCREENSAVER, KEEP_AWAKE, DEVICE_COUNT };
+  int take_device(Device which) { return this->device_request_[which].exchange(-1); }
 
   // Home Assistant sets a new parent PIN (MA mode, forgotten PIN). Only an
   // authenticated API connection gets here (see v41-app.yaml). Open pages
@@ -342,7 +349,15 @@ class Handler : public AsyncWebHandler {
              (this->live_.bridge ? "true" : "false") + ",\"update\":{\"latest\":\"" + json_escape(this->live_.latest) +
              "\",\"state\":\"" + json_escape(this->live_.update_state) + "\",\"progress\":" +
              std::to_string(this->live_.update_progress) + "},\"theme\":" + std::to_string(this->live_.theme) +
-             ",\"turn\":" + std::to_string(this->live_.turn) + ",\"dim_usb\":" + std::to_string(this->live_.dim_usb);
+             ",\"turn\":" + std::to_string(this->live_.turn) + ",\"dim_usb\":" + std::to_string(this->live_.dim_usb) +
+             ",\"integration\":\"" + json_escape(this->live_.integration) + "\"" +
+             ",\"weather_place\":\"" + json_escape(settings.weather_place) + "\"" +
+             ",\"weather_status\":\"" + json_escape(this->live_.weather) + "\"" +
+             ",\"haptic\":" + std::to_string(this->live_.haptic) +
+             ",\"rotary_effect\":" + std::to_string(this->live_.rotary_effect) +
+             ",\"timer_effect\":" + std::to_string(this->live_.timer_effect) +
+             ",\"screensaver\":" + std::to_string(this->live_.screensaver) +
+             ",\"keep_awake\":" + std::to_string(this->live_.keep_awake);
     }
     return out + "}";
   }
@@ -416,6 +431,26 @@ class Handler : public AsyncWebHandler {
           ok = ok && minutes >= 0 && minutes <= 120;
           if (ok) this->dim_usb_request_.store(minutes);
         }
+        const struct { const char *key; Device which; int low, high; } device[]{
+            {"haptic", HAPTIC, 0, 1},          {"rotary_effect", ROTARY_EFFECT, 1, 123},
+            {"timer_effect", TIMER_EFFECT, 1, 123}, {"screensaver", SCREENSAVER, 10, 600},
+            {"keep_awake", KEEP_AWAKE, 0, 1}};
+        for (const auto &d : device) {
+          if (!o[d.key].is<int>()) continue;
+          const int value = o[d.key].as<int>();
+          ok = ok && value >= d.low && value <= d.high;
+          if (ok) this->device_request_[d.which].store(value);
+        }
+        if (o["weather_lat"].is<double>() && o["weather_lon"].is<double>()) {
+          const double lat = o["weather_lat"].as<double>(), lon = o["weather_lon"].as<double>();
+          const std::string place = o["weather_place"] | "";
+          ok = ok && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && place.size() <= 60;
+          if (ok) {
+            settings.weather_lat = lat;
+            settings.weather_lon = lon;
+            settings.weather_place = place;
+          }
+        }
         if (o["spotify_client_id"].is<const char *>()) {
           const std::string id = o["spotify_client_id"].as<const char *>();
           ok = ok && id.size() <= 64;
@@ -461,6 +496,7 @@ class Handler : public AsyncWebHandler {
   std::atomic<int> theme_request_{-1};
   std::atomic<int> turn_request_{-1};
   std::atomic<int> dim_usb_request_{-1};
+  std::atomic<int> device_request_[DEVICE_COUNT]{-1, -1, -1, -1, -1};
 };
 
 inline Handler *handler = nullptr;

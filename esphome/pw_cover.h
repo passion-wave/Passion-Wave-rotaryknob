@@ -168,6 +168,13 @@ class Fetcher {
     if (this->task_ != nullptr) xTaskNotifyGive(this->task_);
   }
 
+  // Loop thread: last download/decode result for the HA diagnostic sensor
+  // "S3 Cover Status" (4.1 beta.5: MA covers are checked without serial).
+  std::string status() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    return this->status_;
+  }
+
   // Loop thread: the decoded cover for the wanted URL, nullptr while none.
   std::shared_ptr<const Frame> frame() {
     std::lock_guard<std::mutex> lock(this->mutex_);
@@ -177,7 +184,7 @@ class Fetcher {
 
  public:
   // Shared with the cover carousel (pw_carousel.h).
-  static uint8_t *download(const std::string &url, size_t *size) { return download_(url, size); }
+  static uint8_t *download(const std::string &url, size_t *size) { return download_(url, size, nullptr); }
   // Decodes JPEG or PNG into a `target` px square (RGB565, centred crop).
   static bool decode(uint8_t *data, size_t size, uint16_t *out, int target) {
     int width = 0, height = 0;
@@ -200,6 +207,7 @@ class Fetcher {
         if (this->frame_ != nullptr && this->frame_->url == url) continue;
       }
       if (url.empty()) continue;
+      this->note_("lade " + url.substr(0, 60));
       size_t size = 0;
       uint8_t *jpeg = nullptr;
       // 4.1 beta.4: Music Assistant covers come this way too; a busy image
@@ -211,11 +219,24 @@ class Fetcher {
           std::lock_guard<std::mutex> lock(this->mutex_);
           if (this->want_ != url) break;
         }
-        jpeg = this->download_(url, &size);
+        const uint32_t started = esp_log_timestamp();
+        int http = 0;
+        jpeg = this->download_(url, &size, &http);
+        char line[96];
+        snprintf(line, sizeof(line), "%s HTTP %d %u B %u ms (Versuch %d)", jpeg ? "geladen" : "Fehler", http,
+                 static_cast<unsigned>(size), static_cast<unsigned>(esp_log_timestamp() - started), attempt + 1);
+        this->note_(line);
       }
       if (jpeg == nullptr) continue;  // keep the previous picture
+      const uint32_t decode_started = esp_log_timestamp();
       std::shared_ptr<Frame> frame = this->decode_(jpeg, size);
       heap_caps_free(jpeg);
+      {
+        char line[96];
+        snprintf(line, sizeof(line), "%s %u B decode=%u ms", frame ? "Cover aktiv" : "nicht dekodierbar",
+                 static_cast<unsigned>(size), static_cast<unsigned>(esp_log_timestamp() - decode_started));
+        this->note_(line);
+      }
       if (frame == nullptr) continue;
       frame->url = url;
       std::lock_guard<std::mutex> lock(this->mutex_);
@@ -285,7 +306,12 @@ class Fetcher {
     return used == size && sampler.side > 0;
   }
 
-  static uint8_t *download_(const std::string &url, size_t *size) {
+  void note_(const std::string &line) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->status_ = line;
+  }
+
+  static uint8_t *download_(const std::string &url, size_t *size, int *http) {
     const uint32_t started = esp_log_timestamp();
     esp_http_client_config_t cfg{};
     cfg.url = url.c_str();
@@ -326,6 +352,7 @@ class Fetcher {
     ESP_LOGW(TAG, "Cover %s: HTTP %d, %u bytes after %u ms", data != nullptr ? "fetched" : "failed", status,
              static_cast<unsigned>(used), static_cast<unsigned>(esp_log_timestamp() - started));
     *size = used;
+    if (http != nullptr) *http = status;
     return data;
   }
 
@@ -333,6 +360,7 @@ class Fetcher {
   std::mutex mutex_;
   std::string want_;
   std::shared_ptr<Frame> frame_;
+  std::string status_{"bereit"};
 };
 
 inline Fetcher fetcher;

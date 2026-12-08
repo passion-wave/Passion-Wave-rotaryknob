@@ -160,7 +160,7 @@ script:
                 id(orbit_apply_backlight).execute(false);
               } else if (current == Page::Menu) {
                 id(show_weather_screensaver).execute();
-              } else if (current == Page::Profiles) {
+              } else if (current == Page::Profiles || current == Page::System) {
                 show(Page::More);
               } else if (current == Page::Avatars) {
                 show(Page::Weather);
@@ -197,6 +197,10 @@ script:
               orbit::rotary.reset();
               break;
             case Input::Toggle:
+              if (current == Page::System) {
+                id(haptic_enabled_switch).toggle();
+                break;
+              }
               if (current == Page::Light && orbit::display.light_ready()) {
                 const bool on[] = {id(light_1_on), id(light_2_on), id(light_3_on), id(light_4_on)};
                 const int slot = std::clamp(id(light_source_index), 0, 3);
@@ -223,8 +227,9 @@ script:
             case Input::Cover:
               // Music Assistant: the V4 full-screen cover; Sonos Direkt has
               // none, its screensaver shows the cover (Orbit standby).
+              // beta.5 (3A): the full-screen cover in both modes.
               if (current == Page::Media) {
-                if (id(dual_mcu_ha_bridge_enabled) && id(media_cover_ready))
+                if (id(media_cover_ready))
                   id(show_media_cover_page).execute();
                 else
                   id(show_weather_screensaver).execute();
@@ -256,8 +261,9 @@ script:
               id(show_house_page).execute();
               break;
             case Input::Settings:
-              ui_next::framework.show_legacy(ui_next::View::MORE);
-              id(show_settings_page).execute();
+              // beta.5 (2A): the reduced System page in the theme; the full
+              // settings are in the web interface.
+              show(Page::System);
               break;
             case Input::Profiles:
               if (!profile.buddy()) show(Page::Profiles);
@@ -311,8 +317,10 @@ script:
             id(orbit_touch).execute(static_cast<int>(Input::Back));
             return;
           }
+          // beta.5: turning on the weather page is volume, as everywhere
+          // (days change with a tap on the middle).
           if (current == Page::Menu || current == Page::Profiles ||
-              current == Page::Weather || current == Page::Avatars) {
+              current == Page::Avatars) {
             orbit::display.focus(steps);
             return;
           }
@@ -359,7 +367,7 @@ script:
               }
               id(orbit_set_brightness).execute(target, false);
             }
-          } else if (current == Page::Media && orbit::display.media_ready()) {
+          } else if ((current == Page::Media || current == Page::Weather) && orbit::display.media_ready()) {
             const int prior = static_cast<int>(lroundf(id(display_volume_level) * 100.0f));
             const int target = profile.volume(prior + scaled * profile.volume_step());
             if (target == prior) {

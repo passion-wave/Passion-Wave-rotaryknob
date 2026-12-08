@@ -31,6 +31,7 @@ from .const import (
     BRIDGE_RECEIVE_LIGHT_STATE_ACTION,
     BRIDGE_RECEIVE_RUNTIME_STATE_ACTION,
     COMMAND_PROTOCOL_VERSION,
+    DOMAIN,
     LATENCY_REQUEST_ENTITY,
     CONF_BRIDGE_REGISTRATION_ENTITY,
     CONF_MEDIA_PLAYER,
@@ -865,6 +866,27 @@ async def _async_play_media(
             )
 
 
+async def _async_device_update(
+    hass: HomeAssistant, entry: PassionWaveConfigEntry
+) -> None:
+    """Start the logical device update (Bridge, then S3) from the knob page.
+
+    4.1 beta.5: the web interface asks through the Bridge; the integration's
+    own update entity keeps its checks (same release on both chips).
+    """
+    stable_id = entry.unique_id or entry.entry_id
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "update", DOMAIN, f"{stable_id}_firmware"
+    )
+    if entity_id is None:
+        raise HomeAssistantError("The PassionWave firmware update entity is missing")
+    hass.async_create_task(
+        hass.services.async_call(
+            "update", "install", {CONF_ENTITY_ID: entity_id}, blocking=True
+        )
+    )
+
+
 async def async_handle_command(
     hass: HomeAssistant,
     entry: PassionWaveConfigEntry,
@@ -888,6 +910,8 @@ async def async_handle_command(
         await _async_light_catalog_request(hass, entry, command)
     elif command_type == "play_media":
         await _async_play_media(hass, entry, command)
+    elif command_type == "device_update":
+        await _async_device_update(hass, entry)
     elif command_type == "latency_probe":
         entity_id = str(command.get("entity", ""))
         if entity_id == LATENCY_REQUEST_ENTITY:

@@ -360,9 +360,15 @@ globals:
   - id: orbit_ha_targets_ready
     type: bool
     initial_value: 'false'
+  # beta.5: rain in tenths of mm: today, tomorrow, the day after, then the
+  # next three hours (255 = unknown).
   - id: orbit_ha_forecast
-    type: std::array<uint8_t, 3>
-    initial_value: 'std::array<uint8_t, 3>{255, 255, 255}'
+    type: std::array<uint8_t, 6>
+    initial_value: 'std::array<uint8_t, 6>{255, 255, 255, 255, 255, 255}'
+  # beta.5: Sonos Direkt weather from Open-Meteo (pw_weather.h, v41-app.yaml).
+  - id: pw_weather_direct_ready
+    type: bool
+    initial_value: 'false'
   - id: orbit_weather_valid
     type: bool
     initial_value: 'false'
@@ -9809,11 +9815,17 @@ interval:
                      !id(media_picker_visible) &&
                      !id(track_select_active) &&
                      id(music_state_cache) == "playing" &&
-                     !id(media_cover_url_cache).empty() &&
                      id(media_cover_ready) &&
                      id(media_cover_fullscreen_due_ms) != 0 &&
                      millis() >= id(media_cover_fullscreen_due_ms) &&
-                     (millis() - id(ui_last_activity_ms)) >= 10000;
+                     // beta.5 (3A): one cover screensaver in both modes (Sonos
+                     // Direkt has no cover URL cache, its frames come from
+                     // pw_cover). Media page after 10 s, every other page
+                     // after the screensaver delay.
+                     (millis() - id(ui_last_activity_ms)) >=
+                       ((id(current_page) == 2 || id(current_page) == 22)
+                          ? 10000U
+                          : std::max<uint32_t>(10000U, id(screensaver_timeout_seconds) * 1000U));
           then:
             - script.execute: show_media_cover_page
       - if:
@@ -10375,9 +10387,9 @@ interval:
                   return std::isfinite(value) && value >= -99 && value <= 99
                     ? static_cast<int>(lroundf(value)) : -100;
                 };
-                const auto rain = [](uint8_t raw) { return raw <= 100 ? static_cast<int>(raw) : -1; };
+                const auto rain = [](uint8_t raw) { return raw < 255 ? static_cast<int>(raw) : -1; };
                 const bool demo = id(demo_mode_active);
-                const bool weather_ready = demo || (id(dual_mcu_ha_bridge_ready) &&
+                const bool weather_ready = demo || id(pw_weather_direct_ready) || (id(dual_mcu_ha_bridge_ready) &&
                   id(dual_mcu_ha_bridge_weather) && id(orbit_weather_valid));
                 const auto cap = id(orbit_forecast_valid);
                 const auto &precipitation = id(orbit_ha_forecast);
@@ -10395,6 +10407,21 @@ interval:
                   forecast(1, id(weather_forecast_min_1), id(weather_forecast_max_1), id(weather_forecast_condition_1)),
                   forecast(2, id(weather_forecast_min_2), id(weather_forecast_max_2), id(weather_forecast_condition_2)),
                 }});
+                orbit::display.rain_hours({weather_ready ? rain(precipitation[3]) : -1,
+                                           weather_ready ? rain(precipitation[4]) : -1,
+                                           weather_ready ? rain(precipitation[5]) : -1});
+                {
+                  // beta.5: System page (2A) and battery caption.
+                  orbit::SystemInfo info;
+                  info.ip = id(wifi_ip_address_text).state;
+                  info.wifi = id(wifi_connected) && !info.ip.empty() && info.ip != "0.0.0.0";
+                  info.ha = id(dual_mcu_ha_bridge_ready);
+                  info.version = "Firmware ${project_version}";
+                  info.haptic = id(haptic_enabled);
+                  info.battery = std::clamp(id(battery_percentage_cache), -1, 100);
+                  info.charging = id(external_power_detected);
+                  orbit::display.system(info);
+                }
                 id(orbit_update_targets).execute();
                 ui_next::framework.update_weather(
                   id(weather_temperature), id(weather_minimum), id(weather_maximum),

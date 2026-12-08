@@ -16,7 +16,8 @@
 
 namespace orbit {
 
-enum class Page { Weather, Light, Media, Time, More, Radar, Standby, Menu, Profiles, Avatars };
+// System (beta.5): the reduced system page in the theme (owner decision 2A).
+enum class Page { Weather, Light, Media, Time, More, Radar, Standby, Menu, Profiles, Avatars, System };
 constexpr int page_number(Page page) {
   switch (page) {
     case Page::Standby: return 7;
@@ -24,6 +25,7 @@ constexpr int page_number(Page page) {
     case Page::Menu: return 25;
     case Page::Profiles: return 26;
     case Page::Avatars: return 27;
+    case Page::System: return 28;
     default: return 20 + static_cast<int>(page);
   }
 }
@@ -35,11 +37,26 @@ enum class Input {
   Cover,  // beta.4: the small cover on the media page opens the full-screen cover
 };
 
+// beta.5: what the System page and the battery caption show.
+struct SystemInfo {
+  bool wifi{false};
+  std::string ip;
+  bool ha{false};
+  std::string version;
+  bool haptic{true};
+  int battery{-1};  // percent, -1 unknown
+  bool charging{false};
+  bool operator==(const SystemInfo &o) const {
+    return wifi == o.wifi && ip == o.ip && ha == o.ha && version == o.version && haptic == o.haptic &&
+           battery == o.battery && charging == o.charging;
+  }
+};
+
 struct Forecast {
   int temperature{-100};
   int low{-100};
   int high{-100};
-  int rain{-1};
+  int rain{-1};  // beta.5: rain of the day in tenths of mm (met.no has no probability)
   Icon icon{Icon::ALERT};
 };
 
@@ -264,8 +281,6 @@ class Display {
     } else if (this->page_ == Page::Avatars) {
       this->avatar_focus_ = std::clamp(this->avatar_focus_ + delta, 0,
                                      static_cast<int>(buddy_avatars.size()) - 1);
-    } else if (this->page_ == Page::Weather) {
-      this->day_ = std::clamp(this->day_ + delta, 0, 2);
     }
     this->dirty();
   }
@@ -328,6 +343,7 @@ class Display {
         if (near(180, 186, 72) ||
             (this->profile_.buddy() && (near(226, 149, 62) || near(180, 292, 36)))) {
           this->day_ = (this->day_ + 1) % 3;
+          this->day_tick_ = this->day_ == 0 ? 0 : lv_tick_get();
           this->dirty();
         }
         return Input::None;
@@ -338,6 +354,11 @@ class Display {
         if (near(245, 278, 40)) return Input::Alarm;
         return Input::None;
       case Page::More:
+        if (!this->ha_) {
+          if (near(center, 150, touch_radius + 12)) return Input::Settings;
+          if (near(180, 284, 34)) return this->profile_.buddy() ? Input::Timer : Input::Profiles;
+          return Input::None;
+        }
         if (x >= 75 && x <= 145 && y >= 91 && y <= 250)
           return y <= 170 ? Input::Radar : Input::House;
         if (x >= 215 && x <= 285 && y >= 91 && y <= 250)
@@ -346,6 +367,9 @@ class Display {
         if (this->profile_.buddy() && near(180, 284, 34)) return Input::Timer;
         return Input::None;
       case Page::Radar: return Input::Back;
+      case Page::System:
+        if (near(center, 292, 60) || (y >= 266 && y <= 318 && x >= 100 && x <= 260)) return Input::Toggle;
+        return Input::None;
       case Page::Avatars:
         if (near(180, 304, 31)) return Input::Back;
         for (size_t i = 0; i < buddy_avatars.size(); ++i) {
@@ -408,6 +432,20 @@ class Display {
     this->skip_enabled_ = enabled;
     if (this->page_ == Page::Media) this->dirty();
   }
+  void system(const SystemInfo &info) {
+    if (info == this->system_) return;
+    const bool battery_changed = info.battery != this->system_.battery || info.charging != this->system_.charging;
+    this->system_ = info;
+    if (this->page_ == Page::System || battery_changed) this->dirty();
+  }
+
+  void ha_available(bool available) {
+    if (this->ha_ == available) return;
+    this->ha_ = available;
+    this->focus_ = std::clamp(this->focus_, 0, this->menu_size() - 1);
+    this->dirty();
+  }
+  bool ha_available() const { return this->ha_; }
   bool has_cover() const { return this->disc_small_.ready || this->disc_large_.ready; }
   // Screensaver with the playing cover: a horizontal swipe skips tracks
   // there (TurnPilot benchmark) instead of leaving it.
@@ -438,7 +476,9 @@ class Display {
   void media_volume(int volume) {
     if (this->volume_ == volume) return;
     this->volume_ = volume;
-    if (this->page_ == Page::Media || this->page_ == Page::Menu) this->dirty();
+    if (this->page_ == Page::Media || this->page_ == Page::Menu ||
+        (this->page_ == Page::Weather && this->weather_volume_tick_ != 0))
+      this->dirty();
   }
 
   void media_ready(bool ready) {
@@ -459,6 +499,24 @@ class Display {
         return;
       }
     }
+  }
+
+  // beta.5: rain of the next hours (tenths of mm per hour, -1 unknown) for
+  // the right arc of the weather page.
+  void rain_hours(const std::array<int, 3> &value) {
+    if (value == this->rain_hours_) return;
+    this->rain_hours_ = value;
+    if (this->page_ == Page::Weather) this->dirty();
+  }
+  // beta.5: turning on the weather page changes the volume (central rule:
+  // turn = volume everywhere); the page shows the theme's volume indicator
+  // for a moment instead of its temperature and rain arcs.
+  bool weather_volume_visible() const { return this->weather_volume_tick_ != 0; }
+  // beta.5: place of the Sonos Direkt weather, drawn very small.
+  void place(const std::string &value) {
+    if (value == this->place_) return;
+    this->place_ = value;
+    if (this->page_ == Page::Weather) this->dirty();
   }
 
   void time(const char *clock, const char *date, int minute) {
@@ -483,6 +541,10 @@ class Display {
 
   void rotated() {
     this->last_rot_ = lv_tick_get();
+    if (this->page_ == Page::Weather) {
+      this->weather_volume_tick_ = this->last_rot_;
+      if (this->day_tick_ != 0) this->day_tick_ = this->last_rot_;
+    }
     this->dirty();
   }
 
@@ -521,6 +583,17 @@ class Display {
       this->value_ = target + (this->value_from_ - target) * rest * rest * rest;
       this->dirty_value(previous, this->value_);
     }
+    // beta.5 (owner decision 1A): after 10 s without input back to today.
+    if (this->day_tick_ != 0 && (this->page_ != Page::Weather || now - this->day_tick_ >= 10000)) {
+      this->day_tick_ = 0;
+      this->day_ = 0;
+      this->dirty();
+    }
+    if (this->weather_volume_tick_ != 0 &&
+        (this->page_ != Page::Weather || now - this->weather_volume_tick_ >= weather_volume_ms)) {
+      this->weather_volume_tick_ = 0;
+      this->dirty();
+    }
     if (this->last_rot_ != 0) {
       const auto since_rotation = now - this->last_rot_;
       if (since_rotation <= 110) this->dirty_value(this->value_, this->value_);
@@ -557,6 +630,13 @@ class Display {
   Page previous_{Page::Weather};
   Page last_primary_{Page::Weather};
   std::array<Forecast, 3> forecast_{};
+  std::array<int, 3> rain_hours_{-1, -1, -1};
+  uint32_t weather_volume_tick_{0};
+  uint32_t day_tick_{0};
+  bool ha_{true};
+  SystemInfo system_{};
+  std::string place_;
+  static constexpr uint32_t weather_volume_ms = 2500;
   std::string lamp_{"Licht"}, title_, artist_, clock_{"--:--"}, date_;
   Temperature temperature_{};
   int brightness_{0}, volume_{0}, minute_{-1}, day_{0}, focus_{0}, profile_focus_{0};
@@ -674,8 +754,26 @@ class Display {
   }
 
 
-  int menu_size() const { return this->profile_.buddy() ? buddy_menu.size() : adult_menu.size(); }
-  Page menu_page(int index) const { return this->profile_.buddy() ? buddy_menu[index] : adult_menu[index]; }
+  // beta.5: without Home Assistant (Sonos Direkt) the HA-only pages (Radar,
+  // House, Photos) are hidden; the web interface greys them out.
+  bool menu_hidden(Page page) const { return !this->ha_ && page == Page::Radar; }
+  int menu_size() const {
+    int size = 0;
+    if (this->profile_.buddy()) { for (Page page : buddy_menu) size += !this->menu_hidden(page); }
+    else { for (Page page : adult_menu) size += !this->menu_hidden(page); }
+    return size;
+  }
+  Page menu_page(int index) const {
+    const auto pick = [this, index](const auto &pages) {
+      int i = 0;
+      for (Page page : pages) {
+        if (this->menu_hidden(page)) continue;
+        if (i++ == index) return page;
+      }
+      return pages[0];
+    };
+    return this->profile_.buddy() ? pick(buddy_menu) : pick(adult_menu);
+  }
   float menu_angle(int index) const { return -90.0f + index * 360.0f / this->menu_size(); }
   int menu_index(Page page) const {
     for (int i = 0; i < this->menu_size(); ++i)
@@ -934,8 +1032,7 @@ class Display {
       return this->on_ ? this->brightness_ / 100.0f : 0;
     }
     if (this->page_ == Page::Media) return this->volume_ / 100.0f;
-    if (this->page_ == Page::Weather)
-      return std::clamp((this->forecast_[this->day_].temperature + 10) / 45.0f, 0.0f, 1.0f);
+    if (this->page_ == Page::Weather) return this->weather_volume_tick_ != 0 ? this->volume_ / 100.0f : 0;
     return 0;
   }
 
@@ -1116,9 +1213,9 @@ class Display {
     const auto &color = this->col();
     const auto *font = this->type().caption;
     const auto number = [this, draw, y, font, &color](Icon icon, int x, int value, bool rain = false) {
-      char buffer[12] = "—";
-      if ((rain && value >= 0) || (!rain && value > -100))
-        snprintf(buffer, sizeof(buffer), rain ? "%d%%" : "%d°", value);
+      char buffer[16] = "—";
+      if (rain && value >= 0) format_rain(buffer, sizeof(buffer), value);
+      else if (!rain && value > -100) snprintf(buffer, sizeof(buffer), "%d°", value);
       const int width = text_width(buffer, font, this->letter_space(font));
       const int start = x - (22 + width) / 2;
       this->icon(draw, icon, start + 9, y, 18, color.fg2);
@@ -1129,13 +1226,75 @@ class Display {
     number(Icon::DROP, 255, weather.rain, true);
   }
 
+  // Tenths of mm as "0,4 mm" / "12 mm" (German decimal comma).
+  static void format_rain(char *buffer, size_t size, int tenths) {
+    if (tenths >= 100) snprintf(buffer, size, "%d mm", (tenths + 5) / 10);
+    else snprintf(buffer, size, "%d,%d mm", tenths / 10, tenths % 10);
+  }
+
+  // beta.5 weather arcs. Left: the day's range from minimum (bottom) to
+  // maximum (top), the current temperature as a red dot (today only).
+  // Right: rain of the next three hours, one segment per hour, full at
+  // 4 mm/h, with the sum as a caption.
+  void weather_arcs(Draw draw, const Forecast &weather, bool today) const {
+    const auto &color = this->col();
+    const int radius = 160, width = 8;
+    constexpr float left_start = 140, left_end = 240, right_start = 300, right_end = 400;
+    if (weather.low > -100 && weather.high > -100) {
+      // Cool to warm along the arc: low colour at the bottom, high at the top.
+      const float mid = (left_start + left_end) / 2;
+      arc(draw, center, center, radius, left_start, mid, width, this->temperature_colour(weather.low), true);
+      arc(draw, center, center, radius, mid, left_end, width, this->temperature_colour(weather.high), true);
+      char value[8];
+      const auto low_at = polar(radius - 26, left_start + 4), high_at = polar(radius - 26, left_end - 4);
+      snprintf(value, sizeof(value), "%d°", weather.low);
+      this->text(draw, value, low_at.x, low_at.y, this->type().caption, color.fg2, 48);
+      snprintf(value, sizeof(value), "%d°", weather.high);
+      this->text(draw, value, high_at.x, high_at.y, this->type().caption, color.fg2, 48);
+      if (today && weather.temperature > -100) {
+        const int span = std::max(1, weather.high - weather.low);
+        const float fraction = std::clamp((weather.temperature - weather.low) / static_cast<float>(span), 0.0f, 1.0f);
+        // LVGL angles grow clockwise: the minimum sits at the bottom (240°
+        // is the top end of the left arc, 140° its bottom end).
+        const auto dot = polar(radius + width / 2, left_start + (left_end - left_start) * fraction);
+        circle(draw, dot.x, dot.y, 9, {0xE5484D, 255}, white, 2);
+      }
+    } else {
+      arc(draw, center, center, radius, left_start, left_end, width, color.track, true);
+    }
+    const float step = (right_end - right_start) / 3.0f;
+    int total = 0;
+    bool known = false;
+    for (int i = 0; i < 3; ++i) {
+      const int value = today ? this->rain_hours_[i] : -1;
+      const float from = right_start + i * step + 1.5f, to = right_start + (i + 1) * step - 1.5f;
+      arc(draw, center, center, radius, from, to, width, color.track, true);
+      if (value < 0) continue;
+      known = true;
+      total += value;
+      const float fill = std::clamp(value / 40.0f, 0.0f, 1.0f);
+      if (fill > 0) arc(draw, center, center, radius, from, from + (to - from) * std::max(fill, 0.12f), width, color.cool, true);
+    }
+    char caption[16] = "—";
+    if (known) format_rain(caption, sizeof(caption), total);
+    const auto at = polar(radius - 30, (right_start + right_end) / 2);
+    this->icon(draw, Icon::DROP, at.x, at.y - 12, 16, color.fg2);
+    this->text(draw, today ? caption : "", at.x, at.y + 10, this->type().caption, color.fg2, 60);
+    if (today) this->text(draw, "2 h", at.x, at.y + 28, this->type().caption, color.fg3, 40);
+  }
+
   void weather_screen(Draw draw) const {
     const auto &color = this->col();
     const auto &weather = this->forecast_[this->day_];
     const bool available = weather.temperature > -100;
     const char *days[] = {"Jetzt", "Morgen", "Übermorgen"};
     this->background(draw, true);
-    this->indicator(draw, this->temperature_colour(weather.temperature), available, true, false);
+    if (this->weather_volume_tick_ != 0)
+      this->indicator(draw, color.media, this->media_ready_, true, this->media_pending_);
+    else
+      this->weather_arcs(draw, weather, this->day_ == 0);
+    if (!this->place_.empty())
+      this->text(draw, this->place_.c_str(), center, 50, this->type().caption, color.fg3, 150);
     this->domain_dots(draw);
     char buffer[12];
     snprintf(buffer, sizeof(buffer), "%d°", weather.temperature);
@@ -1196,14 +1355,9 @@ class Display {
         else tick_mark(draw, 158, i % 5 == 0 ? 170 : 165, angle, i == this->minute_ ? 3 : 1, ink);
       }
     }
-    if (this->has_cover() && !this->title_.empty()) {
-      // 4.1 (product owner): the screensaver always shows the cover. Disc
-      // inside the minute ring, clock and title below.
-      this->cover_disc(draw, center, 130, 172);
-      this->text(draw, this->clock_.c_str(), center, 248, type.title, color.fg1, 200);
-      this->text(draw, this->title_.c_str(), center, 282, type.caption, color.fg2, 220);
-      return;
-    }
+    // beta.5 (owner decision 3A): one cover screensaver in both modes, the
+    // full-screen cover. The Orbit cover disc is gone; without playback the
+    // standby shows the clock and weather.
     if (theme == 3)
       rect(draw, 0, 296, 360, 64, 0, mix(this->temperature_colour(weather.temperature), color.bg, color.fill_mix * 55 / 100));
     const int cap = type.hero_size * type.cap_percent / 100;
@@ -1363,13 +1517,58 @@ class Display {
     const struct { int x, y; Icon icon; const char *label; } links[]{
         {110, 125, Icon::RAIN, "Radar"}, {250, 125, Icon::SUN, "Fotos"},
         {110, 207, Icon::HOME, "Haus"}, {250, 207, Icon::PLUG, "System"}};
+    if (!this->ha_) {  // Sonos Direkt: Radar, Photos and House need HA
+      this->button(draw, center, 150, touch_radius, Icon::PLUG, 27);
+      this->text(draw, "System", center, 192, this->type().caption, color.fg1, 112);
+    }
     for (const auto &link : links) {
+      if (!this->ha_) break;
       this->button(draw, link.x, link.y, touch_radius, link.icon, 27);
       this->text(draw, link.label, link.x, link.y + 42, this->type().caption, color.fg1, 112);
     }
     this->plate(draw, center, 292, 112, chip_height, false, true);
     this->text(draw, this->profile_.buddy() ? "Zeit" : "Profile", center, 292,
                this->type().label, color.fg1, 105);
+  }
+
+  // beta.5 System page (2A): only what the knob itself needs; everything else
+  // is in the web interface. Centred rows fit the round 360 px display.
+  void system_screen(Draw draw) const {
+    const auto &color = this->col();
+    const auto &info = this->system_;
+    this->background(draw, true);
+    this->title(draw, Icon::PLUG, "System", 82);
+    const auto *caption = this->type().caption;
+    const auto status = [&](int y, bool ok, const char *label) {
+      const int width = text_width(label, caption, this->letter_space(caption));
+      const int start = center - (width + 18) / 2;
+      circle(draw, start + 5, y, 5, ok ? color.ok : color.crit);
+      this->text(draw, label, start + 18, y, caption, ok ? color.fg1 : color.fg2, 200, true);
+    };
+    int y = 140;
+    status(y, info.wifi, "WLAN");
+    this->text(draw, info.wifi && !info.ip.empty() ? info.ip.c_str() : "nicht verbunden", center, y + 26, caption,
+               color.fg2, 240);
+    y += 64;
+    if (this->ha_) {
+      status(y, info.ha, "Home Assistant");
+      y += 34;
+    }
+    this->text(draw, info.version.c_str(), center, y, caption, color.fg3, 240);
+    this->plate(draw, center, 292, 156, chip_height, info.haptic, true);
+    this->text(draw, info.haptic ? "Vibration an" : "Vibration aus", center, 292, this->type().label,
+               info.haptic ? color.onAccent : color.fg1, 150);
+  }
+
+  // beta.5: battery level at the bottom centre while not charging.
+  void battery_caption(Draw draw) const {
+    const auto &info = this->system_;
+    if (info.battery < 0 || info.charging) return;
+    if (this->page_ == Page::Standby || this->page_ == Page::Radar) return;
+    const auto &color = this->col();
+    char value[8];
+    snprintf(value, sizeof(value), "%d %%", info.battery);
+    this->text(draw, value, center, 342, this->type().caption, info.battery <= 15 ? color.crit : color.fg3, 80);
   }
 
   void profile_screen(Draw draw) const {
@@ -1426,8 +1625,10 @@ class Display {
       case Page::Time: this->time_screen(draw); break;
       case Page::Profiles: this->profile_screen(draw); break;
       case Page::Avatars: this->avatar_screen(draw); break;
+      case Page::System: this->system_screen(draw); break;
       case Page::Radar: break;
     }
+    this->battery_caption(draw);
   }
 
   static void cover_volume_event(lv_event_t *event) {

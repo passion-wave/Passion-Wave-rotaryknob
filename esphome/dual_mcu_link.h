@@ -89,6 +89,7 @@ enum class MessageType : uint8_t {
   ORBIT_TARGETS = 60,
   ORBIT_KELVIN_SET = 61,
   ORBIT_FORECAST = 62,
+  BRIDGE_UPDATE = 63,  // beta.5: S3 -> Bridge, payload = target version
 };
 
 enum class HAAction : uint8_t {
