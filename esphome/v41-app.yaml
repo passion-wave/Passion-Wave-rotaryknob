@@ -196,6 +196,7 @@ api:
             const int start = doc["start"] | 0;
             carousel.answered(-1);
             carousel.answered(start);
+            carousel.stations = std::string(doc["queue"] | "") == "radio";
             carousel.queue(doc["current"] | -1, doc["total"] | 0,
                            pw_carousel::generation_of(doc["queue"] | ""));
             int index = start;

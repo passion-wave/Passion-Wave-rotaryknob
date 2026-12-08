@@ -159,12 +159,14 @@ inline uint32_t generation_of(const std::string &queue) {
 }
 
 // Caption above the browsed title.
-inline std::string caption(int offset) {
+// `stations`: the carousel pages through the radio list (beta.4).
+inline std::string caption(int offset, bool stations = false) {
+  const char *noun = stations ? "Sender" : "Titel";
   if (offset == 0) return "Läuft gerade";
-  if (offset == 1) return "Nächster Titel";
-  if (offset == -1) return "Voriger Titel";
+  if (offset == 1) return std::string("Nächster ") + noun;
+  if (offset == -1) return std::string("Voriger ") + noun;
   const int n = offset > 0 ? offset : -offset;
-  return std::to_string(n) + (offset > 0 ? " Titel weiter" : " Titel zurück");
+  return std::to_string(n) + " " + noun + (offset > 0 ? " weiter" : " zurück");
 }
 
 }  // namespace pw_carousel

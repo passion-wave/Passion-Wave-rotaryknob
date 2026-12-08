@@ -12,6 +12,11 @@ Home Assistant answers a window with the S3 action ``pw_queue_window``
 (one JSON string: seq, queue, current, total, start, items[t, a, i, r]).
 Cover URLs come from the Music Assistant image proxy at 256 px; the S3
 downloads and scales them itself.
+
+beta.4: while a single radio station plays (the knob's radio list replaces
+the queue with one item), the carousel pages through the knob's approved
+radio list instead; the reference is then the station URI and a tap starts
+it like the list on the knob (``music_assistant.play_media``, replace).
 """
 
 from __future__ import annotations
@@ -28,7 +33,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .catalog_sync import _mass, _value, s3_action
-from .const import CONF_MEDIA_PLAYER, CONF_S3_CONFIG_ENTRY_ID
+from .const import (
+    ATTR_CONFIG_ENTRY_ID,
+    ATTR_LIMIT,
+    ATTR_MEDIA_TYPE,
+    ATTR_OFFSET,
+    CONF_MEDIA_PLAYER,
+    CONF_S3_CONFIG_ENTRY_ID,
+    DOMAIN,
+    SERVICE_GET_LIBRARY,
+)
 from .entity import entity_by_original_name
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,6 +53,8 @@ PAGE = 10
 MAX_COUNT = 20
 TEXT_LIMIT = 80
 IMAGE_SIZE = 256
+RADIO_LIMIT = 60
+RADIO_QUEUE = "radio"
 
 
 def parse_request(text: str) -> tuple[str, int, int, int, str] | None:
@@ -96,13 +112,18 @@ def _artist(item: Any) -> str:
 
 
 def _thumb(url: str) -> str:
-    """Repairs the weserv thumbnail URL of music-assistant-client 1.6.
+    """Cover URL the knob can decode quickly: a small JPEG.
 
-    The client writes ``w=$256&h=$256``; weserv then ignores the size and
-    sends the full image (640 px Spotify covers: about 6x the bytes).
+    music-assistant-client 1.6 writes ``w=$256&h=$256``; weserv then ignores
+    the size and sends the full image (640 px Spotify covers: about 6x the
+    bytes). PNG and WebP station logos are converted to JPEG (weserv
+    ``output=jpg``, image proxy ``fmt=jpg``).
     """
     if url.startswith("https://images.weserv.nl/"):
-        return url.replace("&w=$", "&w=").replace("&h=$", "&h=")
+        url = url.replace("&w=$", "&w=").replace("&h=$", "&h=")
+        return url if "output=" in url else f"{url}&output=jpg"
+    if "/imageproxy" in url and "fmt=" not in url:
+        return f"{url}{'&' if '?' in url else '?'}fmt=jpg"
     return url
 
 
@@ -116,10 +137,75 @@ def _image(mass: Any, item: Any) -> str:
     return _thumb(url)
 
 
+def _media_type(item: Any) -> str:
+    value = getattr(item, "media_type", "")
+    return str(getattr(value, "value", value) or "")
+
+
+def _playing_radio_uri(queue: Any) -> str:
+    """URI of the single radio station the queue plays, else ""."""
+    if int(getattr(queue, "items", 0) or 0) > 1:
+        return ""
+    media = getattr(getattr(queue, "current_item", None), "media_item", None)
+    if media is None or _media_type(media) != "radio":
+        return ""
+    return str(getattr(media, "uri", "") or "")
+
+
+async def _radio_list(hass: HomeAssistant, entry: Any) -> list[dict[str, Any]]:
+    """The knob's radio list (approved stations, as on the knob)."""
+    response = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_GET_LIBRARY,
+        {
+            ATTR_CONFIG_ENTRY_ID: entry.entry_id,
+            ATTR_MEDIA_TYPE: "radio",
+            ATTR_OFFSET: 0,
+            ATTR_LIMIT: RADIO_LIMIT,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    items = (response or {}).get("items", []) if isinstance(response, dict) else []
+    return [item for item in items if isinstance(item, dict) and item.get("uri")]
+
+
+async def _radio_window(
+    hass: HomeAssistant, entry: Any, mass: Any, playing_uri: str, start: int, count: int
+) -> dict[str, Any] | None:
+    stations = await _radio_list(hass, entry)
+    uris = [str(item["uri"]) for item in stations]
+    if playing_uri not in uris:
+        return None
+    current = uris.index(playing_uri)
+    if start < 0:
+        start = current - current % PAGE
+    items = []
+    for item in stations[start:start + count]:
+        uri = str(item["uri"])
+        image = ""
+        try:
+            image = _image(mass, await mass.music.get_item_by_uri(uri))
+        except Exception:  # noqa: BLE001 - a station without logo is still listed
+            image = ""
+        items.append({
+            "t": str(item.get("name") or item.get("title") or "")[:TEXT_LIMIT],
+            "a": "",
+            "i": image,
+            "r": uri,
+        })
+    return {"queue": RADIO_QUEUE, "current": current, "total": len(stations), "start": start, "items": items}
+
+
 async def async_window(hass: HomeAssistant, entry: Any, start: int, count: int) -> dict[str, Any]:
     """Queue window for the knob; start -1 = the page around the playing track."""
     mass = _mass(hass, entry)
     queue = await _queue(mass, _player_id(hass, entry))
+    playing_radio = _playing_radio_uri(queue)
+    if playing_radio:
+        window = await _radio_window(hass, entry, mass, playing_radio, start, count)
+        if window is not None:
+            return window
     total = int(getattr(queue, "items", 0) or 0)
     current_index = getattr(queue, "current_index", None)
     current = int(current_index) if current_index is not None else -1
@@ -139,10 +225,26 @@ async def async_window(hass: HomeAssistant, entry: Any, start: int, count: int) 
     return {"queue": str(queue.queue_id), "current": current, "total": total, "start": start, "items": items}
 
 
-async def async_play(hass: HomeAssistant, entry: Any, queue_item_id: str) -> None:
+async def async_play(hass: HomeAssistant, entry: Any, ref: str) -> None:
+    """Start a queue item, or (radio list) a station URI from the knob's list."""
+    if "://" in ref:
+        if ref not in {str(item["uri"]) for item in await _radio_list(hass, entry)}:
+            raise HomeAssistantError("The station is not in the knob's radio list")
+        await hass.services.async_call(
+            "music_assistant",
+            "play_media",
+            {
+                "entity_id": _value(entry, CONF_MEDIA_PLAYER),
+                "media_id": ref,
+                "media_type": "radio",
+                "enqueue": "replace",
+            },
+            blocking=True,
+        )
+        return
     mass = _mass(hass, entry)
     queue = await _queue(mass, _player_id(hass, entry))
-    await mass.player_queues.play_index(queue.queue_id, queue_item_id)
+    await mass.player_queues.play_index(queue.queue_id, ref)
 
 
 async def async_handle_request(hass: HomeAssistant, entry: Any, text: str) -> None:

@@ -183,6 +183,8 @@ class Carousel {
   bool browsable{false};
   // Playing queue index when the knob knows it itself (Sonos Direkt), else -1.
   int playing_hint{-1};
+  // The answer pages through the radio list, not a queue (beta.4).
+  bool stations{false};
   // Fonts of the active Orbit theme (set at boot).
   std::function<Typography()> fonts;
 
@@ -344,7 +346,7 @@ class Carousel {
     }
     this->thumbs.want(wanted);
     const Entry *entry = target >= 0 ? this->model.entry(target) : nullptr;
-    lv_label_set_text(this->caption_, caption(this->model.offset()).c_str());
+    lv_label_set_text(this->caption_, caption(this->model.offset(), this->stations).c_str());
     lv_label_set_text(this->title_, entry != nullptr ? entry->title.c_str() : "Lade …");
     lv_label_set_text(this->artist_, entry != nullptr ? entry->artist.c_str() : "");
   }

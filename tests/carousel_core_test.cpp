@@ -75,6 +75,11 @@ int main() {
     std::printf("FAIL caption\n");
     failures++;
   }
+  if (pw_carousel::caption(1, true) != "Nächster Sender" || pw_carousel::caption(-1, true) != "Voriger Sender" ||
+      pw_carousel::caption(2, true) != "2 Sender weiter" || pw_carousel::caption(0, true) != "Läuft gerade") {
+    std::printf("FAIL station caption\n");
+    failures++;
+  }
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;
 }

@@ -40,12 +40,31 @@ class FakeQueues:
         self.played.append((queue_id, index))
 
 
+STATIONS = [
+    {"name": "Beats Radio", "uri": "library://radio/22", "media_type": "radio"},
+    {"name": "CHILLOUT ANTENNE", "uri": "library://radio/20", "media_type": "radio"},
+    {"name": "ENERGY München", "uri": "library://radio/17", "media_type": "radio"},
+]
+
+
+def _image_url(item, size=0):
+    ref = getattr(item, "queue_item_id", None) or getattr(item, "uri", "")
+    if str(ref).startswith("library://radio/17"):
+        return f"https://images.weserv.nl/?url=http%3A//logo/energy.png&w=${size}&h=${size}&fit=cover&a=attention"
+    return f"http://ma:8095/imageproxy?id={ref}&size={size}"
+
+
 def make(queue, items, services_available=True):
     queues = FakeQueues(queue, items)
+
+    async def get_item_by_uri(uri):
+        return SimpleNamespace(uri=uri, media_type="radio")
+
     mass = SimpleNamespace(
         player_queues=queues,
         players=SimpleNamespace(get=lambda _pid: None),
-        get_media_item_image_url=lambda item, size=0: f"http://ma:8095/imageproxy?id={item.queue_item_id}&size={size}",
+        music=SimpleNamespace(get_item_by_uri=get_item_by_uri),
+        get_media_item_image_url=_image_url,
     )
     calls = []
 
@@ -53,8 +72,12 @@ def make(queue, items, services_available=True):
         def has_service(self, domain, service):
             return services_available and (domain, service) == ("esphome", "passionwave_knob_pw_queue_window")
 
-        async def async_call(self, domain, service, data, blocking=False):
+        async def async_call(self, domain, service, data, blocking=False, return_response=False):
             calls.append((domain, service, data))
+            if (domain, service) == ("passion_wave", "get_library"):
+                assert data["media_type"] == "radio" and data["config_entry_id"] == "e1"
+                return {"items": list(STATIONS), "total": len(STATIONS)}
+            return None
 
     entries = {
         "s3": SimpleNamespace(data={"device_name": "passionwave-knob"}),
@@ -91,7 +114,7 @@ def test_window_around_the_playing_track():
     assert (window["current"], window["total"], window["start"]) == (13, 25, 10)
     assert [entry["r"] for entry in window["items"]] == [f"qi{i}" for i in range(10, 20)]
     assert window["items"][0] == {"t": "Song 10", "a": "A, B",
-                                  "i": "http://ma:8095/imageproxy?id=qi10&size=256", "r": "qi10"}
+                                  "i": "http://ma:8095/imageproxy?id=qi10&size=256&fmt=jpg", "r": "qi10"}
 
 
 def test_last_page_is_short():
@@ -126,12 +149,59 @@ def test_old_firmware_without_the_action_gets_no_answer():
     assert calls == []
 
 
-def test_weserv_thumbnail_size_is_repaired():
+def test_cover_urls_are_small_jpegs():
     broken = "https://images.weserv.nl/?url=https%3A//i.scdn.co/image/x&w=$256&h=$256&fit=cover&a=attention"
     assert carousel._thumb(broken) == (
-        "https://images.weserv.nl/?url=https%3A//i.scdn.co/image/x&w=256&h=256&fit=cover&a=attention")
-    proxy = "http://ma:8095/imageproxy/abc?size=256"
-    assert carousel._thumb(proxy) == proxy
+        "https://images.weserv.nl/?url=https%3A//i.scdn.co/image/x&w=256&h=256&fit=cover&a=attention&output=jpg")
+    assert carousel._thumb("http://ma:8095/imageproxy/abc?size=256") == "http://ma:8095/imageproxy/abc?size=256&fmt=jpg"
+    assert carousel._thumb("http://ma:8095/imageproxy/abc?size=256&fmt=png") == "http://ma:8095/imageproxy/abc?size=256&fmt=png"
+    assert carousel._thumb("http://speaker:1400/getaa?s=1") == "http://speaker:1400/getaa?s=1"
+
+
+RADIO_QUEUE = SimpleNamespace(
+    queue_id="q1", items=1, current_index=0,
+    current_item=SimpleNamespace(media_item=SimpleNamespace(uri="library://radio/20", media_type="radio")))
+
+
+def test_single_station_pages_through_the_radio_list():
+    hass, entry, _queues, calls, registry = make(RADIO_QUEUE, [])
+    with patch.object(carousel.er, "async_get", return_value=registry):
+        asyncio.run(carousel.async_handle_request(hass, entry, "w:8:-1:10"))
+    window = json.loads(calls[-1][2]["payload"])
+    assert (window["queue"], window["current"], window["total"], window["start"]) == ("radio", 1, 3, 0)
+    assert [item["r"] for item in window["items"]] == [station["uri"] for station in STATIONS]
+    assert window["items"][2] == {
+        "t": "ENERGY München", "a": "",
+        "i": "https://images.weserv.nl/?url=http%3A//logo/energy.png&w=256&h=256&fit=cover&a=attention&output=jpg",
+        "r": "library://radio/17"}
+
+
+def test_station_not_in_the_list_keeps_the_queue():
+    other = SimpleNamespace(
+        queue_id="q1", items=1, current_index=0,
+        current_item=SimpleNamespace(media_item=SimpleNamespace(uri="tunein://radio/s1", media_type="radio")))
+    hass, entry, _queues, calls, registry = make(other, [item(0)])
+    with patch.object(carousel.er, "async_get", return_value=registry):
+        asyncio.run(carousel.async_handle_request(hass, entry, "w:9:-1:10"))
+    window = json.loads(calls[-1][2]["payload"])
+    assert (window["queue"], window["total"]) == ("q1", 1)
+
+
+def test_tap_on_a_station_starts_it_like_the_knob_list():
+    hass, entry, queues, calls, registry = make(RADIO_QUEUE, [])
+    with patch.object(carousel.er, "async_get", return_value=registry):
+        asyncio.run(carousel.async_handle_request(hass, entry, "p:4:library://radio/17"))
+    assert calls[-1] == ("music_assistant", "play_media", {
+        "entity_id": "media_player.kinderzimmer", "media_id": "library://radio/17",
+        "media_type": "radio", "enqueue": "replace"})
+    assert queues.played == []
+
+
+def test_station_outside_the_list_is_refused():
+    hass, entry, _queues, calls, registry = make(RADIO_QUEUE, [])
+    with patch.object(carousel.er, "async_get", return_value=registry), pytest.raises(HomeAssistantError):
+        asyncio.run(carousel.async_play(hass, entry, "tunein://radio/s999"))
+    assert not any(call[:2] == ("music_assistant", "play_media") for call in calls)
 
 
 def test_play_without_player_raises():
