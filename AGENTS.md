@@ -62,6 +62,7 @@ derived by tooling. Every tracked Markdown object appears exactly once below.
 | `README.md` | `evergreen` | Product and repository entry; read when changing supported architecture. |
 | `RELEASE.md` | `current` | Current human release delta and acceptance evidence. |
 | `assets/screensaver/README.md` | `evergreen` | Weather artwork provenance and condition mapping. |
+| `docs/alpha-channel.md` | `evergreen` | Alpha channel: `tools/alpha` dev builds on the own test knob. |
 | `docs/api-security-lifecycle.md` | `evergreen` | Factory-to-managed credentials, provisioning and OTA security. |
 | `docs/archive/known-issues-history.md` | `historical` | Frozen resolved issues, superseded Beta evidence and old test windows. |
 | `docs/build-pipeline.md` | `evergreen` | Local gates, stage policy, receipts, cache and failure recovery. |

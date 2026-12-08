@@ -1,6 +1,6 @@
 # Firmware and integration 4.1.0-beta.5
 
-Release summary: Music Assistant covers on the knob again, a redesigned weather page (turn = volume everywhere), weather without Home Assistant, a lean system page, a start logo and web updates that install the Bridge first
+Release summary: Music Assistant covers on the knob again, playlists play exactly the chosen entry, a redesigned weather page (turn = volume everywhere), weather without Home Assistant, timer and alarm on one page, a lean system page with display settings in the web interface, a start logo and web updates that install the Bridge first
 
 ## Repository scope
 
