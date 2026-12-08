@@ -1,6 +1,6 @@
 # Firmware and integration 4.1.0-beta.4
 
-Release summary: Sonos Direkt carousel only on the Sonos queue, keep awake and rotation vibration survive a restart, smaller MA carousel covers, firmware update waits for both processors
+Release summary: Covers from the internet as small JPEGs (full-screen cover returns), radio carousel over the station list, tap on the small cover opens the full-screen cover, keep awake and vibration survive a restart, Sonos Direkt carousel only on the Sonos queue, update waits for both processors
 
 ## Repository scope
 
@@ -14,9 +14,17 @@ Release summary: Sonos Direkt carousel only on the Sonos queue, keep awake and r
   Sonos queue. While Music Assistant plays on the speaker, a sideways swipe
   skips as before instead of offering an unrelated queue.
 - “Wach halten” and the rotation vibration keep their setting across a
-  restart (both were switched off at every start).
-- Music Assistant carousel covers load at 256 px instead of the full size
-  (about one sixth of the data).
+  restart (both were switched off at every start). The rotation vibration
+  is switched on once after the update, its intended default.
+- Covers from the internet (for example fanart.tv originals of 700 KB and
+  more, PNG and WebP station logos) are fetched as small JPEGs through the
+  weserv image service, as Music Assistant does itself. Before, such a
+  cover was dropped and the full-screen cover did not appear; covers now
+  load faster. Carousel covers are 256 px JPEGs.
+- Cover carousel with a single radio station playing: it pages through the
+  knob's radio list (“Nächster Sender”); a tap starts the station.
+- A tap on the small cover of the media page opens the full-screen cover
+  (Sonos Direkt: the cover screensaver).
 - A firmware update from Home Assistant waits until both processors are
   connected instead of failing with “Not connected”.
 
