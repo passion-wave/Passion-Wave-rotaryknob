@@ -58,9 +58,12 @@ esphome:
               pw_sonos::client.configure(s.speaker_uuid, s.spotify_sn, ${pw_spotify_service_id});
               pw_sonos::install_route();
               pw_sonos::client.start();
-              pw_cover::fetcher.start();
               id(media_effective_label) = s.speaker_name.empty() ? std::string("Sonos") : s.speaker_name;
             }
+            // Both modes: since beta.4 the S3 downloads Music Assistant covers
+            // itself too. beta.4 started the task for Sonos only, so MA showed
+            // no cover at all (test 2, 2026-12-08).
+            pw_cover::fetcher.start();
             pw_web::start();
 
             // 4.1 beta.3 cover carousel (pw_carousel.h): where the queue comes from.

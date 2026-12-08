@@ -20,6 +20,7 @@ host_cpp() {
   done
 }
 gate host-cpp host_cpp
+gate firmware-rules python3 -m unittest -q tests/test_v41_cover_fetcher.py
 if [[ "$scope" == all ]]; then
   [[ -f tools/build-web-ui.py ]] && gate web-ui python3 tools/build-web-ui.py --check
   tests=()
