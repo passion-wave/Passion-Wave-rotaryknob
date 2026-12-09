@@ -84,7 +84,7 @@ from .const import (
     SERVICE_GET_PLAYLIST_TRACKS,
     SUPPORTED_LIBRARY_TYPES,
 )
-from . import carousel, catalog_sync
+from . import carousel, catalog_sync, photos
 from .entity import entity_by_original_name
 from .media import (
     MediaApproval,
@@ -736,6 +736,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
     queue_requests = carousel.QueueRequests(hass, entry)
     queue_requests.attach()
     entry.async_on_unload(queue_requests.detach)
+    # beta.6: photos from the source chosen in the web interface.
+    await photos.async_setup_entry(hass, entry)
 
     @callback
     def async_periodic_runtime_snapshot(_now: Any) -> None:

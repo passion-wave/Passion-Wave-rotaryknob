@@ -65,6 +65,10 @@ esp32:
   cpu_frequency: 240MHz
   framework:
     type: esp-idf
+    # beta.6 (battery runtime): dynamic frequency scaling for the responsive
+    # power policy (responsive_power_policy.h): 80 MHz on battery idle.
+    sdkconfig_options:
+      CONFIG_PM_ENABLE: y
 
 logger:
   level: INFO
@@ -95,6 +99,17 @@ api:
                       id(bridge_integration_version).end(), payload.begin() + 1);
             dual_mcu::link.send(dual_mcu::MessageType::VERSION_STATE,
                                 payload.data(), payload.size());
+    # beta.6 (battery runtime): run the battery idle policy for up to ten
+    # minutes on USB power, for latency and link checks on the bench.
+    - action: power_policy_test
+      variables:
+        seconds: int
+      then:
+        - lambda: |-
+            // Action ints are int32_t, which is long on Xtensa: cast before clamp.
+            const int bounded = std::clamp(static_cast<int>(seconds), 0, 600);
+            id(bridge_power_test_until_ms) = millis() + bounded * 1000U;
+            ESP_LOGW("responsive_power", "Battery policy simulated for %d s", bounded);
     - action: support_diagnostics_on
       then:
         - lambda: |-
@@ -491,6 +506,11 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+  # beta.6: end of a simulated battery window (support action power_policy_test).
+  - id: bridge_power_test_until_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
   - id: bridge_action_count
     type: uint32_t
     restore_value: false
@@ -828,6 +848,15 @@ binary_sensor:
             id(send_bridge_radar_meta).execute();
 
 sensor:
+  # beta.6 (battery runtime): applied minimum CPU frequency (240 = full
+  # speed, 80 = battery idle, -1 = policy off).
+  - platform: template
+    id: bridge_cpu_minimum_mhz
+    name: "ESP32 CPU Minimum"
+    unit_of_measurement: "MHz"
+    accuracy_decimals: 0
+    update_interval: never
+    entity_category: diagnostic
   - platform: template
     id: bridge_playlist_cache_entries_sensor
     name: "ESP32 Playlist Cache Entries"
@@ -2818,8 +2847,15 @@ interval:
             now < 30000U ||
             (id(bridge_last_interaction_ms) != 0 &&
              now - id(bridge_last_interaction_ms) < ${responsive_power_idle_ms}U);
+          // beta.6: the support action power_policy_test simulates battery
+          // power on the bench (USB), so the idle policy can be measured.
+          const bool simulate_battery =
+            static_cast<int32_t>(id(bridge_power_test_until_ms) - now) > 0;
           responsive_power::wifi_policy().update(
-            id(bridge_s3_external_power), latency_critical, now);
+            id(bridge_s3_external_power) && !simulate_battery, latency_critical, now);
+          const int cpu_mhz = responsive_power::cpu_policy().minimum_mhz();
+          if (cpu_mhz != static_cast<int>(id(bridge_cpu_minimum_mhz).state))
+            id(bridge_cpu_minimum_mhz).publish_state(cpu_mhz);
 
   - interval: 1ms
     then:
@@ -3202,7 +3238,15 @@ interval:
                   ? frame.payload[2]
                   : (frame.length >= 2 ? frame.payload[1] : 1);
                 std::string url;
-                if (kind == dual_mcu::AssetKind::RADAR) {
+                // beta.6: a radar request with a place comes from Sonos
+                // Direkt (no Home Assistant): DWD radar for that place.
+                const std::string place = kind == dual_mcu::AssetKind::RADAR && frame.length > 3
+                  ? std::string(reinterpret_cast<const char *>(frame.payload.data()) + 3, frame.length - 3)
+                  : std::string();
+                if (!place.empty()) {
+                  url = pw_cover_url::direct_radar_url(place, std::min<uint8_t>(argument, 2),
+                                                       millis() / 300000UL);
+                } else if (kind == dual_mcu::AssetKind::RADAR) {
                   const uint8_t zoom = std::min<uint8_t>(argument, 2);
                   url = id(bridge_radar_image_path);
                   const size_t zoom_marker = url.find("_z");
@@ -3237,10 +3281,21 @@ interval:
                     }
                   }
                 } else if (kind == dual_mcu::AssetKind::PHOTO) {
-                  const char *photos[] = {
-                    "${photo_image_url_0}", "${photo_image_url_1}",
-                    "${photo_image_url_2}"};
-                  url = photos[std::min<uint8_t>(argument, 2)];
+                  // beta.6: per knob. The HA integration renders the photo
+                  // source chosen in the web interface into a folder named
+                  // after its config entry (photos.py); without a pairing the
+                  // shared fixed files stay the fallback.
+                  const uint8_t slot = std::min<uint8_t>(argument, 2);
+                  const std::string entry = id(bridge_passion_wave_config_entry_text).state;
+                  if (pw_photo_entry_valid(entry)) {
+                    url = "/local/passion-wave/photos/" + entry + "/photo-" +
+                          std::to_string(slot) + ".jpg";
+                  } else {
+                    const char *photos[] = {
+                      "${photo_image_url_0}", "${photo_image_url_1}",
+                      "${photo_image_url_2}"};
+                    url = photos[slot];
+                  }
                 } else if (kind == dual_mcu::AssetKind::HOUSE) {
                   url = id(bridge_floorplan_image_path);
                   if (url.empty() || url == "unknown" || url == "unavailable")

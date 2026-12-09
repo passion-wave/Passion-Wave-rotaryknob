@@ -7,6 +7,7 @@
 // cannot decode. LAN addresses (Home Assistant, the MA image proxy, Sonos)
 // stay unchanged.
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -89,4 +90,56 @@ inline std::string thumbnail(const std::string &url, int size, size_t max_length
   return out.size() <= max_length ? out : url;
 }
 
+// beta.6: rain radar in Sonos Direkt (no Home Assistant). The S3 sends the
+// weather place of the web interface as "lat,lon"; the Bridge loads the
+// German radar composite of the Deutscher Wetterdienst (open data) over a
+// relief map from its WMS. GeoServer answers progressive JPEG, which the S3
+// decoder cannot read, so the image goes through weserv as baseline JPEG.
+// `bucket` changes every few minutes and keeps both caches fresh.
+inline constexpr int RADAR_PX = 320;
+inline constexpr double RADAR_HALF_KM[] = {150.0, 60.0, 25.0};  // zoom 0..2
+
+inline bool parse_place(const std::string &text, double *lat, double *lon) {
+  char *end = nullptr;
+  const double a = std::strtod(text.c_str(), &end);
+  if (end == text.c_str() || *end != ',') return false;
+  const char *second = end + 1;
+  const double b = std::strtod(second, &end);
+  if (end == second || *end != '\0') return false;
+  if (!(a >= -85.0 && a <= 85.0) || !(b >= -180.0 && b <= 180.0) || (a == 0.0 && b == 0.0)) return false;
+  *lat = a;
+  *lon = b;
+  return true;
+}
+
+inline std::string direct_radar_url(const std::string &place, int zoom, unsigned long bucket) {
+  double lat = 0, lon = 0;
+  if (!parse_place(place, &lat, &lon)) return "";
+  constexpr double radius = 6378137.0, pi = 3.14159265358979323846;
+  const double x = lon * pi / 180.0 * radius;
+  const double y = std::log(std::tan(pi / 4.0 + lat * pi / 360.0)) * radius;
+  // Web Mercator stretches by 1/cos(lat); the ground width stays the same.
+  const double half = RADAR_HALF_KM[zoom < 0 ? 0 : (zoom > 2 ? 2 : zoom)] * 1000.0 / std::cos(lat * pi / 180.0);
+  char box[96];
+  std::snprintf(box, sizeof(box), "%.0f,%.0f,%.0f,%.0f", x - half, y - half, x + half, y + half);
+  const std::string wms = std::string(
+      "https://maps.dwd.de/geoserver/dwd/wms?service=WMS&version=1.1.1&request=GetMap"
+      "&layers=dwd:Natural_Earth_Map,dwd:Laender,dwd:Niederschlagsradar&styles=&srs=EPSG:3857&bbox=") +
+      box + "&width=" + std::to_string(RADAR_PX) + "&height=" + std::to_string(RADAR_PX) +
+      "&format=image/png&pw=" + std::to_string(bucket);
+  return std::string(WESERV) + "?url=" + encode(wms) + "&output=jpg&q=80";
+}
+
 }  // namespace pw_cover_url
+
+// beta.6: photo folder of one knob on Home Assistant, named after its
+// PassionWave config entry (ULID or legacy hex). Anything else, e.g. a path
+// fragment from a tampered text entity, keeps the fixed fallback files.
+inline bool pw_photo_entry_valid(const std::string &entry) {
+  if (entry.size() < 8 || entry.size() > 40) return false;
+  for (const char c : entry) {
+    const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    if (!ok) return false;
+  }
+  return true;
+}

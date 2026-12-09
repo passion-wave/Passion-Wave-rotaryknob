@@ -181,10 +181,15 @@ a{color:var(--accent)}
     <h2>Funktionen mit Home Assistant</h2>
     <p class="sub" id="haHint"></p>
     <ul class="list" id="haList">
-      <li><div class="grow"><div class="title">Regenradar</div><div class="sub">Radarbild für deinen Standort</div></div></li>
+      <li id="haRadar"><div class="grow"><div class="title">Regenradar</div><div class="sub" id="haRadarSub">Radarbild für deinen Standort</div></div></li>
       <li><div class="grow"><div class="title">Haus</div><div class="sub">Grundriss mit Lichtern und Geräten</div></div></li>
-      <li><div class="grow"><div class="title">Fotos</div><div class="sub">Bilder aus Home Assistant</div></div></li>
+      <li><div class="grow"><div class="title">Fotos</div><div class="sub">Ein Album aus Home Assistant, z. B. aus iCloud</div></div></li>
     </ul>
+    <div id="photoBox" class="hidden">
+      <p class="sub" id="photoText"></p>
+      <div class="row"><button class="ghost" id="photoBtn">Fotoquellen aktualisieren</button></div>
+      <ul class="list" id="photoList"></ul>
+    </div>
   </div>
   <div class="card">
     <h2>Firmware</h2>
@@ -229,7 +234,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j.error||r.status);
   return j;
 }
-const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',wait_long:'Zu viele falsche Codes, bitte 15 Minuten warten',code:'Code stimmt nicht',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar',not_sonos:'Nur in der Betriebsart Sonos Direkt',speaker_unreachable:'Der Lautsprecher ist gerade nicht erreichbar'};
+const ERR={duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',wait_long:'Zu viele falsche Codes, bitte 15 Minuten warten',code:'Code stimmt nicht',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar',not_sonos:'Nur in der Betriebsart Sonos Direkt',speaker_unreachable:'Der Lautsprecher ist gerade nicht erreichbar',not_ha:'Nur mit Home Assistant (Modus Music Assistant)'};
 const msg=e=>ERR[e.message]||('Fehler: '+e.message);
 
 function showLogin(){
@@ -296,11 +301,17 @@ function render(){
   if(S.screensaver>0&&document.activeElement!==$('#saver')){if(![...$('#saver').options].some(o=>Number(o.value)===S.screensaver))$('#saver').add(new Option(S.screensaver+' Sekunden',S.screensaver));$('#saver').value=String(S.screensaver)}
   // beta.5: Radar, House and Photos come from Home Assistant: greyed out in
   // Sonos Direkt (hidden on the knob there), with one sentence why.
-  $('#haList').style.opacity=sonos?.45:1;
+  $('#haList').style.opacity=1;$$('#haList li').forEach(li=>li.style.opacity=sonos?.45:1);
+  // beta.6: in Sonos Direkt the radar comes from the Deutscher Wetterdienst
+  // for the weather place (Germany only), so it is not greyed out there.
+  $('#haRadar').style.opacity=sonos&&!S.weather_place?.45:1;
+  $('#haRadarSub').textContent=sonos?(S.weather_place?'Radar des Deutschen Wetterdienstes für deinen Wetter-Ort (nur Deutschland)':'In Sonos Direkt: erst beim Wetter einen Ort wählen (nur Deutschland)'):'Radarbild für deinen Standort';
   // beta.5: own weather in Sonos Direkt (Open-Meteo); in Music Assistant mode
   // the weather comes from Home Assistant, so the search is greyed out.
   $('#weatherSearch').style.opacity=sonos?1:.45;$('#placeQ').disabled=$('#placeBtn').disabled=!sonos;
   $('#weatherText').textContent=sonos?(S.weather_place?`Ort: ${S.weather_place}${S.weather_status?' · '+S.weather_status:''}`:'Noch kein Ort gewählt: suche deinen Ort für die Wetterseite.'):'Kommt aus Home Assistant (Wetter-Entität). Eigener Ort nur in Sonos Direkt.';
+  $('#photoBox').classList.toggle('hidden',sonos);
+  if(!sonos&&!photosAsked){photosAsked=true;$('#photoBtn').click()}
   $('#haHint').textContent=sonos?'Nur mit Home Assistant (Modus Music Assistant): in Sonos Direkt auf dem Knob ausgeblendet.':'Aktiv über Home Assistant.';
   // beta.5 (test 3, B4): how the knob started last, so a deep sleep shows.
   const BOOT={deepsleep:'aus dem Tiefschlaf geweckt',poweron:'eingeschaltet',software:'neu gestartet',external:'neu gestartet'};
@@ -425,6 +436,19 @@ $('#scanBtn').onclick=async()=>{
   }catch(e){toast(msg(e))}
 };
 $('#speakers').onclick=async e=>{const b=e.target.closest('button[data-uuid]');if(!b)return;try{await api('settings',{speaker_uuid:b.dataset.uuid,speaker_name:b.dataset.room});toast('Lautsprecher gewählt');await load();$('#scanBtn').click()}catch(err){toast(msg(err))}};
+// beta.6 (backlog 10): photo sources come from Home Assistant (albums of the
+// media browser, e.g. iCloud); the chosen one fills the knob's photo page.
+let photosAsked=false;
+function photoText(j){return j.state==='loading'||j.state==='idle'?'Home Assistant sucht Fotoalben … (iCloud braucht bis zu einer Minute)':j.state==='error'?'Home Assistant hat keine Fotoquellen geliefert.':j.selected?`Gewählt: ${j.title}`+(j.ready?' · auf dem Knob unter Mehr → Fotos':' · Fotos werden vorbereitet …'):'Noch kein Album gewählt.'}
+function renderPhotos(j){
+  $('#photoText').textContent=photoText(j);
+  $('#photoList').innerHTML=(j.items||[]).map(s=>`<li><div class="grow"><div class="title">${esc(s.t)}</div></div><button data-photo="${esc(s.i)}" ${s.i===j.selected?'disabled':''}>${s.i===j.selected?'Gewählt':'Wählen'}</button></li>`).join('')||(j.state==='ok'?'<li class="sub">Kein Album mit Bildern gefunden. Fotos kommen aus dem Medienbrowser von Home Assistant, z. B. über die iCloud-Integration oder einen Ordner unter „Meine Medien“.</li>':'');
+  return j;
+}
+async function pollPhotos(done,rounds){let j;for(let i=0;i<rounds;i++){await new Promise(r=>setTimeout(r,1500));j=renderPhotos(await api('photos'));if(done(j))break}return j}
+$('#photoBtn').onclick=async()=>{try{renderPhotos(await api('photos',{}));await pollPhotos(j=>j.state!=='loading'&&j.state!=='idle',60)}catch(e){toast(msg(e))}};
+$('#photoList').onclick=async e=>{const b=e.target.closest('button[data-photo]');if(!b)return;const id=b.dataset.photo;
+  try{b.disabled=true;await api('photos',{select:id});const j=await pollPhotos(j=>j.selected===id&&j.ready,40);toast(j&&j.selected===id?'Album gewählt':'Home Assistant antwortet nicht')}catch(err){toast(msg(err))}};
 function favText(r){return r.state==='running'?'Lese Favoriten …':r.state==='failed'?'Der Lautsprecher hat die Favoriten nicht geliefert.':r.state==='done'?`${r.added} übernommen`+(r.skipped?`, ${r.skipped} schon da`:'')+(r.unsupported?`, ${r.unsupported} nicht direkt abspielbar (z. B. TuneIn)`:''):''}
 $('#turnSeg').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   try{await api('settings',{turn:Number(b.dataset.turn)});S.turn=Number(b.dataset.turn);render();toast('Drehverhalten: '+b.textContent)}catch(err){toast(msg(err))}};

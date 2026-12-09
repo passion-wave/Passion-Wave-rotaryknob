@@ -224,6 +224,15 @@ api:
             if (!api::global_api_server->get_noise_ctx().has_psk()) return;
             const bool ok = pw_test::input.command(command);
             ESP_LOGW("pw41", "Test input %s: %s", command.c_str(), ok ? "ok" : "refused");
+    # beta.6: photo sources for the web interface, JSON
+    # {seq, state, selected, items: [{i, t}]} from photos.py.
+    - service: pw_photo_sources
+      variables:
+        payload: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) return;
+            if (pw_web::handler != nullptr && payload.size() < 8192) pw_web::handler->set_photos(payload);
     - service: pw_catalog_export
       supports_response: only
       then:
@@ -235,6 +244,7 @@ api:
 text_sensor:
   # Cover carousel, Music Assistant route: queue requests for Home Assistant
   # ("w:<seq>:<start>:<count>" window, "p:<seq>:<queue item>" play).
+  # beta.6: also photo sources ("f:<seq>" list, "F:<seq>:<id>" choose).
   - platform: template
     id: pw_queue_request
     name: "PassionWave Queue Request"
@@ -538,6 +548,16 @@ interval:
               case pw_web::Pending::REBOOT:
                 App.safe_reboot();
                 break;
+              case pw_web::Pending::PHOTOS: {
+                // beta.6: Home Assistant lists the photo sources or switches
+                // to the chosen one (custom_components/passion_wave/photos.py).
+                static uint32_t seq = 0;
+                const std::string choice = pw_web::handler->take_photo_select();
+                id(pw_queue_request).publish_state(
+                    choice.empty() ? "f:" + std::to_string(++seq)
+                                   : "F:" + std::to_string(++seq) + ":" + choice);
+                break;
+              }
               default:
                 break;
             }
@@ -615,6 +635,15 @@ interval:
             }
             // beta.5: Sonos Direkt weather into the values the Bridge fills
             // in Music Assistant mode, so the weather page draws the same.
+            // beta.6: rain radar in Sonos Direkt for the same place (DWD
+            // through the Bridge); without a place the Radar button stays hidden.
+            {
+              const bool place_set = sonos && (settings.weather_lat != 0 || settings.weather_lon != 0);
+              char place[40] = "";
+              if (place_set) snprintf(place, sizeof(place), "%.4f,%.4f", settings.weather_lat, settings.weather_lon);
+              dual_mcu::radar_client.set_place(place);
+              orbit::display.radar_direct(place_set);
+            }
             if (sonos) {
               pw_weather::fetcher.place(settings.weather_lat, settings.weather_lon);
               orbit::display.place(settings.weather_place);

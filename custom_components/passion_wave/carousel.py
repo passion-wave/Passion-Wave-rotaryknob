@@ -11,6 +11,8 @@ Request":
                               (the knob's list; the Bridge only knows the
                               HA library and played its entry at the same
                               index, test 3)
+    f:<seq>                   beta.6: list the photo sources (photos.py)
+    F:<seq>:<source id>       beta.6: show this photo source
 
 Home Assistant answers a window with the S3 action ``pw_queue_window``
 (one JSON string: seq, queue, current, total, start, items[t, a, i, r]).
@@ -36,7 +38,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
-from . import catalog
+from . import catalog, photos
 from .catalog_sync import _mass, _value, async_export, s3_action
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
@@ -65,13 +67,18 @@ RADIO_QUEUE = "radio"
 def parse_request(text: str) -> tuple[str, int, int, int, str] | None:
     """(kind, seq, start, count, ref) of a request, None when malformed."""
     parts = text.split(":", 2)
-    if len(parts) != 3 or parts[0] not in ("w", "p", "c"):
+    if parts[0] == "f" and len(parts) == 2:
+        try:
+            return "f", int(parts[1]), 0, 0, ""
+        except ValueError:
+            return None
+    if len(parts) != 3 or parts[0] not in ("w", "p", "c", "F"):
         return None
     try:
         seq = int(parts[1])
     except ValueError:
         return None
-    if parts[0] in ("p", "c"):
+    if parts[0] in ("p", "c", "F"):
         ref = parts[2].strip()
         return (parts[0], seq, 0, 0, ref) if ref else None
     try:
@@ -297,6 +304,9 @@ async def async_handle_request(hass: HomeAssistant, entry: Any, text: str) -> No
         _LOGGER.debug("Ignoring malformed queue request %r", text)
         return
     kind, seq, start, count, ref = request
+    if kind in ("f", "F"):
+        await photos.async_handle_request(hass, entry, kind, seq, ref)
+        return
     if kind == "c":
         await async_play_catalog(hass, entry, ref)
         _LOGGER.debug("Catalog %s: started %s", seq, ref)

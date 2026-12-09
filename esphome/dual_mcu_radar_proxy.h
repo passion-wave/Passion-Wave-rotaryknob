@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <esp_http_client.h>
+#include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_netif_ip_addr.h>
 #include <freertos/FreeRTOS.h>
@@ -111,7 +112,7 @@ class RadarProxyServer {
     this->transfer_id_++;
     if (this->transfer_id_ == 0) this->transfer_id_ = 1;
     this->active_ = true;
-    if (xTaskCreatePinnedToCore(task_entry_, "radar_proxy", 8192, this, 2,
+    if (xTaskCreatePinnedToCore(task_entry_, "radar_proxy", 12288, this, 2,
                                 &this->task_handle_, 0) != pdPASS) {
       this->active_ = false;
       this->task_handle_ = nullptr;
@@ -240,7 +241,12 @@ class RadarProxyServer {
     esp_http_client_config_t config{};
     config.url = download_url.c_str();
     config.method = HTTP_METHOD_GET;
-    config.timeout_ms = 4000;
+    // beta.6: internet images (DWD radar through weserv) need longer for
+    // the first byte; Home Assistant on the LAN keeps the short timeout.
+    const bool https = download_url.rfind("https://", 0) == 0;
+    config.timeout_ms = https ? 10000 : 4000;
+    // Without a CA store esp_http_client_open fails at once for https.
+    if (https) config.crt_bundle_attach = esp_crt_bundle_attach;
     config.disable_auto_redirect = false;
     config.max_redirection_count = 4;
     config.buffer_size = 1024;
@@ -399,16 +405,27 @@ class RadarProxyClient {
   bool available() const { return this->available_; }
   bool active() const { return this->waiting_ || this->receiving_; }
 
+  // beta.6: Sonos Direkt radar. A radar request carries the weather place
+  // ("lat,lon") after the three header bytes; the Bridge then loads the DWD
+  // radar for it instead of the Home Assistant image (pw_cover_url.h).
+  void set_place(const std::string &place) { this->place_ = place.size() < 40 ? place : std::string(); }
+  const std::string &place() const { return this->place_; }
+
   bool request(Link &link, AssetKind kind, bool force, uint8_t argument = 0) {
     const uint32_t now = millis();
     if (kind == AssetKind::NONE || !this->available_ || this->active() ||
         now < this->retry_after_ms_[kind_index_(kind)]) return false;
-    const uint8_t payload[] = {
+    uint8_t payload[3 + 40] = {
       static_cast<uint8_t>(kind),
       static_cast<uint8_t>(force ? 1 : 0),
       argument,
     };
-    if (!link.send(MessageType::RADAR_REQUEST, payload, sizeof(payload))) return false;
+    size_t length = 3;
+    if (kind == AssetKind::RADAR && !this->place_.empty()) {
+      std::memcpy(payload + 3, this->place_.data(), this->place_.size());
+      length += this->place_.size();
+    }
+    if (!link.send(MessageType::RADAR_REQUEST, payload, length)) return false;
     this->requested_kind_ = kind;
     this->waiting_ = true;
     this->started_ms_ = now;
@@ -578,6 +595,7 @@ class RadarProxyClient {
     data[3] = static_cast<uint8_t>((value >> 24) & 0xFF);
   }
 
+  std::string place_;
   bool available_{false};
   bool waiting_{false};
   bool receiving_{false};

@@ -47,7 +47,7 @@ struct Live {
 };
 static constexpr int THEMES = 5;
 
-enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY, SHOW_QR };
+enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY, SHOW_QR, PHOTOS };
 
 
 
@@ -150,6 +150,28 @@ class Handler : public AsyncWebHandler {
       this->request_(Pending::PLAY);
       return this->send_(req, 200, "{}");
     }
+    // beta.6: photo sources from Home Assistant (Music Assistant mode). The
+    // page asks, the loop forwards "f:" (list) or "F:<id>" (choose) to HA,
+    // and HA answers with the pw_photo_sources action.
+    if (path == "/api/photos") {
+      if (settings.mode == pw_catalog::Mode::SONOS) return this->send_(req, 409, "{\"error\":\"not_ha\"}");
+      if (post) {
+        std::string select;
+        esphome::json::parse_json(body, [&](JsonObject o) {
+          select = o["select"] | "";
+          return true;
+        });
+        if (select.size() > 32) return this->send_(req, 400, "{\"error\":\"id\"}");
+        {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          this->photo_select_ = select;
+          if (select.empty()) this->photos_ = "{\"state\":\"loading\",\"items\":[]}";
+        }
+        this->request_(Pending::PHOTOS);
+      }
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      return this->send_(req, 200, this->photos_);
+    }
     if (post && path == "/api/update/check") return this->accept_(req, Pending::UPDATE_CHECK);
     if (post && path == "/api/update/install") {
       bool newer;
@@ -166,6 +188,17 @@ class Handler : public AsyncWebHandler {
   }
 
   // ESPHome loop side.
+  // beta.6: photo sources as Home Assistant sent them (JSON for the page).
+  void set_photos(const std::string &json) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->photos_ = json;
+  }
+  std::string take_photo_select() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    std::string value;
+    value.swap(this->photo_select_);
+    return value;
+  }
   Pending take_pending(std::string *play_id) {
     const Pending p = this->pending_.exchange(Pending::NONE);
     if (p == Pending::PLAY) {
@@ -541,6 +574,8 @@ class Handler : public AsyncWebHandler {
   std::mutex mutex_;
   Live live_;
   std::string favorites_{"{\"state\":\"idle\"}"};
+  std::string photos_{"{\"state\":\"idle\",\"items\":[]}"};  // beta.6, from pw_photo_sources
+  std::string photo_select_;
   std::string tokens_[4];
   uint32_t next_token_{0};
   int failures_{0};

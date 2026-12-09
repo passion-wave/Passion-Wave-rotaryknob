@@ -383,7 +383,12 @@ class Display {
       }
       case Page::More:
         if (!this->ha_) {
-          if (near(center, 150, touch_radius + 12)) return Input::Settings;
+          if (this->radar_direct_) {  // beta.6: Radar and System side by side
+            if (near(110, 150, touch_radius + 12)) return Input::Radar;
+            if (near(250, 150, touch_radius + 12)) return Input::Settings;
+          } else if (near(center, 150, touch_radius + 12)) {
+            return Input::Settings;
+          }
           if (near(180, 284, 34)) return this->profile_.buddy() ? Input::Timer : Input::Profiles;
           return Input::None;
         }
@@ -475,6 +480,12 @@ class Display {
     this->dirty();
   }
   bool ha_available() const { return this->ha_; }
+  void radar_direct(bool available) {
+    if (this->radar_direct_ == available) return;
+    this->radar_direct_ = available;
+    this->focus_ = std::clamp(this->focus_, 0, this->menu_size() - 1);
+    this->dirty();
+  }
   bool has_cover() const { return this->disc_small_.ready || this->disc_large_.ready; }
   // Screensaver with the playing cover: a horizontal swipe skips tracks
   // there (TurnPilot benchmark) instead of leaving it.
@@ -691,6 +702,7 @@ class Display {
   uint32_t weather_volume_tick_{0};
   uint32_t day_tick_{0};
   bool ha_{true};
+  bool radar_direct_{false};  // beta.6: Sonos Direkt radar (weather place set)
   SystemInfo system_{};
   std::string place_;
   mutable int marquee_y_{-1};
@@ -829,7 +841,10 @@ class Display {
 
   // beta.5: without Home Assistant (Sonos Direkt) the HA-only pages (Radar,
   // House, Photos) are hidden; the web interface greys them out.
-  bool menu_hidden(Page page) const { return !this->ha_ && page == Page::Radar; }
+  // beta.6: in Sonos Direkt the radar comes from the DWD once the web
+  // interface has a weather place; Photos and House still need HA.
+  bool radar_shown() const { return this->ha_ || this->radar_direct_; }
+  bool menu_hidden(Page page) const { return page == Page::Radar && !this->radar_shown(); }
   int menu_size() const {
     int size = 0;
     if (this->profile_.buddy()) { for (Page page : buddy_menu) size += !this->menu_hidden(page); }
@@ -1669,9 +1684,14 @@ class Display {
     const struct { int x, y; Icon icon; const char *label; } links[]{
         {110, 125, Icon::RAIN, "Radar"}, {250, 125, Icon::SUN, "Fotos"},
         {110, 207, Icon::HOME, "Haus"}, {250, 207, Icon::PLUG, "System"}};
-    if (!this->ha_) {  // Sonos Direkt: Radar, Photos and House need HA
-      this->button(draw, center, 150, touch_radius, Icon::PLUG, 27);
-      this->text(draw, "System", center, 192, this->type().caption, color.fg1, 112);
+    if (!this->ha_) {  // Sonos Direkt: Photos and House need HA
+      const int system_x = this->radar_direct_ ? 250 : center;
+      if (this->radar_direct_) {  // beta.6: DWD radar for the weather place
+        this->button(draw, 110, 150, touch_radius, Icon::RAIN, 27);
+        this->text(draw, "Radar", 110, 192, this->type().caption, color.fg1, 112);
+      }
+      this->button(draw, system_x, 150, touch_radius, Icon::PLUG, 27);
+      this->text(draw, "System", system_x, 192, this->type().caption, color.fg1, 112);
     }
     for (const auto &link : links) {
       if (!this->ha_) break;

@@ -36,11 +36,15 @@ class SystemPageTest(unittest.TestCase):
 class HomeAssistantOnlyTest(unittest.TestCase):
     def test_sonos_hides_radar_house_photos(self) -> None:
         self.assertIn("orbit::display.ha_available(!sonos);", APP)
-        self.assertIn("return !this->ha_ && page == Page::Radar;", ORBIT)
+        # beta.6: the radar stays when Sonos Direkt has a weather place (DWD).
+        self.assertIn("return page == Page::Radar && !this->radar_shown();", ORBIT)
+        self.assertIn("bool radar_shown() const { return this->ha_ || this->radar_direct_; }", ORBIT)
         self.assertIn("if (!this->ha_) break;", ORBIT)
 
     def test_web_greys_them_out_with_a_reason(self) -> None:
-        self.assertIn("$('#haList').style.opacity=sonos?.45:1;", PAGE)
+        self.assertIn("$$('#haList li').forEach(li=>li.style.opacity=sonos?.45:1);", PAGE)
+        # beta.6: the radar row is active in Sonos Direkt once a place is set.
+        self.assertIn("$('#haRadar').style.opacity=sonos&&!S.weather_place?.45:1;", PAGE)
         self.assertIn("Nur mit Home Assistant", PAGE)
 
 
