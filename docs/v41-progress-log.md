@@ -1234,7 +1234,7 @@ Lehre: Für den S3 gibt es ohne USB nur das Relais über die Bridge. Die
 Diagnose ist wieder entfernt; bei einem nächsten Absturz vor der API-Verbindung
 zuerst dieses Relais einbauen statt zu raten (spart Bisect-Runden à 10 min).
 
-## Schritt 42: Test 3 des Eigentümers (2026-12-08 abends)
+## 2026-12-08 · Schritt 42: Test 3 des Eigentümers, Korrekturen (dev18–dev22)
 
 Rückmeldung zu Test 3 (A1-B4), alle Befunde mit Regressionstest in
 `tests/test_v41_test3.py` (plus `tests/test_passion_wave_carousel.py`).
@@ -1290,3 +1290,49 @@ Medienseite links neben dem Cover); „Display Helligkeit“ war in HA
 
 Offen: S4 (Moduswechsel zurück nach MA „nicht sauber“) ohne Details nicht
 nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
+
+## 2026-12-08 · Schritt 43: 4.1.0-beta.5 auf dem offiziellen Weg
+
+- Commits `d77269f` (Korrekturen Test 3), `36f0048` (Versionsflächen),
+  `8c4bbee` (Release-Zusammenfassung, Doku-Index `alpha-channel.md`); Web
+  `13ff4af` und `8cdd3d4` (Registry beta.5), Control `ccf3fab` (Pin).
+  `prepare` hatte den historischen Satz „Knobs set up with 4.1.0-beta.4 have
+  no recovery code yet“ auf beta.5 umgeschrieben; zurückgesetzt.
+- Lokaler Diagnose-Build (Node 22.18.0 über `with-pinned-node.sh`): alle
+  Gates grün, nur das Zeitbudget `full_cold` überschritten (3793 s > 3300 s,
+  lokale Maschine); `check` ebenso (`integration_fast` 336 s > 120 s).
+- Hosted-CI-Lauf 48173546902 grün, Import verifiziert (Receipt
+  `11ea332a…`), Asset-Release `v4.1.0-beta.5-assets` (11 Assets),
+  Web-PR #46, `authorize` ohne Vor-Gates, `promote --ha-via-agent` hat
+  `v4.1.0-beta.5` im Marketplace veröffentlicht und auf die Installation
+  durch den Eigentümer gewartet.
+- 2026-12-09: Eigentümer installiert `v4.1.0-beta.5` (14:11) und startet
+  HA neu (16:24); Core läuft, `update.passionwave_update` zeigt beta.5, alle
+  drei `passion_wave`-Einträge geladen. Erneutes `promote --ha-evidence`
+  scheiterte nacheinander an drei Stellen:
+  1. „Dirty-State weicht ab“: der Fortschrittslog war uncommittet. Die
+     Fingerprint-Prüfung hasht auch `git diff HEAD` der getrackten
+     `release/public`-Dateien; diese Build-Ausgaben müssen im Zustand des
+     Builds bleiben, nur fremde Änderungen gehören in den Stash.
+  2. Wrangler-OAuth seit 17.10. abgelaufen; Eigentümer hat `wrangler login`
+     erneuert (der erste Versuch wurde nicht abgeschlossen).
+  3. Deploy der stabilen Website gelang (Worker-Version `4318594a`), dann
+     `verify-stable-payloads` mit HTTP 403: Cloudflare beantwortet den
+     Standard-Agenten `Python-urllib` jetzt mit Fehler 1010 (Gerät, HA/aiohttp,
+     curl und Browser bekommen 200). Der automatische Rollback scheiterte
+     zusätzlich, weil das Tool den ältesten Eintrag aus
+     `wrangler deployments list` (aufsteigend sortiert, max. 10) und dessen
+     Deployment-ID statt der Worker-Version nahm. Live blieb der korrekte
+     neue Stand; alle vier Payloads per curl byte-gleich zum Receipt.
+     Wiederaufnahme mit eigenem User-Agent nur für diesen Lauf (Hash-Prüfung
+     unverändert): `promote.json` `passed`. Fix im Control-Repo `5b1e653`
+     mit zwei Regressionstests (nicht gepusht).
+- Website live: `/install/` und beide Manifeste melden 4.1.0-beta.5.
+  Web-PR #46 gemergt (`436bda6`).
+- Büro_rotaryknob über die HA-Update-Entität auf 4.1.0-beta.5 (Bridge zuerst,
+  dann S3): 17:08:18 → 17:09:48, 90 s. Danach 55/55 Entitäten verfügbar,
+  „Display Helligkeit“ direkt nach dem Boot veröffentlicht (100).
+- Offen: `clean-install`, `physical-cover-media` (Kamera zeigt das Display
+  nicht mehr), „c:“-Playlist-Pfad (braucht Wiedergabe am Roam 2), Sonos-
+  Direkt-Selbsttest (PIN). Timo und Marco bewusst nicht aktualisiert.
+
