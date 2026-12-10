@@ -1369,5 +1369,8 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
      jedem Rendern `get_url` (intern). Ein Fehler zeigte endlos „Lade Bild“,
      jetzt „Kein Foto“. Alpha Bridge dev27/S3 dev28 per Kamera geprüft:
      Foto sichtbar, falsche Adresse → „Kein Foto“, korrigiert → Foto.
+  5. Fotos kamen zufällig „truncated“ an: `StreamReader.read(n)` liefert
+     höchstens n Bytes, oft nur den ersten Block (große iCloud-Fotos wären
+     fast immer gescheitert). Jetzt ganzer Body mit Größenlimit.
 - Beobachtet, nicht geändert: MA-Entität `media_player.roam_2` stand seit
   16:25 still; DWD-Grundkarte hell gegenüber dem Nacht-Theme.

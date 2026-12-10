@@ -143,6 +143,20 @@ def render_jpeg(raw: bytes) -> bytes:
         return out.getvalue()
 
 
+async def _read_limited(response: Any, limit: int) -> bytes:
+    """The whole body, up to limit bytes.
+
+    StreamReader.read(n) returns at most n bytes, often only the first
+    chunk: photos arrived truncated ("image file is truncated").
+    """
+    data = bytearray()
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        data += chunk
+        if len(data) > limit:
+            raise HomeAssistantError("image too large")
+    return bytes(data)
+
+
 def _write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -370,9 +384,7 @@ class PhotoFrame:
                 url = async_process_play_media_url(self.hass, resolved.url)
                 async with asyncio.timeout(60), session.get(url) as response:
                     response.raise_for_status()
-                    raw = await response.content.read(MAX_DOWNLOAD + 1)
-                if len(raw) > MAX_DOWNLOAD:
-                    raise HomeAssistantError("image too large")
+                    raw = await _read_limited(response, MAX_DOWNLOAD)
                 jpeg = await self.hass.async_add_executor_job(render_jpeg, raw)
             except Exception as err:  # noqa: BLE001 - try the next image
                 _LOGGER.debug("PassionWave photos: skipped %s (%s)", image.title, err)

@@ -223,3 +223,26 @@ def test_render_tells_the_bridge_where_home_assistant_is():
                return_value="passionwave_bridge_old"):
         asyncio.run(frame.async_send_base())
     assert calls == []
+
+
+def test_download_reads_the_whole_body():
+    """read(n) returned only the first chunk: photos arrived truncated."""
+    class Content:
+        def __init__(self, chunks):
+            self.chunks = chunks
+
+        async def iter_chunked(self, _size):
+            for chunk in self.chunks:
+                yield chunk
+
+        async def read(self, _n=-1):  # the old call: first chunk only
+            return self.chunks[0]
+
+    body = asyncio.run(photos._read_limited(SimpleNamespace(content=Content([b"a" * 10, b"b" * 5])), 100))
+    assert body == b"a" * 10 + b"b" * 5
+    try:
+        asyncio.run(photos._read_limited(SimpleNamespace(content=Content([b"a" * 60, b"b" * 60])), 100))
+    except photos.HomeAssistantError:
+        pass
+    else:
+        raise AssertionError("no size limit")
