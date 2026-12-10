@@ -17,6 +17,9 @@ Release summary: Photos from your Home Assistant albums on the knob, the rain ra
   “Fotoquellen aktualisieren” reloads the list; a source that is still
   starting after a Home Assistant restart is offered again a minute later.
   In Sonos Direkt the card is greyed out with a one-line reason.
+  The knob loads the photos from Home Assistant's own network address, so
+  they also appear where homeassistant.local does not resolve; a photo
+  that cannot be loaded shows “Kein Foto” instead of “Lade Bild”.
 - Rain radar in Sonos Direkt: once a weather place is set in the web
   interface, the More page shows Radar next to System. It shows the radar
   of the Deutscher Wetterdienst for that place (Germany only), with the
