@@ -870,6 +870,7 @@ sensor:
     accuracy_decimals: 0
     update_interval: never
     entity_category: diagnostic
+    disabled_by_default: true
   - platform: template
     id: bridge_playlist_cache_entries_sensor
     name: "ESP32 Playlist Cache Entries"
