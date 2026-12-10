@@ -1440,3 +1440,14 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   Podcasts (z. B. „Handelsblatt Morning Briefing“) liefert Music Assistant
   nur mit dem Suchtyp „podcast“ (`library://podcast/22`). Der Katalog kann
   Podcasts schon als `ma:`-Eintrag (Art „podcast“, nur Music Assistant).
+- Play/Pause: Der Knopf zeigt immer „Play“. Ursache außerhalb des Knopfs: Alle
+  Music-Assistant-Player in HA (MA 2.10.15) stehen seit dem HA-Neustart auf
+  „idle“, `roam_2` sogar seit 8.12. 20:21, obwohl der Sonos über die
+  MA-Warteschlange spielt (`media_player.unnamed_room` = playing). Die Bridge
+  meldet den Zustand des MA-Players weiter.
+- Startzeit einer Playlist: Knopf → HA unter 0,1 s (einmal 3 s durch den
+  Katalog-Export vom S3 vor jedem Start). Music Assistant holt vor dem ersten
+  Ton alle Titel der Playlist bei Spotify (Kontor, 85 Titel: 6 s). Seit 19:36
+  bremst Spotify Music Assistant („Spotify Rate Limiter“, Wiederholung nach
+  10–40 s, auch ohne Anfragen des Knopfs); Suchen laufen dann in die
+  Zeitüberschreitung und liefern nur Bibliothekstreffer.
