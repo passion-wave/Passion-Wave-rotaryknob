@@ -6,7 +6,7 @@ substitutions:
   friendly_name: "Passion Wave RotaryKnob"
   device_description: "ESP32S3-1.8-inch JC3636K518C"
   project_name: "passion-wave.rotaryknob"
-  project_version: "4.1.0-beta.6"
+  project_version: "4.1.0-beta.7"
   ui_next_enabled: "false"
   dual_mcu_ha_bridge_enabled: "true"
   # V3 has no direct S3 application-network fallback. The classic ESP32 owns
@@ -1056,7 +1056,7 @@ globals:
     type: int
     restore_value: yes
     initial_value: '47'
-  # 4.1.0-beta.6: timer/alarm end. 0 = off, 1 = once, 2 = repeat until stopped.
+  # 4.1.0-beta.7: timer/alarm end. 0 = off, 1 = once, 2 = repeat until stopped.
   - id: alarm_vibration_mode
     type: int
     restore_value: yes
