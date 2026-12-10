@@ -1427,3 +1427,16 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   geprüft: ohne Kamerablick keine blinde Bedienung des Auswahlfensters.
 - Hinweis: Das Öffnen der USB-Seriell-Schnittstelle des S3 startet ihn neu
   (USB_UART_CHIP_RESET), auch mit DTR/RTS aus.
+
+### 45b. beta.7 – Auffälligkeiten (Eigentümer, 10.12. abends)
+
+- Name: Das Gerät heißt „Orbit“, klein daneben „by Passion Wave“. Das fehlt
+  bisher überall: Das Webinterface zeigt „Passion Wave“ (Titel und
+  Kopfzeile, nur ein Farbkreis als Symbol), die HA-Integration heißt
+  „PassionWave“ und hat kein eigenes Symbol. Soll: Webinterface und
+  HA-Integration zeigen „Orbit“ mit Symbol und „by Passion Wave“.
+- Podcasts: Die Spotify-Suche im Webinterface sucht nur Playlists und Alben.
+  „Handelsblatt“ findet deshalb nur die Playlist „Handelsblatt Disrupt“; die
+  Podcasts (z. B. „Handelsblatt Morning Briefing“) liefert Music Assistant
+  nur mit dem Suchtyp „podcast“ (`library://podcast/22`). Der Katalog kann
+  Podcasts schon als `ma:`-Eintrag (Art „podcast“, nur Music Assistant).
