@@ -117,6 +117,21 @@ def test_empty_query_lists_the_library_playlists():
     assert answer(calls)["items"][0]["id"] == "spotify:playlist:5MlpM2zWEsKkzR3NMmjojt"
 
 
+def test_untitled_library_playlist_gets_a_readable_title():
+    # Regression beta.7: a nameless MA playlist showed "library://playlist/118" as its title.
+    LIBRARY_ITEMS["library://playlist/118"] = SimpleNamespace(name="", media_type="playlist", provider_mappings=[])
+    try:
+        nameless = {"playlists": [{"media_type": "playlist", "uri": "library://playlist/118", "name": "",
+                                   "image": ""},
+                                  {"media_type": "playlist", "uri": SUNSET, "name": "", "image": ""}]}
+        hass, entry, calls = make(nameless)
+        asyncio.run(carousel.async_handle_request(hass, entry, "s:6:"))
+        titles = [item["title"] for item in answer(calls)["items"]]
+        assert titles == ["Playlist ohne Namen", "Playlist ohne Namen"]
+    finally:
+        del LIBRARY_ITEMS["library://playlist/118"]
+
+
 def test_long_titles_fit_the_knob():
     long = {"playlists": [{"media_type": "playlist", "uri": SUNSET, "name": "IBIZA Summer Mix 2026 🌴 " * 6,
                            "image": ""}], "albums": []}

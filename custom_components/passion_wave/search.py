@@ -40,6 +40,7 @@ MAX_ITEMS = 30
 # carry a suffix ("spotify--P6bF5buK://playlist/37i9dQZF1EIhbb05MSdzdC").
 _SPOTIFY_MA_URI = re.compile(r"^spotify(?:--[0-9A-Za-z]+)?://(playlist|album|track)/([0-9A-Za-z]{22})$")
 _INFO = {"playlist": "Playlist", "album": "Album", "track": "Titel"}
+UNTITLED = {"playlist": "Playlist ohne Namen", "album": "Album ohne Namen"}
 
 
 def spotify_id(uri: str) -> str:
@@ -79,6 +80,8 @@ async def _to_entry(mass: Any, media_type: str, item: dict[str, Any]) -> dict[st
             entry = catalog.item_from_resolved(found, "playlist")
             if not entry.get("cover") and catalog.is_http_url(cover):
                 entry["cover"] = cover
+    if entry is not None and entry.get("title") in ("", uri):  # MA playlist without a name
+        entry["title"] = UNTITLED.get(media_type, UNTITLED["playlist"])
     if entry is None or catalog.validate(entry):
         return None
     # The catalog plays an "ma:" entry as its kind (playlist): only playlists.

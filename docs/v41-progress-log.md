@@ -1413,3 +1413,17 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   geprüft: Import 1 hinzugefügt / 2 übersprungen (Duplikat, ungültig),
   Entfernen, Suche validiert (Zeilenumbruch → 400) und erreicht HA als
   „s:1:Sunset“.
+
+### 45a. beta.7 Alpha – Test nach HA-Neustart (10.12., 19:30–19:45)
+
+- Suche über Music Assistant: „Kontor“ und „Sunset“ liefern Spotify-Playlists
+  (je etwa 3 s), leere Suche listet 27 Bibliotheks-Playlists. Fehler gefunden:
+  eine MA-Playlist ohne Namen erschien als „library://playlist/118“; jetzt
+  „Playlist ohne Namen“ (Regressionstest
+  `test_untitled_library_playlist_gets_a_readable_title`).
+- Katalog-Start (über `/api/play`, Lautstärke 0): `c:1` → HA startet in 7 s,
+  antwortet mit 20 von 85 Titeln, der Knopf übernimmt sie (`pending` leer,
+  `has_more`). „W:“ (weitere Seiten) und „p:“ (Titel antippen) nur per Test
+  geprüft: ohne Kamerablick keine blinde Bedienung des Auswahlfensters.
+- Hinweis: Das Öffnen der USB-Seriell-Schnittstelle des S3 startet ihn neu
+  (USB_UART_CHIP_RESET), auch mit DTR/RTS aus.
