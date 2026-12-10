@@ -119,3 +119,38 @@ class SpotifySearchWithoutApp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SearchFilterAndBrand(unittest.TestCase):
+    """2026-12-10 evening: podcasts ("Handelsblatt Morning Briefing") were not
+    found; the device should read "Orbit" with a small "by Passion Wave"."""
+
+    def test_knob_forwards_a_checked_type_filter(self) -> None:
+        self.assertIn("inline bool valid_search_types(const std::string &t)", WEB)
+        self.assertIn("t[i] != 'p' && t[i] != 'a' && t[i] != 'c'", WEB)
+        self.assertIn('types = o["t"] | "";', WEB)
+        self.assertIn('this->search_query_ = types + ":" + query;', WEB)
+        self.assertIn('return this->send_(req, 400, "{\\"error\\":\\"types\\"}");', WEB)
+
+    def test_page_offers_the_filter_and_keeps_the_kind(self) -> None:
+        self.assertIn('id="typeSeg"', PAGE)
+        self.assertIn('<button data-t="c">Podcasts</button>', PAGE)
+        self.assertIn("api('search',{q,t:searchTypes})", PAGE)
+        # "ma:" entries need their kind: the knob refuses them without one.
+        self.assertIn("api('catalog/add',{id:r.id,kind:r.kind||''", PAGE)
+
+    def test_page_reads_orbit_by_passion_wave(self) -> None:
+        self.assertIn("<title>Orbit · by Passion Wave</title>", PAGE)
+        self.assertIn('<span id="name">Orbit</span><small>by Passion Wave</small>', PAGE)
+        self.assertIn("conic-gradient(from 130deg,#0f766e,#3266d6,#cc3f83,#f2b84b,#0f766e)", PAGE)
+        self.assertNotIn("'Passion Wave';$('#fw')", PAGE)
+        built = (ESPHOME / "pw_web_ui.h").read_text()
+        self.assertIn("gzip", built)
+
+    def test_integration_is_named_orbit(self) -> None:
+        import json
+        manifest = json.loads((ROOT / "custom_components/passion_wave/manifest.json").read_text())
+        hacs = json.loads((ROOT / "hacs.json").read_text())
+        self.assertEqual(manifest["name"], "Orbit by Passion Wave")
+        self.assertEqual(hacs["name"], "Orbit by Passion Wave")
+        self.assertTrue((ROOT / "custom_components/passion_wave/brand/icon.png").exists())

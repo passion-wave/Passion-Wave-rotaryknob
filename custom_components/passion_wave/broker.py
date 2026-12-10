@@ -198,6 +198,46 @@ def _light_temperature(state: Any) -> tuple[int, int, int]:
     return (minimum, maximum, current if minimum <= current <= maximum else 0)
 
 
+_ACTIVE_STATES = ("playing", "paused")
+
+
+def media_twins(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Native players of the same speaker as a Music Assistant player.
+
+    Music Assistant names its player after the speaker's own ID, so the
+    Sonos entity of that speaker has the same unique_id on another platform.
+    """
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id) if entity_id else None
+    if entry is None or entry.platform != "music_assistant" or not entry.unique_id:
+        return []
+    return sorted(
+        other.entity_id
+        for other in registry.entities.values()
+        if other.domain == "media_player"
+        and other.unique_id == entry.unique_id
+        and other.platform != "music_assistant"
+        and other.disabled_by is None
+    )
+
+
+def presentation_state(hass: HomeAssistant, entity_id: str) -> Any:
+    """State shown on the knob: the configured player, or its native twin.
+
+    beta.7: Music Assistant 2.10 left its players at "idle" with the first
+    title while the speaker played the queue on. A twin that plays or pauses
+    then knows the real title, position and play state.
+    """
+    media = hass.states.get(entity_id) if entity_id else None
+    if media is not None and media.state in _ACTIVE_STATES:
+        return media
+    for twin_id in media_twins(hass, entity_id):
+        twin = hass.states.get(twin_id)
+        if twin is not None and twin.state in _ACTIVE_STATES:
+            return twin
+    return media
+
+
 async def async_sync_runtime_state(
     hass: HomeAssistant,
     entry: PassionWaveConfigEntry,
@@ -205,7 +245,7 @@ async def async_sync_runtime_state(
     sequence: int,
 ) -> None:
     """Push one ordered, complete media/light snapshot to the Bridge."""
-    media = hass.states.get(entry_value(entry, CONF_MEDIA_PLAYER))
+    media = presentation_state(hass, entry_value(entry, CONF_MEDIA_PLAYER))
     attributes = media.attributes if media else {}
     state_code = {
         "idle": 1,

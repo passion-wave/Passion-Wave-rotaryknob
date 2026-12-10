@@ -54,6 +54,13 @@ def _image_url(item, size=0):
     return f"http://ma:8095/imageproxy?id={ref}&size={size}"
 
 
+@pytest.fixture(autouse=True)
+def _fresh_catalog_cache():
+    carousel._catalog_cache.clear()
+    yield
+    carousel._catalog_cache.clear()
+
+
 def make(queue, items, services_available=True):
     queues = FakeQueues(queue, items)
 
@@ -347,3 +354,27 @@ def test_tapped_title_starts_the_queue_item():
     with patch.object(carousel.er, "async_get", return_value=registry):
         asyncio.run(carousel.async_handle_request(hass, entry, "p:10:qi3"))
     assert queues.played == [("q1", "qi3")]
+
+
+# beta.7 (2026-12-10): reading the catalog from the S3 before every start took
+# up to 3 s (c:4 at 20:34:47, Music Assistant asked at 20:34:50).
+def test_catalog_start_reads_the_knob_catalog_once():
+    hass, entry, queues, calls, registry = make(QUEUE, [])
+    exports = []
+    other = {**SUNSET, "id": "spotify:playlist:4qfIDDItu9xWo8LsrqOAca"}
+    catalog_items = [SUNSET]
+
+    async def export(_hass, _entry):
+        exports.append(1)
+        return {"mode": "music_assistant", "items": list(catalog_items)}
+
+    with patch.object(carousel.er, "async_get", return_value=registry), \
+            patch.object(carousel, "async_export", export):
+        asyncio.run(carousel.async_play_catalog(hass, entry, SUNSET["id"]))
+        asyncio.run(carousel.async_play_catalog(hass, entry, SUNSET["id"]))
+        assert len(exports) == 1
+        catalog_items.append(other)  # added on the knob: not in the copy yet
+        asyncio.run(carousel.async_play_catalog(hass, entry, other["id"]))
+        assert len(exports) == 2
+        with pytest.raises(HomeAssistantError):  # unknown entries never play
+            asyncio.run(carousel.async_play_catalog(hass, entry, "spotify:playlist:0000000000000000000000"))

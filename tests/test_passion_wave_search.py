@@ -93,7 +93,7 @@ def test_search_answers_valid_catalog_entries():
     hass, entry, calls = make()
     asyncio.run(carousel.async_handle_request(hass, entry, "s:1:Sunset"))
     assert calls[0] == ("music_assistant", "search", {
-        "config_entry_id": "ma", "name": "Sunset", "media_type": ["playlist", "album"], "limit": 10})
+        "config_entry_id": "ma", "name": "Sunset", "media_type": ["playlist", "album", "podcast"], "limit": 10})
     result = answer(calls)
     assert result["state"] == "done" and result["q"] == "Sunset"
     ids = [item["id"] for item in result["items"]]
@@ -153,3 +153,51 @@ def test_old_firmware_gets_no_search():
     hass, entry, calls = make(results_action=False)
     asyncio.run(carousel.async_handle_request(hass, entry, "s:5:x"))
     assert calls == []
+
+
+PODCASTS = {
+    "playlists": [{"media_type": "playlist", "uri": "library://playlist/114", "name": "Handelsblatt Disrupt",
+                   "image": ""}],
+    "albums": [],
+    "podcasts": [
+        {"media_type": "podcast", "uri": "library://podcast/22", "image": "https://i.scdn.co/image/ab67",
+         "name": "Handelsblatt Morning Briefing - News aus Wirtschaft, Politik und Finanzen",
+         "publisher": "Handelsblatt"},
+        {"media_type": "podcast", "uri": "spotify--P6bF5buK://podcast/4dX2pDDj0ldeVQUdWdkJAu",
+         "name": "Nur bei Spotify", "image": ""},
+    ],
+}
+
+
+def test_podcasts_become_music_assistant_podcast_entries():
+    # Regression beta.7: "Handelsblatt Morning Briefing" was not found; the search had no podcasts.
+    hass, entry, calls = make(PODCASTS)
+    asyncio.run(carousel.async_handle_request(hass, entry, "s:7::Handelsblatt"))
+    items = answer(calls)["items"]
+    podcasts = [item for item in items if item["kind"] == "podcast"]
+    assert [item["id"] for item in podcasts] == [
+        "ma:library://podcast/22", "ma:spotify://podcast/4dX2pDDj0ldeVQUdWdkJAu"]
+    assert podcasts[0]["info"] == "Podcast · Handelsblatt · nur Music Assistant"
+    for item in podcasts:
+        stored = {key: item[key] for key in ("id", "kind", "title", "cover", "routes")}
+        assert catalog.validate(stored) == "", item
+        assert carousel.catalog_target(stored) == (item["id"][3:], "podcast")
+
+
+def test_filter_letters_choose_the_types():
+    assert search.parse_types("c:Handelsblatt") == (["podcast"], "Handelsblatt")
+    assert search.parse_types("pa:x:y") == (["playlist", "album"], "x:y")
+    assert search.parse_types(":Sunset") == (["playlist", "album", "podcast"], "Sunset")
+    assert search.parse_types("Sunset") == (["playlist", "album", "podcast"], "Sunset")  # alpha firmware
+    assert search.parse_types("Radio: Bayern 3") == (["playlist", "album", "podcast"], "Radio: Bayern 3")
+    hass, entry, calls = make(PODCASTS)
+    asyncio.run(carousel.async_handle_request(hass, entry, "s:8:c:Handelsblatt"))
+    assert calls[0][2]["media_type"] == ["podcast"]
+    assert {item["kind"] for item in answer(calls)["items"]} == {"podcast"}
+
+
+def test_empty_query_with_a_filter_lists_that_library():
+    hass, entry, calls = make()
+    asyncio.run(carousel.async_handle_request(hass, entry, "s:9:c:"))
+    assert calls[0][:2] == ("music_assistant", "get_library")
+    assert calls[0][2]["media_type"] == "podcast"

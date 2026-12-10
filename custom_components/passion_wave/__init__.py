@@ -44,6 +44,7 @@ from .broker import (
     async_handle_command,
     async_sync_light_states,
     async_sync_runtime_state,
+    media_twins,
     cancel_playback_coordinator,
     command_entity_id,
 )
@@ -614,8 +615,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
-        manufacturer="PassionWave",
-        model="RotaryKnob Dual MCU",
+        manufacturer="Passion Wave",
+        model="Orbit",
         name=entry.title,
         sw_version=INTEGRATION_VERSION,
     )
@@ -727,7 +728,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
     entry.async_on_unload(
         async_track_state_change_event(
             hass,
-            [_entry_value(entry, CONF_MEDIA_PLAYER)],
+            # beta.7: also the native twin of a Music Assistant player
+            # (broker.presentation_state).
+            [
+                _entry_value(entry, CONF_MEDIA_PLAYER),
+                *media_twins(hass, _entry_value(entry, CONF_MEDIA_PLAYER)),
+            ],
             async_media_state_changed,
         )
     )

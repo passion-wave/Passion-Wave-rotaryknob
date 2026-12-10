@@ -9,7 +9,7 @@
         }
       },
       "connection": {
-        "title": "PassionWave RotaryKnob einrichten",
+        "title": "Orbit by Passion Wave einrichten",
         "description": "Wähle Music Assistant und das Wiedergabegerät für den ausgewählten RotaryKnob.",
         "data": {
           "music_assistant_config_entry_id": "Music-Assistant-Instanz",
@@ -118,7 +118,7 @@
         }
       },
       "connection": {
-        "title": "PassionWave konfigurieren",
+        "title": "Orbit konfigurieren",
         "description": "Ändere die Zuordnung dieses RotaryKnob. Im nächsten Schritt folgen die vier Lichtplätze und danach die Medienfreigaben.",
         "data": {
           "product_name": "Produktname / Standort (z. B. Wohnzimmer)",
@@ -129,7 +129,7 @@
         }
       },
       "init": {
-        "title": "PassionWave konfigurieren",
+        "title": "Orbit konfigurieren",
         "menu_options": {
           "connection": "Zuordnung, Lichtplätze und Freigaben",
           "parent_pin": "Eltern-PIN neu setzen"

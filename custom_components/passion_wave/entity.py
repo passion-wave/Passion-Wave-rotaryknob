@@ -26,8 +26,8 @@ def device_info(entry: PassionWaveConfigEntry) -> DeviceInfo:
     """Attach every PassionWave entity to its logical physical device."""
     return DeviceInfo(
         identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
-        manufacturer="PassionWave",
-        model="RotaryKnob Dual MCU",
+        manufacturer="Passion Wave",
+        model="Orbit",
         name=entry.title,
     )
 

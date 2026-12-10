@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import json
+import time
 import logging
 from typing import Any
 
@@ -292,10 +293,29 @@ def catalog_target(item: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
+# beta.7: reading the catalog from the S3 took up to 3 s before every start.
+# HA keeps the last export per config entry; an entry it does not know (new
+# or changed catalog) or an older copy reads the catalog again.
+CATALOG_CACHE_SECONDS = 600.0
+_catalog_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+async def _catalog_item(hass: HomeAssistant, entry: Any, content_id: str) -> dict[str, Any] | None:
+    key = str(getattr(entry, "entry_id", ""))
+    cached = _catalog_cache.get(key)
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < CATALOG_CACHE_SECONDS:
+        item = next((i for i in cached[1] if i.get("id") == content_id), None)
+        if item is not None:
+            return item
+    items = (await async_export(hass, entry))["items"]
+    _catalog_cache[key] = (now, items)
+    return next((i for i in items if i.get("id") == content_id), None)
+
+
 async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -> dict[str, Any]:
     """Start one entry of the knob catalog; only approved entries play."""
-    items = (await async_export(hass, entry))["items"]
-    item = next((i for i in items if i.get("id") == content_id), None)
+    item = await _catalog_item(hass, entry, content_id)
     if item is None:
         raise HomeAssistantError("The entry is not in the knob catalog")
     target = catalog_target(item)

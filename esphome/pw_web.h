@@ -63,6 +63,17 @@ inline bool valid_search_query(const std::string &q) {
   return true;
 }
 
+// Type filter of a search: letters p (playlist), a (album), c (podcast),
+// each at most once; empty = all types.
+inline bool valid_search_types(const std::string &t) {
+  if (t.size() > 3) return false;
+  for (size_t i = 0; i < t.size(); i++) {
+    if (t[i] != 'p' && t[i] != 'a' && t[i] != 'c') return false;
+    if (t.find(t[i], i + 1) != std::string::npos) return false;
+  }
+  return true;
+}
+
 
 
 class Handler : public AsyncWebHandler {
@@ -206,21 +217,24 @@ class Handler : public AsyncWebHandler {
       return this->send_(req, 200, this->photos_);
     }
     // beta.7: Spotify search without an own Spotify app. Music Assistant
-    // searches with its Spotify login: the loop forwards "s:<seq>:<query>"
-    // to HA (search.py), which answers with the pw_search_results action.
-    // An empty query lists the playlists of the Music Assistant library.
+    // searches with its Spotify login: the loop forwards
+    // "s:<seq>:<types>:<query>" to HA (search.py), which answers with the
+    // pw_search_results action. An empty query lists the Music Assistant
+    // library (of the first chosen type).
     if (path == "/api/search") {
       if (settings.mode == pw_catalog::Mode::SONOS) return this->send_(req, 409, "{\"error\":\"not_ha\"}");
       if (post) {
-        std::string query;
+        std::string query, types;
         esphome::json::parse_json(body, [&](JsonObject o) {
           query = o["q"] | "";
+          types = o["t"] | "";
           return true;
         });
         if (!valid_search_query(query)) return this->send_(req, 400, "{\"error\":\"query\"}");
+        if (!valid_search_types(types)) return this->send_(req, 400, "{\"error\":\"types\"}");
         {
           std::lock_guard<std::mutex> lock(this->mutex_);
-          this->search_query_ = query;
+          this->search_query_ = types + ":" + query;
           this->search_ = "{\"state\":\"loading\",\"items\":[]}";
         }
         this->request_(Pending::SEARCH);

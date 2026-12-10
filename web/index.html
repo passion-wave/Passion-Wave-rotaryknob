@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1020">
-<title>Passion Wave</title>
+<title>Orbit · by Passion Wave</title>
 <style>
 :root{--bg:#0b1020;--card:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#f5f7fb;--muted:#9aa4b8;--accent:#f59e0b;--ok:#34d399;--bad:#f87171}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--text);background:radial-gradient(120% 80% at 50% -10%,#1d2a52 0%,var(--bg) 60%) fixed;min-height:100vh}
 main{max-width:640px;margin:0 auto;padding:20px 16px 96px}
 header{display:flex;align-items:center;gap:12px;margin:4px 0 18px}
-.orb{width:40px;height:40px;border-radius:50%;background:conic-gradient(from 200deg,var(--accent),#fbbf24,#1f2937 70%);box-shadow:0 0 24px rgba(245,158,11,.35)}
+.orb{width:40px;height:40px;border-radius:50%;flex:none;background:conic-gradient(from 130deg,#0f766e,#3266d6,#cc3f83,#f2b84b,#0f766e);box-shadow:inset 0 0 0 7px #fff,0 0 24px rgba(50,102,214,.35)}h1 small{font-size:13px;font-weight:500;color:var(--muted);margin-left:8px;letter-spacing:0}
 h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 .sub{color:var(--muted);font-size:13px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin:0 0 14px;backdrop-filter:blur(14px)}
@@ -43,7 +43,7 @@ a{color:var(--accent)}
 </head>
 <body>
 <main>
-<header><div class="orb"></div><div><h1 id="name">Passion Wave</h1><div class="sub" id="fw"></div></div></header>
+<header><div class="orb" role="img" aria-label="Passion Wave"></div><div><h1><span id="name">Orbit</span><small>by Passion Wave</small></h1><div class="sub" id="fw"></div></div></header>
 
 <section id="login" class="card hidden">
   <h2 id="loginTitle">PIN</h2>
@@ -53,7 +53,7 @@ a{color:var(--accent)}
     <p class="sub">Gib den Wiederherstellungscode ein, den du beim Festlegen der PIN notiert hast, und wähle eine neue PIN.</p>
     <input id="recCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
     <div class="row" style="margin-top:8px"><input id="recPin" inputmode="numeric" maxlength="8" placeholder="Neue PIN"><button id="recBtn">Zurücksetzen</button></div>
-    <p class="sub">Ohne Code: Im Music-Assistant-Modus setzt du die PIN in Home Assistant (PassionWave → Konfigurieren). Sonst den Knob auf passion-wave.com neu installieren; das löscht alle Einstellungen.</p>
+    <p class="sub">Ohne Code: Im Music-Assistant-Modus setzt du die PIN in Home Assistant (Orbit → Konfigurieren). Sonst den Knob auf passion-wave.com neu installieren; das löscht alle Einstellungen.</p>
   </details>
 </section>
 <div id="codeBox" class="hidden"><div class="card">
@@ -102,6 +102,7 @@ a{color:var(--accent)}
     <div class="seg" id="srcSeg"><button data-src="radio" class="on">Radio</button><button data-src="spotify">Spotify</button></div>
     <div style="height:10px"></div>
     <div class="row"><input id="q" placeholder="Sender suchen …" enterkeyhint="search"><button id="qBtn">Suchen</button></div>
+    <div class="seg hidden" id="typeSeg"><button data-t="" class="on">Alle</button><button data-t="p">Playlists</button><button data-t="a">Alben</button><button data-t="c">Podcasts</button></div>
     <p class="sub hidden" id="spotifyHint"></p>
     <button class="ghost hidden" id="myLists">Meine Playlists aus Music Assistant</button>
     <ul class="list" id="results"></ul>
@@ -135,7 +136,7 @@ a{color:var(--accent)}
   <div class="card hidden" id="maCard">
     <h2>Music Assistant</h2>
     <p class="sub" id="maText"></p>
-    <p class="sub">Den Player wählst du in Home Assistant unter Passion Wave. <a href="https://www.passion-wave.com/docs/#music-assistant" target="_blank" rel="noopener">Anleitung</a></p>
+    <p class="sub">Den Player wählst du in Home Assistant unter Orbit. <a href="https://www.passion-wave.com/docs/#music-assistant" target="_blank" rel="noopener">Anleitung</a></p>
   </div>
   <details class="card" id="modeCard">
     <summary>Betriebsart: <b id="modeName"></b> · ändern</summary>
@@ -206,7 +207,7 @@ a{color:var(--accent)}
   <div class="card">
     <h2>Firmware</h2>
     <p class="sub" id="updText">–</p>
-    <p class="sub bad hidden" id="intOld">Integration veraltet – in Home Assistant aktualisieren (Einstellungen → Marketplace → Passion Wave).</p>
+    <p class="sub bad hidden" id="intOld">Integration veraltet – in Home Assistant aktualisieren (Einstellungen → Marketplace → Orbit by Passion Wave).</p>
     <div class="row"><button class="ghost" id="updCheck">Nach Update suchen</button><button id="updInstall" class="hidden">Installieren</button></div>
   </div>
   <div class="card">
@@ -266,7 +267,7 @@ async function load(){
   S=await (await fetch('/api/status',{headers:{'X-PW-Token':token}})).json();
   // beta.5: a tab left open across a firmware update loads the new page.
   if(FW&&S.firmware&&S.firmware!==FW){location.reload();return}FW=S.firmware||FW;
-  $('#name').textContent='Passion Wave';$('#fw').textContent=(S.name||'')+' · '+(S.firmware||'');
+  $('#name').textContent='Orbit';$('#fw').textContent=(S.name||'')+' · '+(S.firmware||'');
   $('#docs').href=S.docs;$('#docsSpotify').href=S.docs+'spotify/';
   if(!S.pin_set||!S.authed)return showLogin();
   $('#login').classList.add('hidden');$('#app').classList.remove('hidden');$('#nav').classList.remove('hidden');
@@ -377,12 +378,19 @@ $$('#srcSeg button').forEach(b=>b.onclick=()=>{src=b.dataset.src;$$('#srcSeg but
 // beta.7: with Music Assistant the knob searches through Home Assistant and
 // Music Assistant's own Spotify login: no Spotify app (client ID) needed.
 const viaMA=()=>S.mode!=='sonos';
+// Type filter of the Music Assistant search: "" all, p playlists, a albums, c podcasts.
+let searchTypes='';
+const TYPE_NAMES={'':'Playlists',p:'Playlists',a:'Alben',c:'Podcasts'};
+$$('#typeSeg button').forEach(b=>b.onclick=()=>{searchTypes=b.dataset.t;$$('#typeSeg button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#myLists').textContent=`Meine ${TYPE_NAMES[searchTypes]} aus Music Assistant`;$('#results').innerHTML='';
+  if($('#q').value.trim())$('#qBtn').click()});
 function spotifyHint(){
   const h=$('#spotifyHint');
   $('#myLists').classList.toggle('hidden',src!=='spotify'||!viaMA());
+  $('#typeSeg').classList.toggle('hidden',src!=='spotify'||!viaMA());
   if(src!=='spotify'){h.classList.add('hidden');return}
   h.classList.remove('hidden');
-  if(viaMA()){h.textContent='Sucht über Music Assistant in Spotify. Links aus der Spotify-App funktionieren auch.';return}
+  if(viaMA()){h.textContent='Sucht über Music Assistant in Spotify, auch Podcasts. Links aus der Spotify-App funktionieren auch.';return}
   h.innerHTML=spotifyToken()?'Mit Spotify verbunden.':S.spotify_client_id?'Für die Suche einmal <a href="#" id="spConnect">mit Spotify verbinden</a>. Links aus der Spotify-App funktionieren immer.':'Füge einen Link aus der Spotify-App ein (Teilen → Link kopieren). Für die Suche: Gerät → Spotify-Suche.';
   const a=$('#spConnect');if(a)a.onclick=e=>{e.preventDefault();spotifyConnect()};
 }
@@ -401,7 +409,7 @@ function showResults(list){
 }
 $('#results').onclick=async e=>{
   const b=e.target.closest('button[data-i]');if(!b)return;const r=found[+b.dataset.i];
-  try{renderCatalog(await api('catalog/add',{id:r.id,title:cut80(r.title),cover:r.cover||'',stream:r.stream||''}));b.textContent='✓';b.disabled=true;toast('Freigegeben')}catch(err){toast(msg(err))}
+  try{renderCatalog(await api('catalog/add',{id:r.id,kind:r.kind||'',title:cut80(r.title),cover:r.cover||'',stream:r.stream||''}));b.textContent='✓';b.disabled=true;toast('Freigegeben')}catch(err){toast(msg(err))}
 };
 const RB=['de1','de2','at1','nl1'].map(h=>`https://${h}.api.radio-browser.info`);
 async function radioSearch(q){
@@ -416,13 +424,13 @@ async function radioSearch(q){
 function spotifyLink(q){const m=q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?|spotify:)(playlist|album|track)[\/:]([0-9A-Za-z]{22})/);return m?`spotify:${m[1]}:${m[2]}`:''}
 function spotifyToken(){try{const t=JSON.parse(sessionStorage.pwSpotify||'null');return t&&t.exp>Date.now()?t.token:''}catch(e){return ''}}
 async function maSearch(q){
-  let j=await api('search',{q});
+  let j=await api('search',{q,t:searchTypes});
   for(let i=0;i<40&&(j.state==='loading'||j.state==='idle');i++){await new Promise(r=>setTimeout(r,750));j=await api('search')}
   if(j.state==='loading'||j.state==='idle')throw new Error('Home Assistant antwortet nicht. Ist die Passion-Wave-Integration aktuell?');
   if(j.state==='error')throw new Error('Suche fehlgeschlagen: '+(j.error||'Music Assistant'));
-  showResults((j.items||[]).map(it=>({id:it.id,title:it.title,cover:it.cover||'',info:it.info||''})));
+  showResults((j.items||[]).map(it=>({id:it.id,kind:it.kind||'',title:it.title,cover:it.cover||'',info:it.info||''})));
 }
-$('#myLists').onclick=async()=>{$('#results').innerHTML='<li class="sub">Lade Playlists …</li>';try{await maSearch('')}catch(e){$('#results').innerHTML=`<li class="bad">${esc(e.message)}</li>`}};
+$('#myLists').onclick=async()=>{$('#results').innerHTML=`<li class="sub">Lade ${TYPE_NAMES[searchTypes]} …</li>`;try{await maSearch('')}catch(e){$('#results').innerHTML=`<li class="bad">${esc(e.message)}</li>`}};
 async function spotifySearch(q){
   const uri=spotifyLink(q);
   if(uri){

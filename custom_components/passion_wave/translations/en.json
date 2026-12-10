@@ -9,7 +9,7 @@
         }
       },
       "connection": {
-        "title": "Set up PassionWave RotaryKnob",
+        "title": "Set up Orbit by Passion Wave",
         "description": "Choose Music Assistant and a playback device for the selected RotaryKnob.",
         "data": {
           "music_assistant_config_entry_id": "Music Assistant instance",
@@ -118,7 +118,7 @@
         }
       },
       "connection": {
-        "title": "Configure PassionWave",
+        "title": "Configure Orbit",
         "description": "Change this RotaryKnob assignment. The next step contains its four light positions, followed by media approvals.",
         "data": {
           "product_name": "Product name / location (for example Living room)",
@@ -129,7 +129,7 @@
         }
       },
       "init": {
-        "title": "Configure PassionWave",
+        "title": "Configure Orbit",
         "menu_options": {
           "connection": "Assignment, light positions and approvals",
           "parent_pin": "Set a new parent PIN"
