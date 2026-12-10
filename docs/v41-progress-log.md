@@ -1374,3 +1374,16 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
      fast immer gescheitert). Jetzt ganzer Body mit Größenlimit.
 - Beobachtet, nicht geändert: MA-Entität `media_player.roam_2` stand seit
   16:25 still; DWD-Grundkarte hell gegenüber dem Nacht-Theme.
+- Release-Check fand: neuer Diagnosesensor „ESP32 CPU Minimum“ ohne
+  `disabled_by_default` (Vertragstest) – behoben vor dem finalen Pin.
+- Release 10.12.: CI-Lauf 48525976544, Promotion 8/8, Website-PR #47
+  gemergt. Büro-Knopf: Bridge per ESPHome-OTA mit der offiziellen
+  `esp32-4.1.0-beta.6.ota.bin` (md5 9ad5008a…; die Alpha meldete schon
+  „4.1.0-beta.6“, daher bot weder Integration noch Bridge das Update an),
+  S3 über `update.wohnzimmer_rotaryknob_firmware`. Danach geprüft: Cover,
+  Radar, Fotos (4 von 5 Ladevorgängen ok, ~2 s), Taktsenkung 80 MHz im
+  simulierten Akkubetrieb. Timo und Marco nicht aktualisiert.
+- Beobachtet für beta.7: erster Foto-Abruf direkt nach dem Radar (Seite
+  über Wetter betreten) lief in Code 10 (Timeout, 12 s), die folgenden
+  sofort ok – vermutlich belegter Asset-Proxy der Bridge; ein Retry auf
+  dem S3 wäre die Lösung.
