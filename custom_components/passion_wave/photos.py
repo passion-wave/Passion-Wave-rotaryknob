@@ -216,7 +216,9 @@ class PhotoSources:
             browses += 1
             try:
                 folder = await browse(node.media_content_id)
-            except (TimeoutError, HomeAssistantError, ValueError) as err:
+            # Third-party sources fail in their own ways (an iCloud account still
+            # logging in raised IndexError): one must not hide the others.
+            except Exception as err:  # noqa: BLE001
                 self.complete = False
                 _LOGGER.debug("PassionWave photos: skipped %s (%s)", node.title, err)
                 continue

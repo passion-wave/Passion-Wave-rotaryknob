@@ -81,6 +81,19 @@ def test_a_list_with_unreadable_folders_is_kept_only_briefly():
     assert sources.fresh  # a complete list stays for SOURCES_TTL
 
 
+def test_a_broken_source_does_not_hide_the_others():
+    async def browse(hass, content_id):
+        if content_id == "media-source://media_source":
+            raise IndexError("list index out of range")
+        return await fake_browse(hass, content_id)
+
+    sources = photos.PhotoSources(SimpleNamespace())
+    with patch("homeassistant.components.media_source.async_browse_media", browse):
+        found = asyncio.run(sources.async_browse())
+    assert [s.title for s in found] == ["iCloud · Familie"]
+    assert sources.complete is False
+
+
 def test_payload_stays_below_the_s3_limit():
     many = [photos.Source(f"{i:010d}", "Album " + "x" * 50, f"media-source://x/{i}") for i in range(40)]
     text = photos.payload(7, "ok", many, {"id": "0000000001", "title": "Album"}, True)
