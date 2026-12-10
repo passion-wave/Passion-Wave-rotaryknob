@@ -1336,3 +1336,30 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   nicht mehr), „c:“-Playlist-Pfad (braucht Wiedergabe am Roam 2), Sonos-
   Direkt-Selbsttest (PIN). Timo und Marco bewusst nicht aktualisiert.
 
+
+## 44. beta.6 – Fotos aus HA, Radar in Sonos Direkt, Bridge-Taktsenkung
+
+- 2026-12-09/10: Umfang beta.6 umgesetzt (Commit `b5579bb`): Fotoquellen aus
+  HA-Medienquellen im Webinterface (nur MA-Modus, in Sonos ausgegraut),
+  drei Fotos je Knopf alle 30 min, DWD-Regenradar in Sonos Direkt (über die
+  Bridge, drei Zoomstufen), Bridge-DFS 80/240 MHz mit Latenzfenster.
+- Hardwaretests (Alpha Bridge dev26, S3 dev25):
+  - Bridge im simulierten Akkubetrieb 80 MHz im Leerlauf, 240 MHz bei Eingabe
+    und nach Simulationsende; Radar über UART auch bei 80 MHz.
+  - Sonos Direkt: Mehr-Seite (Radar, System, Profil), DWD-Radar mit Zoom,
+    Wetter, Drehen = Lautstärke (Roam 2 auf 0), Katalog-Wiedergabe, Pause.
+    Wechsel zurück zu MA sauber (alle Entitäten, HA-Radar, Cover).
+  - „c:“-Pfad in MA: HA startet `music_assistant.play_media`, Roam 2 spielt
+    den MA-Stream (Lautstärke 0).
+- Gefundene Fehler, jeweils mit Regressionstest:
+  1. Bridge-Build: `std::clamp(int32_t, int, int)` – Action-Ints sind auf
+     Xtensa `long`; Regel-Test für alle Actions.
+  2. Sonos-Radar Code 2: Bridge-HTTP-Client ohne CA-Store, HTTPS scheiterte
+     sofort; der 750-ms-Retry erzeugte vermutlich das Link-Flattern.
+     `crt_bundle_attach`, Stack 12 KB, HTTPS-Timeout 10 s.
+  3. Fotoquellen: Direkt nach einem HA-Neustart war iCloud noch nicht
+     bereit; die unvollständige Liste blieb 30 min im Cache und
+     „Fotoquellen aktualisieren“ half nicht. Unvollständige Listen gelten
+     jetzt nur 60 s.
+- Beobachtet, nicht geändert: MA-Entität `media_player.roam_2` stand seit
+  16:25 still; DWD-Grundkarte hell gegenüber dem Nacht-Theme.

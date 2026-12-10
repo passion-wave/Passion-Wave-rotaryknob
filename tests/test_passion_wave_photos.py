@@ -69,6 +69,18 @@ def test_albums_with_images_become_sources_and_other_roots_are_skipped():
     assert len(found[0].id) == 10
 
 
+def test_a_list_with_unreadable_folders_is_kept_only_briefly():
+    """Right after an HA restart iCloud may not answer yet: retry soon."""
+    sources = photos.PhotoSources(SimpleNamespace())
+    with patch("homeassistant.components.media_source.async_browse_media", fake_browse):
+        asyncio.run(sources.async_browse())  # "Langsam" times out
+    assert sources.complete is False
+    sources.updated = photos.time.monotonic() - photos.PARTIAL_TTL - 1
+    assert not sources.fresh
+    sources.complete = True
+    assert sources.fresh  # a complete list stays for SOURCES_TTL
+
+
 def test_payload_stays_below_the_s3_limit():
     many = [photos.Source(f"{i:010d}", "Album " + "x" * 50, f"media-source://x/{i}") for i in range(40)]
     text = photos.payload(7, "ok", many, {"id": "0000000001", "title": "Album"}, True)

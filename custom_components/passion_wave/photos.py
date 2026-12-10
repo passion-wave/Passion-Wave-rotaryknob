@@ -57,6 +57,9 @@ JPEG_QUALITY = 82
 MAX_DOWNLOAD = 25 * 1024 * 1024
 RENDER_INTERVAL = timedelta(minutes=30)
 SOURCES_TTL = 30 * 60  # seconds
+# A list with unreadable folders (an integration still starting after an HA
+# restart, an iCloud login) is kept only briefly, so a reload finds them.
+PARTIAL_TTL = 60  # seconds
 BROWSE_TIMEOUT = 90  # seconds per folder; iCloud shared streams are slow
 MAX_DEPTH = 4
 MAX_BROWSES = 80
@@ -159,12 +162,14 @@ class PhotoSources:
         self.hass = hass
         self.sources: list[Source] = []
         self.updated = 0.0
+        self.complete = True
         self.task: asyncio.Task | None = None
         self.listeners: list[Callable[[], None]] = []
 
     @property
     def fresh(self) -> bool:
-        return self.updated > 0 and time.monotonic() - self.updated < SOURCES_TTL
+        ttl = SOURCES_TTL if self.complete else PARTIAL_TTL
+        return self.updated > 0 and time.monotonic() - self.updated < ttl
 
     def find(self, wanted: str) -> Source | None:
         return next((source for source in self.sources if source.id == wanted), None)
@@ -205,12 +210,14 @@ class PhotoSources:
                 queue.append((root, root.title, 1))
         sources: list[Source] = []
         browses = 0
+        self.complete = True
         while queue and browses < MAX_BROWSES and len(sources) < MAX_SOURCES:
             node, root_title, depth = queue.pop(0)
             browses += 1
             try:
                 folder = await browse(node.media_content_id)
             except (TimeoutError, HomeAssistantError, ValueError) as err:
+                self.complete = False
                 _LOGGER.debug("PassionWave photos: skipped %s (%s)", node.title, err)
                 continue
             children = getattr(folder, "children", None) or []
