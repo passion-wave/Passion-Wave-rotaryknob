@@ -1451,3 +1451,26 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   bremst Spotify Music Assistant („Spotify Rate Limiter“, Wiederholung nach
   10–40 s, auch ohne Anfragen des Knopfs); Suchen laufen dann in die
   Zeitüberschreitung und liefern nur Bibliothekstreffer.
+
+### 45c. beta.7 – Podcasts, Orbit-Name, Ausweichlösung für Music Assistant, schneller Start
+
+- Suche: Filter Alle/Playlists/Alben/Podcasts (`s:<seq>:<typen>:<suche>`,
+  Buchstaben p/a/c; altes Format bleibt lesbar). Podcasts werden `ma:`-Einträge
+  der Art „podcast“ (`ma:library://podcast/22`, `ma:spotify://podcast/<id>`
+  ohne Instanz-Suffix). Getestet (Alpha dev30, 20:47–20:58): „Handelsblatt“
+  liefert 19 Playlists und 8 Podcasts, Filter „Podcasts“ nur Podcasts,
+  „Meine Alben“ 30 Alben, ungültiger Filter 400.
+- Fehler gefunden: Das Webinterface schickte beim Freigeben keine Art; der
+  Knopf lehnt `ma:`-Einträge ohne Art ab (400 „kind“). Jetzt geht die Art mit.
+- Play/Pause und Titel: Der Music-Assistant-Player bleibt auf „idle“ mit dem
+  ersten Titel (auch nach HA-Neustart). Der Knopf nimmt dann den Sonos-Player
+  mit derselben unique_id. Geprüft: Knopf zeigt „Skibidi Toilet“ wie der
+  Sonos, MA meldet weiter „Das Polizeiboot“.
+- Start: HA merkt sich den Katalog 10 Minuten. Start-Befehl bis Anfrage bei
+  Music Assistant 0,2 s statt 3–13,5 s.
+- Offen außerhalb des Knopfs: Spotify bremst Music Assistant seit heute Abend
+  etwa alle 30 s („Spotify Rate Limiter“). Ein Podcast-Start scheiterte daran
+  zweimal (MA: „No playable items found“, „took longer than 60 seconds“).
+- Name: Webinterface „Orbit · by Passion Wave“ mit der Passion-Wave-Marke,
+  HA-Integration und Marketplace „Orbit by Passion Wave“, Gerät „Orbit“ von
+  „Passion Wave“. Die Produktnamen der Firmware-Manifeste bleiben (Vertrag).
