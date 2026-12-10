@@ -39,6 +39,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
 
 from .catalog_sync import s3_action
@@ -47,6 +48,7 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 SOURCES_ACTION = "pw_photo_sources"
+BASE_ACTION = "pw_photo_base"  # Bridge: HA's own address for the photo files
 STORE_KEY = f"{DOMAIN}.photos"
 STORE_VERSION = 1
 DATA_KEY = f"{DOMAIN}_photos"
@@ -311,6 +313,7 @@ class PhotoFrame:
         """Pick, download and write three photos of the chosen source."""
         if not self.selected:
             return
+        await self.async_send_base()
         async with self._lock:
             try:
                 count = await self._async_render(self.selected["content_id"])
@@ -321,6 +324,26 @@ class PhotoFrame:
             _LOGGER.debug("PassionWave photos: %d rendered for %s", count, self.entry.entry_id)
         if seq is not None:
             await self.async_answer(seq)
+
+    async def async_send_base(self) -> None:
+        """Tell the Bridge where Home Assistant serves the photo files.
+
+        The Bridge otherwise uses http://homeassistant.local:8123, which does
+        not resolve in every network (the files then never load).
+        """
+        from .broker import _bridge_action_name  # noqa: PLC0415 - import cycle
+
+        try:
+            base = get_url(self.hass, allow_external=False, prefer_external=False)
+            service = _bridge_action_name(self.hass, self.entry, BASE_ACTION)
+        except (NoURLAvailableError, HomeAssistantError) as err:
+            _LOGGER.debug("PassionWave photos: no base for the Bridge (%s)", err)
+            return
+        if not self.hass.services.has_service("esphome", service):
+            return  # Bridge offline or older firmware
+        await self.hass.services.async_call(
+            "esphome", service, {"url": base.rstrip("/")}, blocking=False
+        )
 
     async def _async_render(self, content_id: str) -> int:
         from homeassistant.components import media_source  # noqa: PLC0415

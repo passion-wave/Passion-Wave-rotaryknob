@@ -18,6 +18,7 @@ PROXY = (ESPHOME / "dual_mcu_radar_proxy.h").read_text()
 ORBIT = (ESPHOME / "orbit_ui.h").read_text()
 POWER = (ESPHOME / "responsive_power_policy.h").read_text()
 FACTORY_BRIDGE = (ESPHOME / "factory-esp32.yaml").read_text()
+UI = (ESPHOME / "rotaryknob-s3-ui-core.yaml").read_text()
 
 
 class PhotoSources(unittest.TestCase):
@@ -41,8 +42,17 @@ class PhotoSources(unittest.TestCase):
         self.assertIn("payload.size() < 8192", action)
 
     def test_bridge_loads_the_photos_of_its_own_entry(self) -> None:
-        self.assertIn('url = "/local/passion-wave/photos/" + entry + "/photo-"', BRIDGE)
+        self.assertIn('"/local/passion-wave/photos/" + entry + "/photo-"', BRIDGE)
         self.assertIn("if (pw_photo_entry_valid(entry)) {", BRIDGE)
+
+    def test_bridge_uses_the_address_home_assistant_sent(self) -> None:
+        """homeassistant.local did not resolve on the owner's network."""
+        self.assertIn("- action: pw_photo_base", BRIDGE)
+        self.assertIn("url = (pw_photo_base_valid(base) ? base : std::string()) +", BRIDGE)
+        self.assertIn("id: bridge_photo_base_text", BRIDGE)
+
+    def test_a_failed_photo_is_not_shown_as_loading(self) -> None:
+        self.assertIn('id(photo_slideshow_loading) ? "Lade Bild" : "Kein Foto"', UI)
 
     def test_page_offers_the_sources_only_with_home_assistant(self) -> None:
         self.assertIn("$('#photoBox').classList.toggle('hidden',sonos);", PAGE)

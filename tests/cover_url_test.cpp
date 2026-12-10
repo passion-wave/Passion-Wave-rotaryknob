@@ -52,6 +52,11 @@ int main() {
   expect(pw_photo_entry_valid("0123456789abcdef0123456789abcdef") ? "ok" : "no", "ok", "hex entry");
   for (const char *bad : {"", "unknown", "../../x", "01M96H2M84/../x", "a b c d e f g", "01M96H2M84SFVS369873?x=1"})
     expect(pw_photo_entry_valid(bad) ? "ok" : "no", "no", bad);
+  for (const char *good : {"http://192.168.2.100:8123", "https://ha.example.org", "http://[fd00::1]:8123"})
+    expect(pw_photo_base_valid(good) ? "ok" : "no", "ok", good);
+  for (const char *bad : {"", "http://", "ftp://ha:8123", "http://ha:8123/", "http://ha/x", "http://ha?x=1",
+                          "http://h a", "homeassistant.local:8123"})
+    expect(pw_photo_base_valid(bad) ? "ok" : "no", "no", bad);
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;
 }

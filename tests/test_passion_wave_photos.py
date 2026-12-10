@@ -196,3 +196,30 @@ def test_photo_folder_is_per_knob():
     assert str(photos.photo_dir(hass, "01M96H2M84SFVS3698731YXG6K")) == (
         "/config/www/passion-wave/photos/01M96H2M84SFVS3698731YXG6K"
     )
+
+
+def test_render_tells_the_bridge_where_home_assistant_is():
+    """homeassistant.local did not resolve on the owner's network."""
+    calls = []
+
+    class Services:
+        def has_service(self, domain, service):
+            return (domain, service) == ("esphome", "passionwave_bridge_pw_photo_base")
+
+        async def async_call(self, domain, service, data, blocking=False):
+            calls.append((service, data))
+
+    hass = SimpleNamespace(services=Services())
+    frame = photos.PhotoFrame(hass, SimpleNamespace(entry_id="E1"), None, FakeStore())
+    with patch.object(photos, "get_url", return_value="http://192.168.2.100:8123/"), \
+         patch("custom_components.passion_wave.broker._bridge_action_name",
+               return_value="passionwave_bridge_pw_photo_base"):
+        asyncio.run(frame.async_send_base())
+    assert calls == [("passionwave_bridge_pw_photo_base", {"url": "http://192.168.2.100:8123"})]
+
+    calls.clear()  # older Bridge firmware without the action: nothing is sent
+    with patch.object(photos, "get_url", return_value="http://192.168.2.100:8123"), \
+         patch("custom_components.passion_wave.broker._bridge_action_name",
+               return_value="passionwave_bridge_old"):
+        asyncio.run(frame.async_send_base())
+    assert calls == []

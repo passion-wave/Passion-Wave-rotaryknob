@@ -110,6 +110,19 @@ api:
             const int bounded = std::clamp(static_cast<int>(seconds), 0, 600);
             id(bridge_power_test_until_ms) = millis() + bounded * 1000U;
             ESP_LOGW("responsive_power", "Battery policy simulated for %d s", bounded);
+    # beta.6: Home Assistant's own address for the photo files (photos.py
+    # sends get_url on every render); homeassistant.local does not resolve
+    # in every network. Kept across restarts.
+    - action: pw_photo_base
+      variables:
+        url: string
+      then:
+        - lambda: |-
+            if (pw_photo_base_valid(url) && url != id(bridge_photo_base_text).state) {
+              auto call = id(bridge_photo_base_text).make_call();
+              call.set_value(url);
+              call.perform();
+            }
     - action: support_diagnostics_on
       then:
         - lambda: |-
@@ -1196,6 +1209,16 @@ sensor:
             dual_mcu::link.send(dual_mcu::MessageType::LIGHT_STATE, payload, sizeof(payload));
 
 text:
+  # beta.6: see action pw_photo_base.
+  - platform: template
+    id: bridge_photo_base_text
+    internal: true
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    min_length: 0
+    max_length: 96
   - platform: template
     id: bridge_passion_wave_config_entry_text
     name: "PassionWave Integration Entry ID"
@@ -3287,8 +3310,10 @@ interval:
                   // shared fixed files stay the fallback.
                   const uint8_t slot = std::min<uint8_t>(argument, 2);
                   const std::string entry = id(bridge_passion_wave_config_entry_text).state;
+                  const std::string base = id(bridge_photo_base_text).state;
                   if (pw_photo_entry_valid(entry)) {
-                    url = "/local/passion-wave/photos/" + entry + "/photo-" +
+                    url = (pw_photo_base_valid(base) ? base : std::string()) +
+                          "/local/passion-wave/photos/" + entry + "/photo-" +
                           std::to_string(slot) + ".jpg";
                   } else {
                     const char *photos[] = {

@@ -1360,6 +1360,14 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   3. Fotoquellen: Direkt nach einem HA-Neustart war iCloud noch nicht
      bereit; die unvollständige Liste blieb 30 min im Cache und
      „Fotoquellen aktualisieren“ half nicht. Unvollständige Listen gelten
-     jetzt nur 60 s.
+     jetzt nur 60 s. Ein Fehler einer Quelle (iCloud: „not finished
+     indexing“, IndexError) bricht nicht mehr die ganze Liste ab.
+  4. Fotos am Knopf: Die Bridge lud sie über `homeassistant.local`, das im
+     Netz des Eigentümers nicht auflöst (Code 2 nach ~9 s DNS-Timeout);
+     Floorplan und Radar kommen schon als absolute IP-URLs. Neue
+     Bridge-Action `pw_photo_base` (gespeichert), die Integration sendet bei
+     jedem Rendern `get_url` (intern). Ein Fehler zeigte endlos „Lade Bild“,
+     jetzt „Kein Foto“. Alpha Bridge dev27/S3 dev28 per Kamera geprüft:
+     Foto sichtbar, falsche Adresse → „Kein Foto“, korrigiert → Foto.
 - Beobachtet, nicht geändert: MA-Entität `media_player.roam_2` stand seit
   16:25 still; DWD-Grundkarte hell gegenüber dem Nacht-Theme.

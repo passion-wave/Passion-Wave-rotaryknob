@@ -135,6 +135,24 @@ inline std::string direct_radar_url(const std::string &place, int zoom, unsigned
 // beta.6: photo folder of one knob on Home Assistant, named after its
 // PassionWave config entry (ULID or legacy hex). Anything else, e.g. a path
 // fragment from a tampered text entity, keeps the fixed fallback files.
+// beta.6: Home Assistant's own address (get_url, sent by photos.py). The
+// default homeassistant.local does not resolve in every network; this base
+// must be a plain http(s)://host[:port] without path, query or spaces.
+inline bool pw_photo_base_valid(const std::string &base) {
+  const bool http = base.rfind("http://", 0) == 0;
+  const bool https = base.rfind("https://", 0) == 0;
+  if ((!http && !https) || base.size() > 96) return false;
+  const size_t host = http ? 7 : 8;
+  if (base.size() == host) return false;
+  for (size_t i = host; i < base.size(); i++) {
+    const char c = base[i];
+    const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    c == '.' || c == '-' || c == ':' || c == '[' || c == ']';
+    if (!ok) return false;
+  }
+  return true;
+}
+
 inline bool pw_photo_entry_valid(const std::string &entry) {
   if (entry.size() < 8 || entry.size() > 40) return false;
   for (const char c : entry) {

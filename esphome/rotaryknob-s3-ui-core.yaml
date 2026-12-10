@@ -4634,7 +4634,9 @@ script:
                   if (id(demo_mode_active)) {
                     lv_label_set_text(photo_fallback_label, "Demo Fotos");
                   } else {
-                    lv_label_set_text(photo_fallback_label, "Lade Bild");
+                    // beta.6: a failed download showed "Lade Bild" forever.
+                    lv_label_set_text(photo_fallback_label,
+                                      id(photo_slideshow_loading) ? "Lade Bild" : "Kein Foto");
                   }
                   lv_obj_add_flag(photo_slideshow_image_widget, LV_OBJ_FLAG_HIDDEN);
                   lv_obj_clear_flag(photo_fallback_label, LV_OBJ_FLAG_HIDDEN);
