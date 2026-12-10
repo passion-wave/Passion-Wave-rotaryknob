@@ -252,3 +252,98 @@ def test_catalog_request_plays_the_entry_by_id():
         "entity_id": "media_player.kinderzimmer", "media_id": SUNSET["id"],
         "media_type": "playlist", "enqueue": "replace"})
     assert queues.played == []
+
+
+# beta.7 (2026-12-10): after "Kontor Sunset Chill" started from the catalog
+# the picker stayed open and the titles stayed at "Wird geladen": nothing
+# answered the start, and the titles were asked from the Bridge at the
+# catalog index. Home Assistant now answers with pw_picker_titles.
+def _with_titles_action(hass):
+    hass.services.has_service = lambda domain, service: domain == "esphome" and service in (
+        "passionwave_knob_pw_queue_window", "passionwave_knob_pw_picker_titles")
+    return hass
+
+
+def _titles_answers(calls):
+    return [json.loads(data["payload"]) for domain, service, data in calls
+            if (domain, service) == ("esphome", "passionwave_knob_pw_picker_titles")]
+
+
+def test_parse_title_page_request():
+    assert carousel.parse_request("W:4:20:20") == ("W", 4, 20, 20, "")
+    assert carousel.parse_request("W:4:0:99") == ("W", 4, 0, carousel.MAX_COUNT, "")
+    assert carousel.parse_request("W:4:-1:20") is None  # titles start at a real index
+
+
+def test_catalog_start_answers_with_the_first_titles():
+    items = [item(i) for i in range(25)]
+    hass, entry, queues, calls, registry = make(QUEUE, items)
+    _with_titles_action(hass)
+
+    async def export(_hass, _entry):
+        return {"mode": "music_assistant", "items": [SUNSET]}
+
+    with patch.object(carousel.er, "async_get", return_value=registry), \
+            patch.object(carousel, "async_export", export):
+        asyncio.run(carousel.async_handle_request(hass, entry, "c:5:" + SUNSET["id"]))
+    [answer] = _titles_answers(calls)
+    assert answer["req"] == "c5" and answer["ok"] is True
+    assert answer["start"] == 0 and answer["total"] == 25 and len(answer["items"]) == carousel.MAX_COUNT
+    assert answer["items"][0] == {"t": "Song 0", "a": "A, B", "r": "qi0"}  # no cover: text only
+
+
+def test_failed_catalog_start_answers_with_an_error():
+    hass, entry, queues, calls, registry = make(QUEUE, [])
+    _with_titles_action(hass)
+
+    async def export(_hass, _entry):
+        return {"mode": "music_assistant", "items": []}
+
+    with patch.object(carousel.er, "async_get", return_value=registry), \
+            patch.object(carousel, "async_export", export), pytest.raises(HomeAssistantError):
+        asyncio.run(carousel.async_handle_request(hass, entry, "c:6:" + SUNSET["id"]))
+    [answer] = _titles_answers(calls)
+    assert answer["req"] == "c6" and "error" in answer and "ok" not in answer
+
+
+def test_radio_start_answers_without_titles():
+    hass, entry, queues, calls, registry = make(QUEUE, [item(0)])
+    _with_titles_action(hass)
+    station = {"id": "radio:url:0123456789abcdef", "kind": "radio", "title": "Live",
+               "stream": "https://example.org/live.mp3"}
+
+    async def export(_hass, _entry):
+        return {"mode": "music_assistant", "items": [station]}
+
+    with patch.object(carousel.er, "async_get", return_value=registry), \
+            patch.object(carousel, "async_export", export):
+        asyncio.run(carousel.async_handle_request(hass, entry, "c:7:" + station["id"]))
+    [answer] = _titles_answers(calls)
+    assert answer == {"req": "c7", "ok": True}
+
+
+def test_title_page_continues_the_queue():
+    items = [item(i) for i in range(25)]
+    hass, entry, queues, calls, registry = make(QUEUE, items)
+    _with_titles_action(hass)
+    with patch.object(carousel.er, "async_get", return_value=registry):
+        asyncio.run(carousel.async_handle_request(hass, entry, "W:8:20:20"))
+    [answer] = _titles_answers(calls)
+    assert answer["req"] == "W8" and answer["start"] == 20 and answer["total"] == 25
+    assert [i["r"] for i in answer["items"]] == ["qi20", "qi21", "qi22", "qi23", "qi24"]
+
+
+def test_title_page_without_player_answers_an_error():
+    hass, entry, queues, calls, registry = make(QUEUE, [])
+    _with_titles_action(hass)
+    with patch.object(carousel.er, "async_get", return_value=SimpleNamespace(async_get=lambda _eid: None)):
+        asyncio.run(carousel.async_handle_request(hass, entry, "W:9:0:20"))
+    [answer] = _titles_answers(calls)
+    assert answer["req"] == "W9" and "error" in answer
+
+
+def test_tapped_title_starts_the_queue_item():
+    hass, entry, queues, calls, registry = make(QUEUE, [item(0)])
+    with patch.object(carousel.er, "async_get", return_value=registry):
+        asyncio.run(carousel.async_handle_request(hass, entry, "p:10:qi3"))
+    assert queues.played == [("q1", "qi3")]

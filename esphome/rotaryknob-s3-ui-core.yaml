@@ -7582,6 +7582,27 @@ script:
   - id: request_selected_playlist_tracks
     mode: restart
     then:
+      # beta.7: catalog playlists in Music Assistant mode list the MA queue
+      # through Home Assistant (pw_queue_titles.h). The Bridge only knows the
+      # HA library and looked up the catalog index there.
+      - if:
+          condition:
+            lambda: 'return pw_queue_titles::active();'
+          then:
+            - lambda: |-
+                if (pw_queue_titles::start_pending(id(pending_track_request_id))) return;  // the start answers
+                const bool connected = api::global_api_server != nullptr && api::global_api_server->is_connected();
+                if (!connected || id(chosen_playlist_uri).empty()) return;
+                const uint32_t seq = pw_queue_titles::next_seq();
+                id(pending_track_request_id) = pw_queue_titles::request_id('W', seq);
+                id(track_autoload_inflight) = true;
+                id(track_request_offset) = 0;
+                id(media_debug_track_request_ms) = millis();
+                id(media_ui_dirty) = true;
+                id(pw_queue_request).publish_state("W:" + std::to_string(seq) + ":0:" +
+                                                   std::to_string(pw_queue_titles::PAGE));
+            - script.execute: refresh_media_ui_if_needed
+            - script.stop: request_selected_playlist_tracks
       - if:
           condition:
             lambda: |-
@@ -7662,6 +7683,26 @@ script:
   - id: request_more_playlist_tracks
     mode: restart
     then:
+      # beta.7: the next page of the MA queue (see request_selected_playlist_tracks).
+      - if:
+          condition:
+            lambda: 'return pw_queue_titles::active();'
+          then:
+            - lambda: |-
+                const bool connected = api::global_api_server != nullptr && api::global_api_server->is_connected();
+                if (!connected || !id(track_has_more) || !id(pending_track_request_id).empty()) return;
+                const uint32_t seq = pw_queue_titles::next_seq();
+                const int start = static_cast<int>(id(ma_track_titles_cache).size());
+                id(pending_track_request_id) = pw_queue_titles::request_id('W', seq);
+                id(track_autoload_inflight) = true;
+                id(track_request_offset) = start;
+                id(media_debug_track_request_ms) = millis();
+                id(media_ui_dirty) = true;
+                id(pw_queue_request).publish_state("W:" + std::to_string(seq) + ":" + std::to_string(start) + ":" +
+                                                   std::to_string(pw_queue_titles::PAGE));
+            - script.execute: refresh_media_picker_popup
+            - script.execute: refresh_media_ui_if_needed
+            - script.stop: request_more_playlist_tracks
       - if:
           condition:
             lambda: |-
@@ -8093,6 +8134,18 @@ script:
             id(chosen_media_type),
             id(chosen_track_uri));
       - script.execute: refresh_media_ui_if_needed
+      # beta.7: a title of a catalog playlist is an item of the MA queue.
+      - if:
+          condition:
+            lambda: 'return pw_queue_titles::active() && !id(chosen_track_uri).empty();'
+          then:
+            - lambda: |-
+                id(pw_queue_request).publish_state("p:" + std::to_string(pw_queue_titles::next_seq()) + ":" +
+                                                   id(chosen_track_uri));
+            - script.execute:
+                id: media_route_play_finished
+                ok: true
+            - script.stop: start_selected_track
       - if:
           condition:
             lambda: |-
@@ -8817,11 +8870,27 @@ script:
                     entry = item.id;
                 });
                 const bool connected = api::global_api_server != nullptr && api::global_api_server->is_connected();
-                static uint32_t seq = 0;
-                if (!entry.empty() && connected)
-                  id(pw_queue_request).publish_state("c:" + std::to_string(++seq) + ":" + entry);
-                id(media_selection_loading) = false;
-                if (entry.empty() || !connected) {
+                if (!entry.empty() && connected) {
+                  // beta.7: the modal stays until Home Assistant reports that
+                  // Music Assistant took the entry (pw_picker_titles, with the
+                  // first page of the queue as titles), then closes. beta.5/6
+                  // left it open while the music played (2026-12-10).
+                  const uint32_t seq = pw_queue_titles::next_seq();
+                  if (id(media_selection_request_id) == 0) id(media_selection_request_id) = 1;  // 32 s watchdog
+                  id(pending_track_request_id) = pw_queue_titles::request_id('c', seq);
+                  id(media_debug_track_request_ms) = millis();
+                  if (id(media_browser_mode) == 1) {
+                    id(ma_track_titles_cache).clear();
+                    id(ma_track_artists_cache).clear();
+                    id(ma_track_uris_cache).clear();
+                    id(track_loaded_count) = 0;
+                    id(track_total_available) = 0;
+                    id(track_has_more) = false;
+                    id(track_autoload_inflight) = true;
+                  }
+                  id(pw_queue_request).publish_state("c:" + std::to_string(seq) + ":" + entry);
+                } else {
+                  id(media_selection_loading) = false;
                   id(media_selection_feedback_text) = connected ? "Titel nicht verfügbar" : "Home Assistant nicht verbunden";
                   id(media_selection_feedback_until_ms) = millis() + 4000;
                 }

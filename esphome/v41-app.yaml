@@ -23,6 +23,7 @@ esphome:
     - pw_test_input.h
     - pw_carousel_core.h
     - pw_carousel.h
+    - pw_queue_titles.h
     - pw_web_ui.h
     - pw_version.h
     - pw_web.h
@@ -215,6 +216,59 @@ api:
                                        std::string(item["i"] | ""), std::string(item["r"] | "")});
             }
             ESP_LOGD("pw41", "Queue window %d+%d of %d", start, index - start, doc["total"] | 0);
+    # beta.7: answer to a catalog start ("c:") or a title page ("W:"), JSON
+    # {req, ok, start, total, items: [{t, a, r}]} or {req, error} from
+    # carousel.py. Titles are items of the Music Assistant queue.
+    - service: pw_picker_titles
+      variables:
+        payload: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) return;
+            JsonDocument doc;
+            if (payload.size() > 12288 || deserializeJson(doc, payload)) {
+              ESP_LOGW("pw41", "Picker titles: invalid JSON");
+              return;
+            }
+            const std::string req = doc["req"] | "";
+            if (req.empty() || req != id(pending_track_request_id)) return;  // stale answer
+            id(pending_track_request_id).clear();
+            id(track_autoload_inflight) = false;
+            id(media_debug_track_request_ms) = 0;
+            const bool start = req[0] == 'c';
+            const std::string error = doc["error"] | "";
+            if (!error.empty()) {
+              ESP_LOGW("pw41", "Picker %s: %s", req.c_str(), error.c_str());
+              if (start) id(media_route_play_finished).execute(false);
+              id(media_ui_dirty) = true;
+              id(refresh_media_picker_popup).execute();
+              return;
+            }
+            JsonArray items = doc["items"].as<JsonArray>();
+            if (!items.isNull()) {
+              auto &titles = id(ma_track_titles_cache);
+              auto &artists = id(ma_track_artists_cache);
+              auto &refs = id(ma_track_uris_cache);
+              const size_t offset = static_cast<size_t>(std::max(0, doc["start"] | 0));
+              if (offset <= titles.size()) {  // a gap would misnumber the titles
+                titles.resize(offset);
+                artists.resize(offset);
+                refs.resize(offset);
+                for (JsonObject item : items) {
+                  titles.emplace_back(std::string(item["t"] | ""));
+                  artists.emplace_back(std::string(item["a"] | ""));
+                  refs.emplace_back(std::string(item["r"] | ""));
+                }
+              }
+              id(track_loaded_count) = static_cast<int>(titles.size());
+              id(track_total_available) = doc["total"] | id(track_loaded_count);
+              id(track_has_more) = id(track_loaded_count) < id(track_total_available);
+              id(track_request_offset) = id(track_loaded_count);
+            }
+            if (start) id(media_route_play_finished).execute(true);
+            id(media_ui_dirty) = true;
+            id(refresh_media_picker_popup).execute();
+            ESP_LOGD("pw41", "Picker %s: %d of %d titles", req.c_str(), id(track_loaded_count), id(track_total_available));
     # beta.5: turn, tap, hold and swipe for acceptance tests (pw_test_input.h).
     - service: pw_test_input
       variables:
@@ -233,6 +287,16 @@ api:
         - lambda: |-
             if (!api::global_api_server->get_noise_ctx().has_psk()) return;
             if (pw_web::handler != nullptr && payload.size() < 8192) pw_web::handler->set_photos(payload);
+    # beta.7: Spotify search results for the web interface, JSON
+    # {state, q, items: [{id, kind, title, cover, info}]} from search.py.
+    - service: pw_search_results
+      variables:
+        payload: string
+      then:
+        - lambda: |-
+            if (!api::global_api_server->get_noise_ctx().has_psk()) return;
+            if (pw_web::handler != nullptr && payload.size() < pw_web::MAX_SEARCH_RESULTS)
+              pw_web::handler->set_search(payload);
     - service: pw_catalog_export
       supports_response: only
       then:
@@ -389,6 +453,20 @@ interval:
           lv_obj_delete(logo);
           logo = nullptr;
           done = true;
+
+  # beta.7: a title request without an answer must not show "Wird geladen"
+  # forever (any route; 2026-12-10 the list hung after a catalog start).
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!pw_queue_titles::expired(id(pending_track_request_id), id(media_debug_track_request_ms), millis()))
+            return;
+          ESP_LOGW("pw41", "Title request %s unanswered", id(pending_track_request_id).c_str());
+          id(pending_track_request_id).clear();
+          id(track_autoload_inflight) = false;
+          id(media_debug_track_request_ms) = 0;
+          id(media_ui_dirty) = true;
+          id(refresh_media_picker_popup).execute();
 
   # beta.5: test input (pw_test_input action) through the real touch path.
   - interval: 10ms
@@ -556,6 +634,13 @@ interval:
                 id(pw_queue_request).publish_state(
                     choice.empty() ? "f:" + std::to_string(++seq)
                                    : "F:" + std::to_string(++seq) + ":" + choice);
+                break;
+              }
+              case pw_web::Pending::SEARCH: {
+                // beta.7: Music Assistant searches Spotify (search.py).
+                static uint32_t seq = 0;
+                id(pw_queue_request).publish_state("s:" + std::to_string(++seq) + ":" +
+                                                   pw_web::handler->take_search_query());
                 break;
               }
               default:

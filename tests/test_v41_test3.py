@@ -168,7 +168,9 @@ class Settings(unittest.TestCase):
 class CatalogPlayback(unittest.TestCase):
     def test_music_assistant_plays_catalog_entries_by_id(self):
         # Bug 20:37: "Sunset Chill" asked, another HA library entry played.
-        self.assertIn('id(pw_queue_request).publish_state("c:" + std::to_string(++seq) + ":" + entry);', CORE)
+        # beta.7: one counter for c/W/p (pw_queue_titles.h), see test_v41_beta7.
+        self.assertIn('id(pw_queue_request).publish_state("c:" + std::to_string(seq) + ":" + entry);', CORE)
+        self.assertIn("const uint32_t seq = pw_queue_titles::next_seq();", CORE)
         self.assertIn("return !media_route::active() && pw_catalog::store.empty() &&", CORE)
 
 

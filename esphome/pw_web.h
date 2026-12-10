@@ -11,6 +11,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/components/wifi/wifi_component.h"
@@ -47,7 +48,20 @@ struct Live {
 };
 static constexpr int THEMES = 5;
 
-enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY, SHOW_QR, PHOTOS };
+enum class Pending : uint8_t { NONE, APPLY, UPDATE_CHECK, UPDATE_INSTALL, REBOOT, PLAY, SHOW_QR, PHOTOS, SEARCH };
+
+// beta.7: Spotify search through Music Assistant (no own Spotify app).
+constexpr size_t MAX_SEARCH_QUERY = 64;
+constexpr size_t MAX_SEARCH_RESULTS = 8192;
+
+// A query HA can take from the request text sensor: printable, one line.
+inline bool valid_search_query(const std::string &q) {
+  if (q.size() > MAX_SEARCH_QUERY) return false;
+  for (unsigned char c : q) {
+    if (c < 0x20 || c == 0x7f) return false;
+  }
+  return true;
+}
 
 
 
@@ -99,6 +113,25 @@ class Handler : public AsyncWebHandler {
       if (!store.add(item, &error)) return this->send_(req, 400, "{\"error\":\"" + error + "\"}");
       this->request_(Pending::APPLY);
       return this->send_(req, 200, store.json());
+    }
+    // beta.7: several entries at once (backup file, list of links) with one
+    // flash write; a row of /api/catalog/add calls wrote once per entry.
+    // Entries are normalized like /api/catalog/add; duplicates and invalid
+    // entries are skipped and counted.
+    if (post && path == "/api/catalog/import") {
+      std::vector<pw_catalog::Item> items;
+      const bool parsed = esphome::json::parse_json(body, [&](JsonObject o) {
+        for (JsonObject entry : o["items"].as<JsonArray>()) {
+          if (items.size() >= pw_catalog::MAX_ITEMS) break;
+          items.push_back(item_from_request_(entry));
+        }
+        return true;
+      });
+      if (!parsed || items.empty()) return this->send_(req, 400, "{\"error\":\"json\"}");
+      int added = 0, skipped = 0;
+      if (!store.add_all(items, &added, &skipped)) return this->send_(req, 500, "{\"error\":\"store\"}");
+      if (added > 0) this->request_(Pending::APPLY);
+      return this->send_(req, 200, "{\"added\":" + std::to_string(added) + ",\"skipped\":" + std::to_string(skipped) + "}");
     }
     if (post && (path == "/api/catalog/remove" || path == "/api/catalog/move")) {
       std::string id;
@@ -172,6 +205,29 @@ class Handler : public AsyncWebHandler {
       std::lock_guard<std::mutex> lock(this->mutex_);
       return this->send_(req, 200, this->photos_);
     }
+    // beta.7: Spotify search without an own Spotify app. Music Assistant
+    // searches with its Spotify login: the loop forwards "s:<seq>:<query>"
+    // to HA (search.py), which answers with the pw_search_results action.
+    // An empty query lists the playlists of the Music Assistant library.
+    if (path == "/api/search") {
+      if (settings.mode == pw_catalog::Mode::SONOS) return this->send_(req, 409, "{\"error\":\"not_ha\"}");
+      if (post) {
+        std::string query;
+        esphome::json::parse_json(body, [&](JsonObject o) {
+          query = o["q"] | "";
+          return true;
+        });
+        if (!valid_search_query(query)) return this->send_(req, 400, "{\"error\":\"query\"}");
+        {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          this->search_query_ = query;
+          this->search_ = "{\"state\":\"loading\",\"items\":[]}";
+        }
+        this->request_(Pending::SEARCH);
+      }
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      return this->send_(req, 200, this->search_);
+    }
     if (post && path == "/api/update/check") return this->accept_(req, Pending::UPDATE_CHECK);
     if (post && path == "/api/update/install") {
       bool newer;
@@ -192,6 +248,15 @@ class Handler : public AsyncWebHandler {
   void set_photos(const std::string &json) {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->photos_ = json;
+  }
+  // beta.7: search results as Home Assistant sent them.
+  void set_search(const std::string &json) {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->search_ = json;
+  }
+  std::string take_search_query() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    return this->search_query_;
   }
   std::string take_photo_select() {
     std::lock_guard<std::mutex> lock(this->mutex_);
@@ -557,14 +622,21 @@ class Handler : public AsyncWebHandler {
     this->send_(req, 200, std::string("{\"reboot\":") + (reboot ? "true" : "false") + "}");
   }
 
+  // A link, content ID or stream URL becomes the canonical content ID.
+  static pw_catalog::Item item_from_request_(JsonObject o) {
+    pw_catalog::Item item;
+    item.id = pw_catalog::normalize_id(o["id"] | "");
+    item.kind = o["kind"] | "";
+    item.title = o["title"] | "";
+    item.cover = o["cover"] | "";
+    item.stream = o["stream"] | "";
+    item.routes = o["routes"] | 0;
+    return item;
+  }
+
   bool parse_item_(const std::string &body, pw_catalog::Item *item) {
     return esphome::json::parse_json(body, [&](JsonObject o) {
-      item->id = pw_catalog::normalize_id(o["id"] | "");
-      item->kind = o["kind"] | "";
-      item->title = o["title"] | "";
-      item->cover = o["cover"] | "";
-      item->stream = o["stream"] | "";
-      item->routes = o["routes"] | 0;
+      *item = item_from_request_(o);
       return true;
     });
   }
@@ -576,6 +648,8 @@ class Handler : public AsyncWebHandler {
   std::string favorites_{"{\"state\":\"idle\"}"};
   std::string photos_{"{\"state\":\"idle\",\"items\":[]}"};  // beta.6, from pw_photo_sources
   std::string photo_select_;
+  std::string search_{"{\"state\":\"idle\",\"items\":[]}"};  // beta.7, from pw_search_results
+  std::string search_query_;
   std::string tokens_[4];
   uint32_t next_token_{0};
   int failures_{0};

@@ -1387,3 +1387,29 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   über Wetter betreten) lief in Code 10 (Timeout, 12 s), die folgenden
   sofort ok – vermutlich belegter Asset-Proxy der Bridge; ein Retry auf
   dem S3 wäre die Lösung.
+
+## 45. beta.7 (Alpha) – Katalog-Playlists in Music Assistant, Sichern/Massenimport, Spotify-Suche ohne App
+
+- Fehler (Eigentümer, 10.12. 18:19): „Kontor Sunset Chill 2027“ aus dem
+  Katalog spielte, das Medienfenster blieb offen und die Titelliste blieb
+  bei „Wird geladen“. Ursachen: (1) der „c:“-Start (beta.5) beendete nur
+  den Ladezustand, nichts schloss das Fenster; (2) die Titelliste fragte
+  die Bridge nach der Playlist an der Katalog-Position, die Bridge kennt
+  aber nur die HA-Bibliothek (gleicher Fehler wie beta.5 Test 3 beim
+  Abspielen). Jetzt antwortet HA auf „c:“ mit `pw_picker_titles` (erste
+  Seite der MA-Warteschlange, oder Fehler), das Fenster schließt dann;
+  weitere Seiten mit „W:“, ein Titel startet sein Warteschlangen-Element
+  („p:“). Ein Wächter beendet jede unbeantwortete Titelanfrage nach 40 s.
+- Webinterface: Freigabe sichern (JSON-Datei), Datei laden (ersetzen oder
+  ergänzen), viele Spotify-Links/Stream-Adressen auf einmal. Neuer
+  Endpunkt `/api/catalog/import` schreibt einmal statt einmal pro Eintrag.
+  Titel werden auf 80 Byte gekürzt (vorher 80 Zeichen: lange Titel mit
+  Umlauten/Emoji wurden abgelehnt).
+- Spotify-Suche ohne eigene Spotify-App: im Music-Assistant-Modus sucht
+  HA über Music Assistant und dessen Spotify-Anmeldung („s:“, search.py);
+  leere Suche = Playlists der MA-Bibliothek. Sonos Direkt behält Links und
+  die optionale eigene Spotify-App.
+- Alpha S3 dev29 (Bridge unverändert offizielle beta.6). Über die Web-API
+  geprüft: Import 1 hinzugefügt / 2 übersprungen (Duplikat, ungültig),
+  Entfernen, Suche validiert (Zeilenumbruch → 400) und erreicht HA als
+  „s:1:Sunset“.

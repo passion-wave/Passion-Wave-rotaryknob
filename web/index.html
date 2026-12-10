@@ -19,8 +19,8 @@ button,.btn{font:inherit;border:0;border-radius:999px;padding:10px 16px;backgrou
 button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
 button.icon{padding:6px 10px;background:transparent;color:var(--muted);border:1px solid var(--line)}
 button:disabled{opacity:.45}
-input,select{font:inherit;width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--text)}
-.row{display:flex;gap:8px;align-items:center}.row>input{flex:1}
+input,select,textarea{font:inherit;width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--text)}
+.row{display:flex;gap:8px;align-items:center}.row>input{flex:1}textarea{box-sizing:border-box;resize:vertical;min-height:96px}
 .list{list-style:none;margin:0;padding:0}
 .list li{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .list li:first-child{border-top:0}
@@ -103,7 +103,19 @@ a{color:var(--accent)}
     <div style="height:10px"></div>
     <div class="row"><input id="q" placeholder="Sender suchen …" enterkeyhint="search"><button id="qBtn">Suchen</button></div>
     <p class="sub hidden" id="spotifyHint"></p>
+    <button class="ghost hidden" id="myLists">Meine Playlists aus Music Assistant</button>
     <ul class="list" id="results"></ul>
+  </div>
+  <div class="card">
+    <h2>Sichern und viele auf einmal</h2>
+    <p class="sub">Die Freigabe als Datei sichern und auf diesem oder einem anderen Knob wieder laden. Oder viele Spotify-Links und Stream-Adressen auf einmal einfügen, einen pro Zeile (optional mit Namen davor, z. B. „Radio Hamburg https://…“).</p>
+    <div class="row"><button class="ghost" id="backupBtn">Freigabe sichern</button><button class="ghost" id="restoreBtn">Datei laden</button></div>
+    <input type="file" id="restoreFile" accept="application/json,.json" class="hidden">
+    <div style="height:10px"></div>
+    <textarea id="bulk" rows="5" placeholder="https://open.spotify.com/playlist/…&#10;Radio Hamburg https://stream.radiohamburg.de/rhh-live/mp3-192"></textarea>
+    <div style="height:8px"></div>
+    <div class="row"><button id="bulkBtn">Alle hinzufügen</button></div>
+    <p class="sub" id="bulkText"></p>
   </div>
 </section>
 
@@ -362,10 +374,15 @@ $('#catalog').onclick=async e=>{
 
 // ---- search (runs in this browser; the knob only stores the choice) ----
 $$('#srcSeg button').forEach(b=>b.onclick=()=>{src=b.dataset.src;$$('#srcSeg button').forEach(x=>x.classList.toggle('on',x===b));$('#q').placeholder=src==='radio'?'Sender suchen …':'Spotify suchen oder Link einfügen …';$('#results').innerHTML='';spotifyHint()});
+// beta.7: with Music Assistant the knob searches through Home Assistant and
+// Music Assistant's own Spotify login: no Spotify app (client ID) needed.
+const viaMA=()=>S.mode!=='sonos';
 function spotifyHint(){
   const h=$('#spotifyHint');
+  $('#myLists').classList.toggle('hidden',src!=='spotify'||!viaMA());
   if(src!=='spotify'){h.classList.add('hidden');return}
   h.classList.remove('hidden');
+  if(viaMA()){h.textContent='Sucht über Music Assistant in Spotify. Links aus der Spotify-App funktionieren auch.';return}
   h.innerHTML=spotifyToken()?'Mit Spotify verbunden.':S.spotify_client_id?'Für die Suche einmal <a href="#" id="spConnect">mit Spotify verbinden</a>. Links aus der Spotify-App funktionieren immer.':'Füge einen Link aus der Spotify-App ein (Teilen → Link kopieren). Für die Suche: Gerät → Spotify-Suche.';
   const a=$('#spConnect');if(a)a.onclick=e=>{e.preventDefault();spotifyConnect()};
 }
@@ -375,13 +392,16 @@ $('#qBtn').onclick=async()=>{
   try{src==='radio'?await radioSearch(q):await spotifySearch(q)}catch(e){$('#results').innerHTML=`<li class="bad">${esc(e.message)}</li>`}
 };
 let found=[];
+// The knob stores titles up to 80 bytes (pw_catalog_core.h MAX_TITLE); slice(0,80)
+// counted characters, so long titles with umlauts or emoji were refused.
+function cut80(t){t=String(t||'').trim();const enc=new TextEncoder();while(enc.encode(t).length>80)t=t.slice(0,-1);return t}
 function showResults(list){
   found=list;
   $('#results').innerHTML=list.length?list.map((r,i)=>`<li><div class="cover"${cover(r.cover)}></div><div class="grow"><div class="title">${esc(r.title)}</div><div class="sub">${esc(r.info||'')}</div></div><button data-i="${i}">Freigeben</button></li>`).join(''):'<li class="sub">Nichts gefunden.</li>';
 }
 $('#results').onclick=async e=>{
   const b=e.target.closest('button[data-i]');if(!b)return;const r=found[+b.dataset.i];
-  try{renderCatalog(await api('catalog/add',{id:r.id,title:r.title.slice(0,80),cover:r.cover||'',stream:r.stream||''}));b.textContent='✓';b.disabled=true;toast('Freigegeben')}catch(err){toast(msg(err))}
+  try{renderCatalog(await api('catalog/add',{id:r.id,title:cut80(r.title),cover:r.cover||'',stream:r.stream||''}));b.textContent='✓';b.disabled=true;toast('Freigegeben')}catch(err){toast(msg(err))}
 };
 const RB=['de1','de2','at1','nl1'].map(h=>`https://${h}.api.radio-browser.info`);
 async function radioSearch(q){
@@ -395,6 +415,14 @@ async function radioSearch(q){
 }
 function spotifyLink(q){const m=q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?|spotify:)(playlist|album|track)[\/:]([0-9A-Za-z]{22})/);return m?`spotify:${m[1]}:${m[2]}`:''}
 function spotifyToken(){try{const t=JSON.parse(sessionStorage.pwSpotify||'null');return t&&t.exp>Date.now()?t.token:''}catch(e){return ''}}
+async function maSearch(q){
+  let j=await api('search',{q});
+  for(let i=0;i<40&&(j.state==='loading'||j.state==='idle');i++){await new Promise(r=>setTimeout(r,750));j=await api('search')}
+  if(j.state==='loading'||j.state==='idle')throw new Error('Home Assistant antwortet nicht. Ist die Passion-Wave-Integration aktuell?');
+  if(j.state==='error')throw new Error('Suche fehlgeschlagen: '+(j.error||'Music Assistant'));
+  showResults((j.items||[]).map(it=>({id:it.id,title:it.title,cover:it.cover||'',info:it.info||''})));
+}
+$('#myLists').onclick=async()=>{$('#results').innerHTML='<li class="sub">Lade Playlists …</li>';try{await maSearch('')}catch(e){$('#results').innerHTML=`<li class="bad">${esc(e.message)}</li>`}};
 async function spotifySearch(q){
   const uri=spotifyLink(q);
   if(uri){
@@ -404,6 +432,7 @@ async function spotifySearch(q){
     if(!title)return showResults([]);
     return showResults([{id:uri,title,cover,info:'Spotify-Link'}]);
   }
+  if(viaMA())return maSearch(q.slice(0,64));
   const tok=spotifyToken();
   if(!tok){if(S.spotify_client_id){spotifyConnect();throw new Error('Bitte zuerst mit Spotify verbinden')}throw new Error('Für die Suche fehlt die Spotify-Client-ID (Gerät). Links funktionieren immer.')}
   const r=await fetch(`https://api.spotify.com/v1/search?type=playlist,album&limit=10&market=from_token&q=${encodeURIComponent(q)}`,{headers:{Authorization:'Bearer '+tok}});
@@ -421,6 +450,56 @@ addEventListener('message',e=>{
   sessionStorage.pwSpotify=JSON.stringify({token:e.data.access_token,exp:Date.now()+(e.data.expires_in-60)*1000});
   toast('Mit Spotify verbunden');spotifyHint();
 });
+
+// ---- beta.7: back up, load and add many entries at once ----
+$('#backupBtn').onclick=async()=>{
+  try{const c=await api('catalog');const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(c,null,1)],{type:'application/json'}));
+    a.download=`passion-wave-freigabe-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast(`${(c.items||[]).length} Einträge gesichert`)}catch(e){toast(msg(e))}
+};
+$('#restoreBtn').onclick=()=>$('#restoreFile').click();
+$('#restoreFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());const items=Array.isArray(j)?j:j.items;
+    if(!Array.isArray(items)||!items.length)throw new Error('Keine Einträge in der Datei');
+    if(confirm(`${items.length} Einträge in der Datei. Die bisherige Freigabe ganz ersetzen?\n\nAbbrechen = zur Freigabe hinzufügen.`)){
+      const r=await api('catalog',{v:1,items:items.slice(0,100)});toast(`Freigabe ersetzt: ${r.items} Einträge${r.rejected?`, ${r.rejected} ungültig`:''}`);
+    }else{const r=await api('catalog/import',{items:items.slice(0,100)});toast(`${r.added} hinzugefügt${r.skipped?`, ${r.skipped} übersprungen (doppelt, ungültig oder voll)`:''}`)}
+    renderCatalog(await api('catalog'));
+  }catch(err){toast(err instanceof SyntaxError?'Datei ist kein JSON':msg(err))}
+};
+// One entry per line: a Spotify link/URI or a stream address, optionally
+// with a name before it. Spotify titles come from oEmbed, as for one link.
+function bulkLine(line){
+  const m=line.match(/(https?:\/\/\S+|spotify:(?:playlist|album|track):[0-9A-Za-z]{22})/);if(!m)return null;
+  const name=cut80(line.replace(m[0],'').replace(/[\s:;,=|–-]+$/,'').replace(/^[\s:;,=|–-]+/,''));
+  const uri=spotifyLink(m[0]);
+  if(uri)return {id:uri,kind:'playlist',title:name,link:true};
+  return {id:m[0],kind:'radio',stream:m[0],title:name||cut80(new URL(m[0]).hostname.replace(/^www\./,''))};
+}
+$('#bulkBtn').onclick=async()=>{
+  const lines=$('#bulk').value.split('\n').map(l=>l.trim()).filter(Boolean);if(!lines.length)return;
+  const b=$('#bulkBtn'),out=$('#bulkText');b.disabled=true;
+  try{
+    const items=[],bad=[];
+    for(const [i,line] of lines.entries()){
+      let it=null;try{it=bulkLine(line)}catch(e){}
+      if(!it){bad.push(line);continue}
+      if(it.link){out.textContent=`Lese Spotify ${i+1}/${lines.length} …`;
+        try{const r=await fetch('https://open.spotify.com/oembed?url='+encodeURIComponent('https://open.spotify.com/'+it.id.split(':').slice(1).join('/')));
+          if(r.ok){const j=await r.json();it.title=it.title||cut80(j.title);it.cover=j.thumbnail_url||''}}catch(e){}
+        it.title=it.title||it.id;delete it.link}
+      items.push(it);
+    }
+    if(!items.length)throw new Error('Keine Links erkannt');
+    const r=await api('catalog/import',{items});
+    renderCatalog(await api('catalog'));
+    out.textContent=`${r.added} hinzugefügt`+(r.skipped?`, ${r.skipped} übersprungen (doppelt, ungültig oder Freigabe voll)`:'')+(bad.length?`. Nicht erkannt: ${bad.slice(0,3).join(' · ')}${bad.length>3?' …':''}`:'');
+    if(r.added)$('#bulk').value=bad.join('\n');
+  }catch(e){out.textContent=msg(e)}finally{b.disabled=false}
+};
 
 // ---- speaker & mode ----
 $$('#modeSeg button').forEach(b=>b.onclick=async()=>{

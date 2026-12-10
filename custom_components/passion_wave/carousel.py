@@ -13,6 +13,16 @@ Request":
                               index, test 3)
     f:<seq>                   beta.6: list the photo sources (photos.py)
     F:<seq>:<source id>       beta.6: show this photo source
+    W:<seq>:<start>:<count>   beta.7: titles of the picker (the MA queue)
+    s:<seq>:<query>           beta.7: Spotify search of the web interface
+                              through Music Assistant (search.py)
+
+Home Assistant answers a catalog start ("c:") and a title page ("W:") with
+the S3 action ``pw_picker_titles`` (one JSON string: req = kind and seq of
+the request, then ok with start, total, items[t, a, r] or error). The knob
+closes its picker on the answer to "c:" and lists the queue as the
+playlist's titles; a title is a queue item ("p:"). beta.5/6 left the picker
+open and asked the Bridge for the titles at the catalog index (2026-12-10).
 
 Home Assistant answers a window with the S3 action ``pw_queue_window``
 (one JSON string: seq, queue, current, total, start, items[t, a, i, r]).
@@ -38,7 +48,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
-from . import catalog, photos
+from . import catalog, photos, search
 from .catalog_sync import _mass, _value, async_export, s3_action
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
@@ -56,6 +66,8 @@ _LOGGER = logging.getLogger(__name__)
 
 REQUEST_ORIGINAL_NAME = "PassionWave Queue Request"
 WINDOW_ACTION = "pw_queue_window"
+TITLES_ACTION = "pw_picker_titles"
+ERROR_LIMIT = 120
 PAGE = 10
 MAX_COUNT = 20
 TEXT_LIMIT = 80
@@ -67,12 +79,17 @@ RADIO_QUEUE = "radio"
 def parse_request(text: str) -> tuple[str, int, int, int, str] | None:
     """(kind, seq, start, count, ref) of a request, None when malformed."""
     parts = text.split(":", 2)
+    if parts[0] == "s" and len(parts) == 3:  # the query may be empty or hold ":"
+        try:
+            return "s", int(parts[1]), 0, 0, parts[2]
+        except ValueError:
+            return None
     if parts[0] == "f" and len(parts) == 2:
         try:
             return "f", int(parts[1]), 0, 0, ""
         except ValueError:
             return None
-    if len(parts) != 3 or parts[0] not in ("w", "p", "c", "F"):
+    if len(parts) != 3 or parts[0] not in ("w", "W", "p", "c", "F"):
         return None
     try:
         seq = int(parts[1])
@@ -86,9 +103,9 @@ def parse_request(text: str) -> tuple[str, int, int, int, str] | None:
         start, count = int(start_text), int(count_text)
     except ValueError:
         return None
-    if start < -1 or count < 1:
+    if start < (0 if parts[0] == "W" else -1) or count < 1:
         return None
-    return "w", seq, start, min(count, MAX_COUNT), ""
+    return parts[0], seq, start, min(count, MAX_COUNT), ""
 
 
 def _player_id(hass: HomeAssistant, entry: Any) -> str:
@@ -275,7 +292,7 @@ def catalog_target(item: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
-async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -> None:
+async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -> dict[str, Any]:
     """Start one entry of the knob catalog; only approved entries play."""
     items = (await async_export(hass, entry))["items"]
     item = next((i for i in items if i.get("id") == content_id), None)
@@ -296,6 +313,24 @@ async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -
         },
         blocking=True,
     )
+    return item
+
+
+async def async_title_page(hass: HomeAssistant, entry: Any, start: int, count: int) -> dict[str, Any]:
+    """One page of the queue as the picker's titles (no covers: text only)."""
+    window = await async_window(hass, entry, start, count)
+    if window.get("queue") == RADIO_QUEUE:  # stations are not a playlist's titles
+        return {"start": start, "total": 0, "items": []}
+    items = [{"t": item["t"], "a": item["a"], "r": item["r"]} for item in window["items"]]
+    return {"start": window["start"], "total": window["total"], "items": items}
+
+
+async def _answer_titles(hass: HomeAssistant, entry: Any, answer: dict[str, Any]) -> None:
+    service = s3_action(hass, entry, TITLES_ACTION)
+    if service is None:  # firmware before beta.7
+        return
+    payload = json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
+    await hass.services.async_call("esphome", service, {"payload": payload}, blocking=False)
 
 
 async def async_handle_request(hass: HomeAssistant, entry: Any, text: str) -> None:
@@ -307,9 +342,32 @@ async def async_handle_request(hass: HomeAssistant, entry: Any, text: str) -> No
     if kind in ("f", "F"):
         await photos.async_handle_request(hass, entry, kind, seq, ref)
         return
+    if kind == "s":
+        await search.async_handle_request(hass, entry, seq, ref)
+        return
     if kind == "c":
-        await async_play_catalog(hass, entry, ref)
+        req = f"c{seq}"
+        try:
+            item = await async_play_catalog(hass, entry, ref)
+        except Exception as err:
+            await _answer_titles(hass, entry, {"req": req, "error": str(err)[:ERROR_LIMIT]})
+            raise
         _LOGGER.debug("Catalog %s: started %s", seq, ref)
+        answer: dict[str, Any] = {"req": req, "ok": True}
+        if item.get("kind") == "playlist":
+            try:
+                answer.update(await async_title_page(hass, entry, 0, MAX_COUNT))
+            except HomeAssistantError as err:
+                _LOGGER.debug("Catalog %s: no titles (%s)", seq, err)
+        await _answer_titles(hass, entry, answer)
+        return
+    if kind == "W":
+        req = f"W{seq}"
+        try:
+            answer = {"req": req, "ok": True, **await async_title_page(hass, entry, start, count)}
+        except HomeAssistantError as err:
+            answer = {"req": req, "error": str(err)[:ERROR_LIMIT]}
+        await _answer_titles(hass, entry, answer)
         return
     if kind == "p":
         await async_play(hass, entry, ref)
