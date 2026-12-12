@@ -13,7 +13,7 @@ from homeassistant.const import CONF_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from homeassistant.helpers.network import get_url
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import slugify
 
 from .const import (
@@ -221,6 +221,29 @@ def media_twins(hass: HomeAssistant, entity_id: str) -> list[str]:
     )
 
 
+def cover_url(hass: HomeAssistant, attributes: Mapping[str, Any]) -> str:
+    """Cover address the knob can load itself.
+
+    Native players (Sonos, beta.7 twin fallback) give a relative
+    /api/media_player_proxy/... path. The Bridge would put
+    http://homeassistant.local:8123 in front, which the knob does not
+    resolve (found 12.12.2026: every native cover failed after 7 s).
+    """
+    url = str(
+        attributes.get("entity_picture")
+        or attributes.get("entity_picture_local")
+        or attributes.get("media_image_url")
+        or ""
+    )
+    if url.startswith("/"):
+        try:
+            base = get_url(hass, allow_external=False, prefer_external=False)
+        except NoURLAvailableError:
+            return url[:512]
+        url = base.rstrip("/") + url
+    return url[:512]
+
+
 def presentation_state(hass: HomeAssistant, entity_id: str) -> Any:
     """State shown on the knob: the configured player, or its native twin.
 
@@ -297,12 +320,7 @@ async def async_sync_runtime_state(
         "duration": max(0, round(float(attributes.get("media_duration") or 0))),
         "shuffle": bool(attributes.get("shuffle")),
         "repeat_one": attributes.get("repeat") == "one",
-        "cover_url": str(
-            attributes.get("entity_picture")
-            or attributes.get("entity_picture_local")
-            or attributes.get("media_image_url")
-            or ""
-        )[:512],
+        "cover_url": cover_url(hass, attributes),
         "lights": lights,
     }
     await _async_send_to_bridge(

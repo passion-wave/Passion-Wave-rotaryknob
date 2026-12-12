@@ -88,3 +88,27 @@ def test_a_playing_music_assistant_player_wins():
     live = State(MA.entity_id, "playing", {"media_title": "Live", "volume_level": 0.2})
     other = State(SONOS.entity_id, "playing", {"media_title": "Stale native"})
     assert snapshot(hass_with(live, other))["title"] == "Live"
+
+
+# Found 12.12.2026 on the official beta.7: the Sonos twin's cover is a
+# relative /api/media_player_proxy/... path; the Bridge prefixed
+# http://homeassistant.local:8123, which the knob cannot resolve (HTTP 0
+# after 7 s, three tries, no cover).
+PROXY = "/api/media_player_proxy/media_player.unnamed_room?token=abc&cache=1"
+
+
+def test_relative_twin_cover_gets_home_assistants_own_address():
+    paused = State(SONOS.entity_id, "paused", {"media_title": "Where I Belong", "volume_level": 0.08,
+                                               "entity_picture": PROXY})
+    with patch.object(broker, "get_url", return_value="http://192.168.2.100:8123/"):
+        payload = snapshot(hass_with(STALE_MA, paused))
+    assert payload["cover_url"] == "http://192.168.2.100:8123" + PROXY
+
+
+def test_absolute_cover_stays_and_missing_base_keeps_the_path():
+    ma = {"entity_picture": "http://192.168.2.100:8095/imageproxy/x?size=512"}
+    with patch.object(broker, "get_url", side_effect=AssertionError("not needed")):
+        assert broker.cover_url(None, ma) == ma["entity_picture"]
+    with patch.object(broker, "get_url", side_effect=broker.NoURLAvailableError):
+        assert broker.cover_url(None, {"entity_picture": PROXY}) == PROXY
+    assert broker.cover_url(None, {}) == ""

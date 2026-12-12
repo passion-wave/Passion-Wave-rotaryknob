@@ -75,10 +75,14 @@ def test_a_list_with_unreadable_folders_is_kept_only_briefly():
     with patch("homeassistant.components.media_source.async_browse_media", fake_browse):
         asyncio.run(sources.async_browse())  # "Langsam" times out
     assert sources.complete is False
-    sources.updated = photos.time.monotonic() - photos.PARTIAL_TTL - 1
-    assert not sources.fresh
-    sources.complete = True
-    assert sources.fresh  # a complete list stays for SOURCES_TTL
+    # Fixed clock: right after the Docker VM starts, monotonic() is below
+    # PARTIAL_TTL, so "now - PARTIAL_TTL - 1" was <= 0 (= never loaded) and
+    # the complete list looked stale too (failed once on 12.12.2026).
+    with patch.object(photos.time, "monotonic", return_value=10_000.0):
+        sources.updated = 10_000.0 - photos.PARTIAL_TTL - 1
+        assert not sources.fresh
+        sources.complete = True
+        assert sources.fresh  # a complete list stays for SOURCES_TTL
 
 
 def test_a_broken_source_does_not_hide_the_others():
