@@ -1474,3 +1474,29 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
 - Name: Webinterface „Orbit · by Passion Wave“ mit der Passion-Wave-Marke,
   HA-Integration und Marketplace „Orbit by Passion Wave“, Gerät „Orbit“ von
   „Passion Wave“. Die Produktnamen der Firmware-Manifeste bleiben (Vertrag).
+
+### 45d. beta.7 – offizielle Freigabe und Test auf dem Büro-Knopf (11./12.12.)
+
+- Pipeline: CI-Lauf 48644075488, Assets `v4.1.0-beta.7-assets` (11 Dateien),
+  Marketplace-Tag `v4.1.0-beta.7`, Firmware-Manifeste live, Web-PR #48
+  gemergt. HA-Nachweis: Neustart 12.12. 13:00:57 UTC (HA 2026.11.2), Eintrag
+  geladen, Integration 4.1.0b7.
+- HA-Core-Update auf 2026.12.2 scheitert viermal an der vorherigen Sicherung
+  („No space left on device“, Platte 89,3 von 97,7 GB). Muss der Eigentümer
+  lösen (Platz schaffen oder Update ohne Sicherung).
+- Büro-Knopf über `update.wohnzimmer_rotaryknob_firmware` (Kundenweg): S3
+  alpha dev30 und Bridge beta.6 → 4.1.0-beta.7 in unter 2 Minuten, Phase
+  „complete“, kein Fehler. Webinterface: Titel „Orbit · by Passion Wave“.
+- Suche auf der offiziellen Firmware: „Handelsblatt Morning Briefing“ mit
+  Filter c → nur Podcast, pa → 20 Playlists, Alle → 20 Playlists und 10
+  Podcasts; ungültige Filter („pp“, „z“) → 400 „types“. Alben nicht
+  prüfbar: Spotify bremst, Music Assistant liefert selbst für „Beatles“ keine
+  Alben, Künstler oder Titel.
+- Bekannt, kosmetisch: Nach dem koordinierten Update zeigt der Knopf unter
+  „Integration“ „nicht verfügbar“. Die Bridge hat die Versionsmeldung direkt
+  nach dem Neuladen verloren (die ESPHome-Aktion existiert, bevor die
+  Verbindung steht). Im Normalbetrieb kommt sie an: Nach dem Neuladen der
+  Integration stand dort wieder 4.1.0-beta.7. Behebt sich beim nächsten
+  Status-Push von selbst. Für beta.8: Versions-Sync erst senden, wenn die
+  Bridge verbunden ist, mit Regressionstest.
+- Roam 2 war beim Test nicht erreichbar; Hörtests stehen aus.
