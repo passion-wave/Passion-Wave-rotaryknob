@@ -1500,3 +1500,38 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   Status-Push von selbst. Für beta.8: Versions-Sync erst senden, wenn die
   Bridge verbunden ist, mit Regressionstest.
 - Roam 2 war beim Test nicht erreichbar; Hörtests stehen aus.
+
+### 45e. beta.8 – Cover-Fix, CI-Kandidat als Entwurfs-Release, Freigabe (13.12.)
+
+- Inhalt: nur der Cover-Fix (06eea4e). Sonos-Zwillinge lieferten das Cover als
+  relativen Proxy-Pfad; die Bridge setzte eine Adresse davor, die der Knopf
+  nicht auflöst (HTTP 0 nach 7 s). `broker.cover_url()` macht sie jetzt mit
+  `get_url` absolut, plus 2 Regressionstests.
+- CI blockiert: Der Gratis-Plan der Organisation hat 500 MB Artefaktspeicher,
+  ein Kandidat hat etwa 400 MB; GitHub zählt gelöschte Artefakte erst nach
+  6–12 Stunden heraus. Erst scheiterte zusätzlich die Workflow-Datei an
+  doppelten `retention-days`-Schlüsseln (Control afd77f5, Test auf doppelte
+  Schlüssel in jedem `with:`-Block). Lösung (Control 77b3a36): Der Kandidat
+  reist als privater Entwurfs-Release des Control-Repos; der Import nimmt nur
+  den Entwurf des Laufs von `github-actions[bot]` am exakten Control-OID mit
+  passendem ZIP-Digest an und löscht ihn danach. Kein GitHub-Budget nötig.
+- Pipeline: CI-Lauf 49119914359, Assets `v4.1.0-beta.8-assets` (11 Dateien),
+  Marketplace-Tag `v4.1.0-beta.8`, Firmware-Manifeste live und geprüft,
+  Web-PR #49 gemergt. HA-Nachweis: Eigentümer installiert und startet neu
+  (16:16), Eintrag geladen, Integration 4.1.0b8, Cover-Status „Cover aktiv
+  210597 B“.
+- Um 17:29:50 startete HA erneut neu, nicht durch den Agenten; Ursache offen
+  (Platte zu 96 % voll).
+- Büro-Knopf über `update.wohnzimmer_rotaryknob_firmware`: S3 und Bridge
+  4.1.0-beta.7 → 4.1.0-beta.8, fertig 17:32:45, kein Fehler.
+- „Integration: nicht verfügbar“ trat wieder auf. Die Vermutung aus 45d war
+  unvollständig: Der Sync nach dem Bridge-Update kommt an, aber danach startet
+  das S3 neu, beginnt mit dem Platzhalter und bekommt die Version nicht
+  erneut. Ein manueller Aufruf der Bridge-Aktion stellte sie sofort her. Fix
+  88a4350 (für beta.9, noch nicht ausgeliefert): Nach dem S3-Update wartet
+  der Job begrenzt auf die S3-Verbindung der Bridge und sendet Version und
+  Runtime-Snapshot erneut; 3 Regressionstests, HA-Tests 326 bestanden,
+  2 übersprungen.
+- Offen nach der Freigabe: Gates `clean-install` und `physical-cover-media`,
+  Hörtests (Roam 2 nicht erreichbar). `update-timo` und `update-marco` bleiben
+  bewusst offen: Diese Knöpfe werden nicht aktualisiert.
