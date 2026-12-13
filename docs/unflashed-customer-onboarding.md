@@ -87,7 +87,7 @@ bestätigen lassen. Diese Bestätigungen werden bewusst nicht durch externe
 Skripte umgangen. Manuelle `configuration.yaml`- oder `.storage`-Änderungen
 gehören nicht zum Kundenweg.
 
-## WLAN-Einrichtung am Knopf (ab 4.1.0-beta.9)
+## WLAN-Einrichtung am Knopf
 
 Beide Prozessoren merken sich bis zu acht WLAN-Netze (`pw_wifi_core.h`) und
 geben sie ESPHome vor dem WLAN-Start; ESPHome verbindet sich mit dem besten
@@ -117,7 +117,7 @@ der Knopf das Heim-WLAN von selbst wieder.
   simuliert einen WLAN-Ausfall ohne das echte Netz zu verändern.
 
 Bestehende Geräte übernehmen beim Update das von ESPHome gespeicherte Netz
-(Improv bis beta.8) einmalig in den Speicher.
+(zum Beispiel über Improv) einmalig in den Speicher.
 
 ## OTA und Rettungsweg
 
