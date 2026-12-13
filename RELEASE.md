@@ -1,20 +1,12 @@
-# Firmware and integration 4.1.0-beta.8
+# Firmware and integration 4.1.0-beta.9
 
-Release summary: Covers from the Sonos player load on the knob again
+Release summary: WLAN-Einrichtung am Knopf: gemerkte Netze auf beiden Chips, QR-Hinweis ohne WLAN, Einrichtungsassistent im Webinterface; Installer ohne WLAN-Pflicht; Integrationsversion nach S3-Update erneut gesendet
 
 ## Repository scope
 
 - Role: S3, Bridge and Home Assistant implementation.
 - Runtime/channel metadata: `VERSION` and the Control release contract.
 - OIDs, toolchain digests, gate durations and payload hashes: generated release receipt.
-
-## Customer-visible delta (since 4.1.0-beta.7)
-
-- Covers from the Sonos player: when the knob shows the native Sonos player
-  (beta.7 fallback for a stuck Music Assistant player), its cover now loads.
-  Home Assistant sends the cover with its own network address; before, the
-  knob tried homeassistant.local, which it cannot resolve, and showed no
-  cover.
 
 ## Automated evidence
 
