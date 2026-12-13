@@ -31,6 +31,11 @@ def _entity() -> PassionWaveFirmwareUpdate:
     entity._wait_for_transports = transports
     entity._both_internal_actions_available = lambda: False
     entity._disable_legacy_sources = lambda: None
+
+    async def resync():
+        return None
+
+    entity._resync_bridge_after_s3 = resync
     return entity
 
 
@@ -388,6 +393,128 @@ def test_legacy_endpoint_verifies_an_install_already_in_progress(monkeypatch):
         ("refresh", "update.s3_firmware", "3.0.0-beta.18"),
         ("update", "install", "update.s3_firmware"),
         ("verify", "s3_entry", "3.0.0-beta.18"),
+    ]
+
+
+def test_job_resyncs_bridge_after_s3_update():
+    # beta.8 (13.12.2026): after the coordinated update the rebooted S3
+    # showed integration "nicht verfügbar"; the version was synced to the
+    # Bridge before the S3 rebooted and never sent again.
+    entity = _entity()
+    calls = []
+
+    async def install_endpoint(index, target):
+        calls.append((index, target))
+
+    async def resync():
+        calls.append("resync")
+
+    entity._install_endpoint = install_endpoint
+    entity._resync_bridge_after_s3 = resync
+    asyncio.run(entity._async_run_job())
+
+    assert calls == [(0, "3.0.0-beta.18"), (1, "3.0.0-beta.18"), "resync"]
+    assert entity._phase == "complete"
+
+
+def test_resync_waits_for_s3_link_then_sends_version(monkeypatch):
+    entity = _entity()
+    calls = []
+    link = iter(["off", "off", "on"])
+
+    class States:
+        def get(self, entity_id):
+            assert entity_id == "binary_sensor.bridge_s3_link"
+            state = next(link)
+            calls.append(("link", state))
+            return SimpleNamespace(state=state)
+
+    class Services:
+        async def async_call(self, domain, service, data, *, blocking):
+            calls.append((domain, service, data))
+
+        def has_service(self, domain, service):
+            return True
+
+    async def rehydrate(hass, entry):
+        del hass, entry
+        calls.append(("rehydrate",))
+        return True
+
+    async def no_sleep(seconds):
+        return None
+
+    entity.hass = SimpleNamespace(services=Services(), states=States())
+    entity._service_name = lambda entry_id, action=None: f"{entry_id}_{action}"
+    del entity._resync_bridge_after_s3
+    monkeypatch.setattr(update_module.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(
+        update_module, "async_rehydrate_runtime_snapshot", rehydrate
+    )
+    monkeypatch.setattr(
+        update_module,
+        "entity_by_original_name",
+        lambda hass, entry_id, name: (
+            "binary_sensor.bridge_s3_link"
+            if (entry_id, name) == ("bridge_entry", "S3 Link Connected")
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        update_module,
+        "_endpoint_entry_ids",
+        lambda hass, entry: ("bridge_entry", "s3_entry"),
+    )
+
+    asyncio.run(entity._resync_bridge_after_s3())
+
+    assert calls == [
+        ("link", "off"),
+        ("link", "off"),
+        ("link", "on"),
+        ("esphome", "bridge_entry_passion_wave_receive_integration_version",
+         {"version": update_module.INTEGRATION_VERSION}),
+        ("rehydrate",),
+    ]
+
+
+def test_resync_without_link_entity_sends_version_at_once(monkeypatch):
+    entity = _entity()
+    calls = []
+
+    class Services:
+        async def async_call(self, domain, service, data, *, blocking):
+            calls.append(service)
+
+        def has_service(self, domain, service):
+            return True
+
+    async def rehydrate(hass, entry):
+        calls.append("rehydrate")
+        return True
+
+    entity.hass = SimpleNamespace(
+        services=Services(), states=SimpleNamespace(get=lambda entity_id: None)
+    )
+    entity._service_name = lambda entry_id, action=None: f"{entry_id}_{action}"
+    del entity._resync_bridge_after_s3
+    monkeypatch.setattr(
+        update_module, "async_rehydrate_runtime_snapshot", rehydrate
+    )
+    monkeypatch.setattr(
+        update_module, "entity_by_original_name", lambda hass, entry_id, name: None
+    )
+    monkeypatch.setattr(
+        update_module,
+        "_endpoint_entry_ids",
+        lambda hass, entry: ("bridge_entry", "s3_entry"),
+    )
+
+    asyncio.run(entity._resync_bridge_after_s3())
+
+    assert calls == [
+        "bridge_entry_passion_wave_receive_integration_version",
+        "rehydrate",
     ]
 
 

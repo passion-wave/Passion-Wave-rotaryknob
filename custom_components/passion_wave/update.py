@@ -53,6 +53,8 @@ VERSION_METADATA_REFRESH_SECONDS = 10
 VERSION_METADATA_REFRESH_RETRY_SECONDS = 30
 VERSION_METADATA_REFRESH_ATTEMPTS = 2
 VERSION_SYNC_ATTEMPTS = 30
+S3_LINK_ORIGINAL_NAME = "S3 Link Connected"
+S3_LINK_WAIT_ATTEMPTS = 30
 SCAN_INTERVAL = timedelta(hours=6)
 S3_MANIFEST_URL = (
     "https://www.passion-wave.com/"
@@ -449,6 +451,7 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
             await self._save_job()
             self.async_write_ha_state()
             await self._install_endpoint(1, target)
+            await self._resync_bridge_after_s3()
             self._attr_update_percentage = 100
             self._phase = "complete"
             if self._both_internal_actions_available():
@@ -525,6 +528,34 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
             await self.hass.config_entries.async_reload(entry_ids[index])
             await self._sync_bridge_integration_version(entry_ids[index])
             await async_rehydrate_runtime_snapshot(self.hass, self._entry)
+
+    async def _resync_bridge_after_s3(self) -> None:
+        """Resend the integration version once the rebooted S3 is linked.
+
+        beta.8 (13.12.2026): after the coordinated update the S3 showed
+        integration "nicht verfügbar": it boots with that placeholder and only
+        learns the version from the Bridge, which was synced before the S3
+        rebooted.
+        """
+        bridge_entry_id = _endpoint_entry_ids(self.hass, self._entry)[0]
+        await self._wait_for_s3_link(bridge_entry_id)
+        await self._sync_bridge_integration_version(bridge_entry_id)
+        await async_rehydrate_runtime_snapshot(self.hass, self._entry)
+
+    async def _wait_for_s3_link(self, bridge_entry_id: str | None) -> None:
+        """Best-effort wait for the Bridge's S3 link after an S3 reboot."""
+        if not bridge_entry_id:
+            return
+        entity_id = entity_by_original_name(
+            self.hass, bridge_entry_id, S3_LINK_ORIGINAL_NAME
+        )
+        for attempt in range(S3_LINK_WAIT_ATTEMPTS):
+            state = self.hass.states.get(entity_id) if entity_id else None
+            # Disabled by default: without a state there is nothing to wait for.
+            if state is None or state.state == "on":
+                return
+            if attempt + 1 < S3_LINK_WAIT_ATTEMPTS:
+                await asyncio.sleep(2)
 
     async def _sync_bridge_integration_version(
         self, config_entry_id: str | None
