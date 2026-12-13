@@ -48,17 +48,19 @@ Factory-Builds.
 
 1. Website in Chrome oder Edge auf einem Desktop öffnen und den Namen einmal
    eingeben. Dieselbe Registerkarte schreibt den Namen und dieselbe
-   Einrichtungs-ID auf beide Prozessoren.
+   Einrichtungs-ID auf beide Prozessoren. Dort auch wählen: **WLAN jetzt
+   einrichten** oder **Ohne WLAN flashen** (Gerät wird übergeben oder
+   verschickt).
 2. USB-Datenkabel anschließen und im Portdialog `ESP32-S3` wählen.
-3. `PassionWave RotaryKnob` installieren, nach 100 Prozent `Next` wählen und
-   WLAN per Improv setzen. Der Factory-Assistent erzwingt Clean Erase.
+3. `PassionWave RotaryKnob` installieren. Der Factory-Assistent erzwingt Clean
+   Erase. Mit „WLAN jetzt“ nach 100 Prozent `Next` wählen und WLAN per Improv
+   setzen; „ohne WLAN“ fragt nicht (`new_install_improv_wait_time: 0`).
 4. Stecker abziehen, um 180 Grad drehen und erneut einstecken.
 5. Im zweiten Dialog `ESP32` ohne `S3` wählen, `PassionWave RotaryKnob Bridge`
-   installieren und bis `Installation complete` warten.
-6. Den Installationsdialog schließen, USB für zwei Sekunden trennen und in
-   derselben ESP32-Ausrichtung wieder verbinden. Danach den separaten
-   Bridge-WLAN-Button öffnen, denselben Port wählen, bis zu zehn Sekunden auf
-   Improv warten und dasselbe WLAN setzen. Ein zweiter Flash ist nicht nötig.
+   installieren und bis `Installation complete` warten. Die Bridge fragt nie
+   nach WLAN: Sie übernimmt die Netze des S3 über den UART-Link.
+6. Ohne WLAN geflasht: Beim ersten Start zeigt der Knopf „WLAN einrichten“
+   mit einem QR-Code (siehe unten). Ein zweiter Flash ist nie nötig.
 7. PassionWave in Home Assistant ab 2026.11 über **Einstellungen → Marketplace** installieren und einen gegebenenfalls angezeigten Neustart ausführen. Die Integration kann bereits vor dem USB-Flash installiert werden.
 8. Unter **Geräte & Dienste → Integration hinzufügen** PassionWave öffnen. Eine
    vorhandene PassionWave-Kachel unter **Entdeckt** führt zur selben Einrichtung.
@@ -84,6 +86,38 @@ Home Assistant muss Geräte- und Automationsanlage aus Sicherheitsgründen
 bestätigen lassen. Diese Bestätigungen werden bewusst nicht durch externe
 Skripte umgangen. Manuelle `configuration.yaml`- oder `.storage`-Änderungen
 gehören nicht zum Kundenweg.
+
+## WLAN-Einrichtung am Knopf (ab 4.1.0-beta.9)
+
+Beide Prozessoren merken sich bis zu acht WLAN-Netze (`pw_wifi_core.h`) und
+geben sie ESPHome vor dem WLAN-Start; ESPHome verbindet sich mit dem besten
+erreichbaren. Ein neues Netz löscht die alten nicht: Nach dem Urlaub findet
+der Knopf das Heim-WLAN von selbst wieder.
+
+- **Ohne Netz** (ohne WLAN geflasht): Der S3 startet sofort seinen
+  Einrichtungs-Access-Point und zeigt „WLAN einrichten“.
+- **Netz verloren**: Nach einer Minute ohne bekanntes Netz startet der
+  Access-Point; der Knopf zeigt „Kein WLAN“ mit dem zuletzt genutzten Netz.
+  Er sucht im Hintergrund weiter nach den gemerkten Netzen.
+- Der QR-Code wechselt alle acht Sekunden: **1/2** verbindet das Handy mit
+  dem Access-Point des Knopfs, **2/2** öffnet `http://192.168.4.1/`. Die
+  meisten Handys öffnen die Seite nach Schritt 1 selbst (Captive Portal).
+- Die Seite führt in drei Schritten: Netz aus der Liste wählen, Passwort,
+  verbinden. Ist eine Eltern-PIN gesetzt, fragt sie zuerst danach. Erst ein
+  Netz, mit dem sich der S3 verbunden hat, wird gemerkt; der S3 gibt es dann
+  über den Link an die Bridge weiter (letzte Änderung gewinnt, Vergessen
+  bleibt als Grabstein erhalten).
+- Ein Tipp aufs Display blendet den Hinweis aus (zwei Minuten bei „WLAN
+  einrichten“, zehn bei „Kein WLAN“). Solange die Seite offen ist, schläft
+  der Knopf nicht ein.
+- Unter **Gerät → WLAN** stehen die gemerkten Netze. Ein Netz lässt sich dort
+  vorab hinzufügen (Urlaub, ungetestet gespeichert) oder vergessen.
+- Diagnose: Sensor „WLAN-Speicher“ auf beiden Chips (Anzahl, Prüfsumme,
+  gleich wie der andere Chip). Testaktion `pw_wifi_test` (Sekunden, `empty`)
+  simuliert einen WLAN-Ausfall ohne das echte Netz zu verändern.
+
+Bestehende Geräte übernehmen beim Update das von ESPHome gespeicherte Netz
+(Improv bis beta.8) einmalig in den Speicher.
 
 ## OTA und Rettungsweg
 

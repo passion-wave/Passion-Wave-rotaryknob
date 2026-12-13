@@ -24,10 +24,20 @@ esphome:
     - pw_carousel_core.h
     - pw_carousel.h
     - pw_queue_titles.h
+    - pw_wifi_core.h
+    - pw_wifi.h
     - pw_web_ui.h
     - pw_version.h
     - pw_web.h
   on_boot:
+    # beta.9: remembered Wi-Fi networks go to ESPHome before Wi-Fi starts
+    # (Wi-Fi sets up at priority 250).
+    - priority: 300
+      then:
+        - lambda: |-
+            pw_wifi::manager.boot();
+            // Ahead of ESPHome's captive portal, which Wi-Fi starts at 250.
+            pw_web::register_handler();
     # 4.1: malloc/new of 4 KB or more go to PSRAM first, as with
     # CONFIG_SPIRAM_USE_MALLOC (ESPHome's psram component fixes CAPS_ALLOC).
     # The cover JPEG decoder needs ~25 KB in one piece; the internal heap
@@ -132,6 +142,28 @@ api:
   # 20 minutes after power-on an unpaired knob (Sonos Direkt) accepts the
   # public all-zero key, and anyone on the Wi-Fi could connect with it.
   services:
+    # beta.9: test the Wi-Fi prompts without touching the real network: the
+    # knob loses Wi-Fi for `seconds` (10-900), shows the prompt and then
+    # joins a remembered network again. empty=true: as if never set up.
+    - service: pw_wifi_test
+      variables:
+        seconds: int
+        empty: bool
+      then:
+        - lambda: pw_wifi::manager.simulate(static_cast<int>(seconds), empty);
+    # beta.9: Home Assistant remembers or forgets a network on the knob (both
+    # chips), e.g. the holiday Wi-Fi ahead. Remembered untested.
+    - service: pw_wifi_remember
+      variables:
+        ssid: string
+        password: string
+      then:
+        - lambda: pw_wifi::manager.request_remember(ssid, password);
+    - service: pw_wifi_forget
+      variables:
+        ssid: string
+      then:
+        - lambda: pw_wifi::manager.request_forget(ssid);
     - service: pw_set_parent_pin
       variables:
         pin: string
@@ -321,6 +353,14 @@ text_sensor:
     name: "S3 Cover Status"
     update_interval: never
     entity_category: diagnostic
+  # beta.9: remembered Wi-Fi networks (count, digest, same as the Bridge?).
+  - platform: template
+    id: pw_wifi_book_status
+    name: "WLAN-Speicher"
+    update_interval: never
+    entity_category: diagnostic
+    disabled_by_default: true
+    icon: mdi:wifi-star
 
 globals:
   # beta.5 web update: Bridge first (target version, give up after 8 min).
@@ -363,6 +403,15 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  # beta.9: a tap hides the Wi-Fi prompt for a while (millis of the tap).
+  - id: pw_wifi_prompt_hidden_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # What the overlay shows now (QR text and labels), to redraw only on change.
+  - id: pw_setup_overlay_key
+    type: std::string
+    restore_value: false
 
 lvgl:
   top_layer:
@@ -383,6 +432,7 @@ lvgl:
             - lambda: |-
                 id(pw_setup_overlay_dismissed) = true;
                 id(pw_setup_overlay_until_ms) = 0;
+                id(pw_wifi_prompt_hidden_ms) = millis();
                 lv_obj_add_flag(id(pw_setup_overlay), LV_OBJ_FLAG_HIDDEN);
           widgets:
             - label:
@@ -417,6 +467,23 @@ image:
     resize: 360x360
 
 interval:
+  # beta.9: remembered Wi-Fi networks, learning and the link to the Bridge.
+  - interval: 500ms
+    then:
+      - lambda: |-
+          pw_wifi::manager.loop(id(dual_mcu_esp32_link_connected).state);
+          // The Wi-Fi setup page is open on a phone: no sleep meanwhile.
+          if (pw_wifi::manager.touched_recently()) id(ui_last_activity_ms) = millis();
+          static uint32_t last = 0;
+          if (millis() - last > 30000) {
+            last = millis();
+            const auto s = pw_wifi::manager.snapshot();
+            char text[64];
+            snprintf(text, sizeof(text), "%u Netze · %08x · Bridge %s", static_cast<unsigned>(s.saved.size()),
+                     static_cast<unsigned>(s.digest), !s.peer_seen ? "fehlt" : s.peer_same ? "gleich" : "abweichend");
+            if (id(pw_wifi_book_status).state != text) id(pw_wifi_book_status).publish_state(text);
+          }
+
   # beta.5: the start logo stays 3 s after the first frame, then goes.
   - interval: 100ms
     then:
@@ -807,16 +874,59 @@ interval:
               const bool needs_setup = sonos && (!settings.configured() || store.empty());
               const bool on_demand = id(pw_setup_overlay_until_ms) != 0 &&
                                      static_cast<int32_t>(millis() - id(pw_setup_overlay_until_ms)) < 0;
-              const bool show = !live.ip.empty() &&
-                                ((needs_setup && !id(pw_setup_overlay_dismissed)) || on_demand);
+              // beta.9: no Wi-Fi yet (flashed without), or the network is
+              // gone: the knob runs its setup access point and asks for the
+              // Wi-Fi setup. Step 1 joins the phone to the knob, step 2 opens
+              // the setup page (phones usually open it by themselves).
+              const auto wifi = pw_wifi::manager.snapshot();
+              const uint32_t hide_ms = wifi.prompt == pw_wifi::Prompt::SETUP ? 120000 : 600000;
+              const bool wifi_hidden = id(pw_wifi_prompt_hidden_ms) != 0 &&
+                                       millis() - id(pw_wifi_prompt_hidden_ms) < hide_ms;
+              const bool wifi_prompt = wifi.prompt != pw_wifi::Prompt::NONE &&
+                                       (wifi.prompt == pw_wifi::Prompt::JOINED || !wifi_hidden);
+              static pw_wifi::Prompt woke_for = pw_wifi::Prompt::NONE;
+              if (wifi.prompt != woke_for) {
+                // A new prompt wakes a dark display once.
+                woke_for = wifi.prompt;
+                static const char *const NAMES[] = {"none", "setup", "lost", "joined"};
+                ESP_LOGW("pw_wifi", "Display prompt: %s%s", NAMES[static_cast<int>(wifi.prompt)],
+                         wifi_prompt ? "" : " (hidden)");
+                if (wifi_prompt && id(display_sleeping)) id(wake_display).execute();
+              }
+              std::string qr, title, caption;
+              if (wifi_prompt && wifi.prompt == pw_wifi::Prompt::JOINED) {
+                const std::string url = wifi.ip.empty() ? std::string() : "http://" + wifi.ip + "/";
+                qr = url.empty() ? std::string("https://www.passion-wave.com/docs/") : url;
+                title = "WLAN verbunden";
+                caption = wifi.ssid + "\n" + (wifi.peer_connected ? "Bridge verbunden" : "Bridge folgt gleich");
+              } else if (wifi_prompt) {
+                const bool step_one = (millis() / 8000) % 2 == 0;
+                const std::string ap_ip = wifi::global_wifi_component->wifi_soft_ap_ip().str();
+                qr = step_one ? pw_wifi::join_qr(wifi.ap_ssid, wifi.ap_password) : "http://" + ap_ip + "/";
+                title = wifi.prompt == pw_wifi::Prompt::SETUP ? "WLAN einrichten" : "Kein WLAN";
+                const std::string head = wifi.prompt == pw_wifi::Prompt::LOST && !wifi.last_ssid.empty()
+                                             ? wifi.last_ssid + " fehlt · "
+                                             : std::string();
+                caption = step_one ? head + "1/2 Scannen:\nHandy mit Knopf verbinden"
+                                   : head + "2/2 Scannen:\nEinrichtung " + ap_ip;
+              }
+              const bool show = wifi_prompt || (!live.ip.empty() &&
+                                ((needs_setup && !id(pw_setup_overlay_dismissed)) || on_demand));
               if (show) {
-                static std::string shown;
-                const std::string url = "http://" + live.ip + "/";
-                if (shown != url) {
-                  shown = url;
-                  lv_qrcode_update(id(pw_setup_qr), url.c_str(), url.size());
-                  lv_label_set_text(id(pw_setup_url), url.c_str());
-                  lv_label_set_text(id(pw_setup_title), needs_setup ? "Einrichten" : "Eltern-Einstellungen");
+                if (!wifi_prompt) {
+                  qr = "http://" + live.ip + "/";
+                  caption = qr;
+                  title = needs_setup ? "Einrichten" : "Eltern-Einstellungen";
+                }
+                const std::string key = qr + "|" + title + "|" + caption;
+                if (id(pw_setup_overlay_key) != key) {
+                  id(pw_setup_overlay_key) = key;
+                  lv_qrcode_update(id(pw_setup_qr), qr.c_str(), qr.size());
+                  lv_obj_set_width(id(pw_setup_url), 260);
+                  lv_label_set_long_mode(id(pw_setup_url), LV_LABEL_LONG_WRAP);
+                  lv_obj_set_style_text_align(id(pw_setup_url), LV_TEXT_ALIGN_CENTER, 0);
+                  lv_label_set_text(id(pw_setup_url), caption.c_str());
+                  lv_label_set_text(id(pw_setup_title), title.c_str());
                 }
                 // Orbit's root also lives on the top layer and is created later,
                 // so the overlay moves to the system layer above everything.

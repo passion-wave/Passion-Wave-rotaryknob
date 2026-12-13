@@ -31,6 +31,8 @@ esphome:
   min_version: 2026.7.0
   includes:
     - dual_mcu_link.h
+    - pw_wifi_core.h
+    - pw_wifi.h
     - pw_cover_url.h
     - dual_mcu_encoder.h
     - dual_mcu_radar_proxy.h
@@ -40,8 +42,13 @@ esphome:
     name: "passion-wave.rotaryknob-test-esp32"
     version: "${project_version}"
   on_boot:
-    priority: -100
-    then:
+    # beta.9: remembered Wi-Fi networks go to ESPHome before Wi-Fi starts
+    # (Wi-Fi sets up at priority 250).
+    - priority: 300
+      then:
+        - lambda: pw_wifi::manager.boot();
+    - priority: -100
+      then:
       - lambda: |-
           dual_mcu::link.setup(id(inter_mcu_uart));
           dual_mcu::radar_server.setup();
@@ -99,6 +106,15 @@ api:
                       id(bridge_integration_version).end(), payload.begin() + 1);
             dual_mcu::link.send(dual_mcu::MessageType::VERSION_STATE,
                                 payload.data(), payload.size());
+    # beta.9: test the Wi-Fi prompts without touching the real network:
+    # the chip loses Wi-Fi for `seconds` (10-900) and then joins a
+    # remembered network again. empty=true acts as if never set up.
+    - action: pw_wifi_test
+      variables:
+        seconds: int
+        empty: bool
+      then:
+        - lambda: pw_wifi::manager.simulate(static_cast<int>(seconds), empty);
     # beta.6 (battery runtime): run the battery idle policy for up to ten
     # minutes on USB power, for latency and link checks on the bench.
     - action: power_policy_test
@@ -1239,6 +1255,15 @@ text:
             - script.execute: refresh_bridge_library_native
 
 text_sensor:
+  # beta.9: remembered Wi-Fi networks (count, digest, same as the S3?).
+  - platform: template
+    id: pw_wifi_book_status
+    name: "WLAN-Speicher"
+    update_interval: never
+    entity_category: diagnostic
+    disabled_by_default: true
+    icon: mdi:wifi-star
+
   - platform: template
     id: firmware_update_status
     name: "Firmware Update Status"
@@ -2982,6 +3007,11 @@ interval:
                   id(s3_reported_ec2_count) = dual_mcu::Link::read_i32(&frame.payload[4]);
                 }
                 break;
+              case dual_mcu::MessageType::WIFI_SYNC:
+              case dual_mcu::MessageType::WIFI_NETWORK:
+                // beta.9: remembered Wi-Fi networks of the other chip (pw_wifi.h).
+                pw_wifi::manager.on_frame(frame.type, frame.payload.data(), frame.length);
+                break;
               case dual_mcu::MessageType::BRIDGE_UPDATE:
                 // beta.5 web interface update. 'B'+version: Sonos Direkt,
                 // the Bridge installs itself first. 'H'+version: Music
@@ -3512,6 +3542,21 @@ interval:
             if (id(bridge_last_time_ack_ms) != 0)
               id(bridge_s3_time_ack_age_sensor).publish_state(
                 (millis() - id(bridge_last_time_ack_ms)) / 1000.0f);
+          }
+
+  # beta.9: remembered Wi-Fi networks, learning and the link to the S3.
+  - interval: 500ms
+    then:
+      - lambda: |-
+          pw_wifi::manager.loop(id(dual_mcu_link_connected).state);
+          static uint32_t last = 0;
+          if (millis() - last > 30000) {
+            last = millis();
+            const auto s = pw_wifi::manager.snapshot();
+            char text[64];
+            snprintf(text, sizeof(text), "%u Netze · %08x · S3 %s", static_cast<unsigned>(s.saved.size()),
+                     static_cast<unsigned>(s.digest), !s.peer_seen ? "fehlt" : s.peer_same ? "gleich" : "abweichend");
+            if (id(pw_wifi_book_status).state != text) id(pw_wifi_book_status).publish_state(text);
           }
 
   - interval: 500ms

@@ -21,6 +21,7 @@
 #include "pw_sonos.h"
 #include "pw_web_ui.h"
 #include "pw_version.h"
+#include "pw_wifi.h"
 
 namespace pw_web {
 
@@ -79,9 +80,14 @@ inline bool valid_search_types(const std::string &t) {
 class Handler : public AsyncWebHandler {
  public:
   bool canHandle(AsyncWebServerRequest *request) const override {
-    // The captive portal answers while the setup access point is up.
-    return esphome::wifi::global_wifi_component == nullptr ||
-           esphome::wifi::global_wifi_component->is_connected();
+    // beta.9: the page also answers on the knob's setup access point (no
+    // Wi-Fi yet or Wi-Fi lost) and guides through the Wi-Fi setup there.
+    // This handler is registered before ESPHome's captive portal, so every
+    // address a phone probes after joining (captive.apple.com,
+    // connectivitycheck...) opens this page instead of ESPHome's form; the
+    // captive portal still answers the DNS queries.
+    auto *wifi = esphome::wifi::global_wifi_component;
+    return wifi == nullptr || wifi->is_connected() || wifi->is_ap_active();
   }
   bool isRequestHandlerTrivial() const override { return false; }
 
@@ -155,6 +161,33 @@ class Handler : public AsyncWebHandler {
       const bool ok = path == "/api/catalog/remove" ? store.remove(id) : store.move(id, delta);
       if (ok) this->request_(Pending::APPLY);
       return this->send_(req, ok ? 200 : 400, store.json());
+    }
+    // beta.9: Wi-Fi networks of both chips (pw_wifi.h). Passwords never
+    // leave the knob; a network is remembered once it connected (connect)
+    // or right away when set up ahead, e.g. the holiday Wi-Fi (remember).
+    if (path == "/api/wifi") {
+      pw_wifi::manager.touch();
+      return this->send_(req, 200, wifi_json_());
+    }
+    if (post && (path == "/api/wifi/connect" || path == "/api/wifi/remember" || path == "/api/wifi/forget")) {
+      std::string ssid, password;
+      esphome::json::parse_json(body, [&](JsonObject o) {
+        ssid = o["ssid"] | "";
+        password = o["password"] | "";
+        return true;
+      });
+      if (!pw_wifi::valid_ssid(ssid)) return this->send_(req, 400, "{\"error\":\"ssid\"}");
+      if (path == "/api/wifi/forget") {
+        pw_wifi::manager.request_forget(ssid);
+        return this->send_(req, 200, "{}");
+      }
+      if (!pw_wifi::valid_password(password)) return this->send_(req, 400, "{\"error\":\"wifi_password\"}");
+      if (path == "/api/wifi/remember") {
+        pw_wifi::manager.request_remember(ssid, password);
+      } else {
+        pw_wifi::manager.request_connect(ssid, password);
+      }
+      return this->send_(req, 200, "{}");
     }
     if (path == "/api/speakers") return this->send_(req, 200, this->speakers_());  // starts or reports a scan
     if (post && path == "/api/settings") return this->settings_(req, body);
@@ -486,6 +519,13 @@ class Handler : public AsyncWebHandler {
     flag("recovery_set", !settings.recovery_hash.empty());
     flag("authed", authed);
     text("docs", DOCS_URL);
+    {
+      // beta.9: the page opens the Wi-Fi setup first while the knob runs
+      // its setup access point (no Wi-Fi yet, or Wi-Fi lost).
+      const auto wifi = pw_wifi::manager.snapshot();
+      flag("wifi_setup", wifi.ap_active && !wifi.connected);
+      number("wifi_saved", static_cast<long>(wifi.saved.size()));
+    }
     if (authed) {
       const auto snap = pw_sonos::client.snapshot();
       text("mode", settings.mode_name());
@@ -534,6 +574,31 @@ class Handler : public AsyncWebHandler {
 
   // The scan needs more stack than the web server task has (it crashed there):
   // it runs once in its own task; the page polls until `scanning` is false.
+  static std::string wifi_json_() {
+    using pw_catalog::json_escape;
+    const auto w = pw_wifi::manager.snapshot();
+    std::string out = "{\"connected\":";
+    out += w.connected ? "true" : "false";
+    out += ",\"ssid\":\"" + json_escape(w.ssid) + "\",\"ip\":\"" + json_escape(w.ip) + "\",\"ap\":";
+    out += w.ap_active ? "true" : "false";
+    out += ",\"attempt\":\"" + w.attempt + "\",\"attempt_ssid\":\"" + json_escape(w.attempt_ssid) + "\"";
+    out += ",\"last\":\"" + json_escape(w.last_ssid) + "\",\"saved\":[";
+    for (size_t i = 0; i < w.saved.size(); i++) {
+      if (i) out += ',';
+      out += "{\"ssid\":\"" + json_escape(w.saved[i].ssid) + "\",\"open\":";
+      out += w.saved[i].password.empty() ? "true}" : "false}";
+    }
+    out += "],\"scan\":" + w.scan_json;
+    out += ",\"bridge\":{\"seen\":";
+    out += w.peer_seen ? "true" : "false";
+    out += ",\"same\":";
+    out += w.peer_same ? "true" : "false";
+    out += ",\"connected\":";
+    out += w.peer_connected ? "true" : "false";
+    out += "}}";
+    return out;
+  }
+
   std::string speakers_() {
     std::lock_guard<std::mutex> lock(this->mutex_);
     const bool stale = esphome::millis() - this->scan_done_at_ > 15000;
@@ -685,12 +750,23 @@ class Handler : public AsyncWebHandler {
 };
 
 inline Handler *handler = nullptr;
+inline bool started = false;
 
-// Call once after Wi-Fi setup (on_boot, late priority).
-inline void start() {
+// beta.9: called before Wi-Fi starts (on_boot above 250). A knob without
+// Wi-Fi starts ESPHome's captive portal from Wi-Fi's own setup; its handler
+// answers every GET. Registered first, this page answers instead (requests
+// go to the first handler that accepts them). No server runs yet.
+inline void register_handler() {
   if (handler != nullptr || esphome::web_server_base::global_web_server_base == nullptr) return;
   handler = new Handler();  // NOLINT: lives for the program lifetime
   esphome::web_server_base::global_web_server_base->add_handler(handler);
+}
+
+// Call once after Wi-Fi setup (on_boot, late priority).
+inline void start() {
+  if (started || esphome::web_server_base::global_web_server_base == nullptr) return;
+  register_handler();
+  started = true;
   esphome::web_server_base::global_web_server_base->init();
   ESP_LOGI(WTAG, "Web interface on port %u", esphome::web_server_base::global_web_server_base->get_port());
 }

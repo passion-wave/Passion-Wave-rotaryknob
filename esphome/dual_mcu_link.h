@@ -90,6 +90,9 @@ enum class MessageType : uint8_t {
   ORBIT_KELVIN_SET = 61,
   ORBIT_FORECAST = 62,
   BRIDGE_UPDATE = 63,  // beta.5: S3 -> Bridge, payload = target version
+  // beta.9: remembered Wi-Fi networks, both directions (pw_wifi_core.h).
+  WIFI_SYNC = 64,     // digest of the book, live count, flags
+  WIFI_NETWORK = 65,  // one network: remember/forget, stamp, SSID, password
 };
 
 enum class HAAction : uint8_t {

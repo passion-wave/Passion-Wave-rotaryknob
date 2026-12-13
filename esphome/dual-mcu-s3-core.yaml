@@ -1206,6 +1206,11 @@ interval:
                   std::copy_n(frame.payload.begin(), forecast.size(), forecast.begin());
                 }
                 break;
+              case dual_mcu::MessageType::WIFI_SYNC:
+              case dual_mcu::MessageType::WIFI_NETWORK:
+                // beta.9: remembered Wi-Fi networks of the other chip (pw_wifi.h).
+                pw_wifi::manager.on_frame(frame.type, frame.payload.data(), frame.length);
+                break;
               case dual_mcu::MessageType::VERSION_STATE:
                 if (frame.length >= 2) {
                   const char role = static_cast<char>(frame.payload[0]);
