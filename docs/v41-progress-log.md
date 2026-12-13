@@ -1535,3 +1535,53 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
 - Offen nach der Freigabe: Gates `clean-install` und `physical-cover-media`,
   Hörtests (Roam 2 nicht erreichbar). `update-timo` und `update-marco` bleiben
   bewusst offen: Diese Knöpfe werden nicht aktualisiert.
+
+### 45f. beta.9 – WLAN-Einrichtung am Knopf, gemerkte Netze (13.12.)
+
+- Auftrag: Knöpfe ohne WLAN ausliefern können; ohne WLAN-Anbindung fordert
+  der Knopf die Einrichtung per QR ein, auch wenn ein bekanntes Netz
+  verloren geht; frühere Netze bleiben gemerkt (Urlaubsbetrieb); eine
+  Einrichtung im Webinterface erreicht beide Chips.
+- Firmware (f592497): `pw_wifi_core.h` führt ein Buch von bis zu 8 Netzen
+  (neueste zuerst, Last-Writer-Wins mit Grabsteinen), `pw_wifi.h` hält es
+  auf beiden Chips im eigenen Speicher und gleicht es über die neuen
+  UART-Frames `WIFI_SYNC` (64) und `WIFI_NETWORK` (65) ab. Beim ersten
+  Start übernehmen beide Chips das von ESPHome/Improv gespeicherte Netz
+  (Migration ohne Zutun). Nach 30 s offline probiert der Chip alle
+  gemerkten Netze, nach 70 s öffnet er den Einrichtungs-Zugangspunkt.
+- ESPHome-Befund: Der Fallback-AP wird nur einmal pro Start aufgebaut
+  (`ap_setup_` wird nie zurückgesetzt). Ein zweiter Ausfall im selben
+  Start bekam keinen AP mehr. `reopen_ap_()` schaltet APSTA und startet
+  das Captive Portal erneut; Regressionstest in `test_v41_wifi.py`.
+- Ein unkonfigurierter Knopf startet das Captive Portal, das alle GETs
+  annimmt. `pw_web` registriert seinen Handler deshalb schon bei on_boot
+  300, also vor dem Portal.
+- Anzeige: „WLAN einrichten“ / „Kein WLAN“ mit wechselndem QR (1/2 Handy
+  mit dem Knopf-AP verbinden, 2/2 Einrichtungsadresse), „WLAN verbunden“
+  nach dem Beitritt. Tippen blendet den Hinweis 2 bzw. 10 Minuten aus.
+- Webinterface: Assistent (Suche, Auswahl, Passwort, Verbinden) und
+  WLAN-Karte (aktuelles Netz, Bridge-Stand, gemerkte Netze, Vergessen,
+  Netz vorab hinzufügen). Routen hinter der PIN, kein Passwort verlässt
+  das Gerät.
+- Installer (Web 6a473ec): Wahl „WLAN jetzt“ oder „später am Knopf“;
+  die Bridge fragt kein WLAN mehr ab, sie lernt es vom S3.
+- HA: Aktionen `pw_wifi_test`, `pw_wifi_remember`, `pw_wifi_forget`,
+  Diagnose-Sensor „WLAN-Speicher“ (standardmäßig deaktiviert).
+- Nachweis am Büro-Knopf (Alpha dev37/dev38, Seriell-Log des S3):
+  Migration „1 Netze · c120e382“ auf beiden Chips gleich; Merken und
+  Vergessen über HA erreichen beide Chips („gleich“); Buch übersteht
+  3 Neu-Flashes; Ausfall ohne Netze: AP an → „setup“ → Rückkehr →
+  „joined“ → AP aus; Verlust zweimal im selben Start: AP wieder offen →
+  „lost“ → Rückkehr → „joined“ → „none“. Cover danach „Cover aktiv“.
+- Nicht ohne Eigentümer prüfbar: QR mit einem Handy scannen, Captive-Seite
+  im AP-Modus, echter Flash „ohne WLAN“ über den Installer (würde die
+  Kopplung des Büro-Knopfs löschen).
+- Enthält außerdem 88a4350 (Integrationsversion nach dem S3-Update erneut
+  senden).
+- Pipeline: Docs-Gate verlangte eine versionsfreie Kundenanleitung
+  (e8ddf26). Der lokale Build braucht Node 22.18 aus dem Toolchain-Cache.
+  CI-Lauf 49171482631, Assets `v4.1.0-beta.9-assets` (11 Dateien),
+  Web-PR #50 gemergt, Manifeste live (S3 8086096 B, Bridge 1260896 B),
+  Installer mit WLAN-Wahl live, Marketplace-Tag `v4.1.0-beta.9`.
+  Promote wartet auf den HA-Nachweis (Installation 4.1.0b9 und Neustart
+  durch den Eigentümer).

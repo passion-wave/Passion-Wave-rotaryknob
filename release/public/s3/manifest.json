@@ -1,6 +1,6 @@
 {
   "name": "PassionWave RotaryKnob",
-  "version": "4.1.0-beta.2",
+  "version": "4.1.0-beta.9",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 120,
   "builds": [
@@ -8,13 +8,13 @@
       "chipFamily": "ESP32-S3",
       "passion_wave_setup": {"format": 1, "offset": 16773120, "size": 4096},
       "parts": [
-        { "path": "passion-wave-rotaryknob-s3-4.1.0-beta.2.factory.bin", "offset": 0 }
+        { "path": "passion-wave-rotaryknob-s3-4.1.0-beta.9.factory.bin", "offset": 0 }
       ],
       "ota": {
-        "md5": "f9ef48c6428a5f76d193b3cec826bcb7",
-        "path": "passion-wave-rotaryknob-s3-4.1.0-beta.2.ota.bin",
-        "release_url": "https://github.com/passion-wave/Passion-Wave-rotaryknob/releases/tag/v4.1.0-beta.2",
-        "summary": "PassionWave RotaryKnob 4.1.0-beta.2"
+        "md5": "8f2ad372a3ce81eab777c89f2eb81f49",
+        "path": "passion-wave-rotaryknob-s3-4.1.0-beta.9.ota.bin",
+        "release_url": "https://github.com/passion-wave/Passion-Wave-rotaryknob/releases/tag/v4.1.0-beta.9",
+        "summary": "PassionWave RotaryKnob 4.1.0-beta.9"
       }
     }
   ]
