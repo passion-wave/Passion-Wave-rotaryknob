@@ -1,0 +1,5 @@
+# The Home Assistant Marketplace installs this integration from GitHub's
+# repository archive and refuses archives that expand beyond 100 MB. The
+# published firmware binaries under release/ stay in the repository but are
+# left out of that archive (beta.10; tests/test_marketplace_archive.py).
+release/** export-ignore
