@@ -487,7 +487,7 @@ class DualMcuRuntimeContractTests(unittest.TestCase):
         self.assertIn("UpdateEntityFeature.PROGRESS", update)
         self.assertIn("await self._async_run_job(raise_on_failure=True)", update)
         self.assertIn("LEGACY_ACTIVATION_TIMEOUT_SECONDS", update)
-        self.assertIn("TRANSPORT_START_TIMEOUT_SECONDS = 90", update)
+        self.assertIn("TRANSPORT_START_TIMEOUT_SECONDS = 180", update)
         self.assertIn("VERSION_METADATA_REFRESH_ATTEMPTS = 2", update)
 
 

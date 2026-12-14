@@ -765,6 +765,89 @@ def test_fresh_checking_state_confirms_transport_start(monkeypatch):
     )
 
 
+def test_silent_ota_reboot_hands_over_to_version_wait(monkeypatch):
+    """beta.10: the S3 OTA blocks its main loop, so no status reaches Home
+    Assistant; its first sign is the reboot. That must not fail the job."""
+    entity = _entity()
+    now = 0
+    states = iter(
+        [SimpleNamespace(state="idle", last_updated=1, attributes={})] * 60
+        + [SimpleNamespace(state="unavailable", last_updated=3, attributes={})]
+    )
+
+    async def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    entity.hass = SimpleNamespace(
+        loop=SimpleNamespace(time=lambda: now),
+        states=SimpleNamespace(get=lambda entity_id: next(states)),
+    )
+    entity._device_version = lambda entry_id: "4.1.0-alpha.0+dev38"
+    monkeypatch.setattr(asyncio, "sleep", advance)
+    monkeypatch.setattr(
+        update_module,
+        "_endpoint_entry_ids",
+        lambda hass, entry: ("bridge_entry", "s3_entry"),
+    )
+
+    asyncio.run(
+        entity._wait_for_transport_start(
+            1,
+            "4.1.0-beta.9",
+            "sensor.s3_status",
+            SimpleNamespace(state="idle", last_updated=1),
+        )
+    )
+    assert now == 60
+
+
+def test_unavailable_before_the_call_is_not_a_reboot(monkeypatch):
+    entity = _entity()
+    now = 0
+
+    async def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    class ConfigEntries:
+        async def async_reload(self, entry_id):
+            return None
+
+    entity.hass = SimpleNamespace(
+        config_entries=ConfigEntries(),
+        loop=SimpleNamespace(time=lambda: now),
+        states=SimpleNamespace(
+            get=lambda entity_id: SimpleNamespace(
+                state="unavailable", last_updated=1, attributes={}
+            )
+        ),
+    )
+    entity._device_version = lambda entry_id: "4.1.0-beta.8"
+    monkeypatch.setattr(asyncio, "sleep", advance)
+    monkeypatch.setattr(
+        update_module,
+        "_endpoint_entry_ids",
+        lambda hass, entry: ("bridge_entry", "s3_entry"),
+    )
+
+    with pytest.raises(HomeAssistantError, match="did not confirm"):
+        asyncio.run(
+            entity._wait_for_transport_start(
+                1,
+                "4.1.0-beta.9",
+                "sensor.s3_status",
+                SimpleNamespace(state="unavailable", last_updated=1),
+            )
+        )
+    assert now >= update_module.TRANSPORT_START_TIMEOUT_SECONDS
+
+
+def test_silent_s3_download_fits_the_start_window():
+    # 8 MB at a slow 64 kB/s is about 125 s; the window must outlast it.
+    assert update_module.TRANSPORT_START_TIMEOUT_SECONDS >= 8_000_000 / 64_000
+
+
 def test_fresh_idle_reloads_stale_device_version(monkeypatch):
     entity = _entity()
     reloaded = False

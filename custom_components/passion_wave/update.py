@@ -48,7 +48,9 @@ JOB_STORAGE_VERSION = 1
 JOB_WAIT_SECONDS = 24 * 60 * 60
 LEGACY_ACTIVATION_TIMEOUT_SECONDS = 30
 RECONNECT_TIMEOUT_SECONDS = 5 * 60
-TRANSPORT_START_TIMEOUT_SECONDS = 90
+# beta.10: an 8 MB S3 image downloads silently (the OTA blocks the main
+# loop), so the start window must outlast a slow download.
+TRANSPORT_START_TIMEOUT_SECONDS = 180
 VERSION_METADATA_REFRESH_SECONDS = 10
 VERSION_METADATA_REFRESH_RETRY_SECONDS = 30
 VERSION_METADATA_REFRESH_ATTEMPTS = 2
@@ -618,12 +620,24 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
             previous_state.last_updated if previous_state is not None else None
         )
         reconciled_fresh_idle = False
+        was_available = getattr(previous_state, "state", None) not in (
+            None,
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        )
         deadline = self.hass.loop.time() + TRANSPORT_START_TIMEOUT_SECONDS
         while self.hass.loop.time() < deadline:
             if self._device_version(config_entry_id) == target:
                 return
             state = self.hass.states.get(status_entity)
             if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                # beta.10: the HTTP OTA blocks the S3 main loop, so its
+                # "checking"/"manifest_ready" states may never reach Home
+                # Assistant. The device accepted the install action and then
+                # dropped off: it is rebooting into the new image.
+                # _wait_for_version takes over with its longer deadline.
+                if was_available and state is not None:
+                    return
                 await asyncio.sleep(1)
                 continue
             status = state.state
