@@ -14,6 +14,13 @@ and recovery paths.
 | Classic ESP32 Bridge | Home Assistant-facing state, bounded command envelopes, weather, media library paging, light details and HTTP asset downloads | Display rendering or authoritative EC1 input |
 | PassionWave integration | Device assignment, target validation, Music Assistant calls, Home Assistant actions, runtime synchronization and coordinated update sequencing | Direct display rendering or inter-MCU transport |
 
+The integration gives the Orbit device, the S3 device and the Bridge device a
+`configuration_url` of `http://<S3 host>/`, so Home Assistant shows a "Visit"
+button that opens the knob's web interface. ESPHome would only set that field
+for its own `web_server` component and writes `None` on every reconnect, so the
+integration restores the link from the S3 entry's current host
+(`device_link.py`).
+
 The S3 retains Wi-Fi only for provisioning, encrypted ESPHome Native API, OTA
 and diagnostics. Managed V3 compiles neither MQTT nor an S3 application-network
 rescue path.

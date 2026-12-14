@@ -85,7 +85,7 @@ from .const import (
     SERVICE_GET_PLAYLIST_TRACKS,
     SUPPORTED_LIBRARY_TYPES,
 )
-from . import carousel, catalog_sync, photos
+from . import carousel, catalog_sync, device_link, photos
 from .entity import entity_by_original_name
 from .media import (
     MediaApproval,
@@ -633,6 +633,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
         raise ConfigEntryNotReady(
             "Waiting for the selected PassionWave processors"
         ) from err
+
+    entry.async_on_unload(device_link.async_track_links(hass, entry))
 
     last_command_state = ""
 
