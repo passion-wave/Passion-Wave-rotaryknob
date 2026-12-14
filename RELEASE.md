@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0-beta.9
+# Firmware and integration 4.1.0-beta.10
 
-Release summary: WLAN-Einrichtung am Knopf: gemerkte Netze auf beiden Chips, QR-Hinweis ohne WLAN, Einrichtungsassistent im Webinterface; Installer ohne WLAN-Pflicht; Integrationsversion nach S3-Update erneut gesendet
+Release summary: Visit-Button an jedem Knopf-Gerät öffnet das Webinterface; S3-Update ohne falsche Fehlmeldung bei stillem Download; Marketplace-Archiv unter 100 MB
 
 ## Repository scope
 
