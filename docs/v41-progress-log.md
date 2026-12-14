@@ -1585,3 +1585,75 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   Installer mit WLAN-Wahl live, Marketplace-Tag `v4.1.0-beta.9`.
   Promote wartet auf den HA-Nachweis (Installation 4.1.0b9 und Neustart
   durch den Eigentümer).
+
+### 45g. beta.9 – Timo, Marco und Büro aktualisiert, Testfenster 08–12 (14.12.)
+
+- Ausgangslage 08:02: Marketplace-Integration noch 4.1.0b8 (Installation durch
+  den Eigentümer offen), Promote wartet weiter auf den HA-Nachweis. Die
+  Firmware-Manifeste sind seit Web-PR #50 live; alle Update-Entitäten zeigen
+  `latest_version` 4.1.0-beta.9, damit ist beta.9 die ausgerollte Version.
+- Büro (Bridge d2a7ac, S3 6ea024): Bridge 4.1.0-beta.9 sauber (08:02:09
+  manifest → 08:02:23 ota_complete). Der S3-Schritt meldete „Device did not
+  confirm a fresh manifest or OTA start“, obwohl der S3 lief: Während des
+  HTTP-OTA blockiert die S3-Hauptschleife, „checking“/„manifest_ready“
+  erreichen HA nie; das erste Lebenszeichen ist der Neustart (08:04:01), der
+  4 s nach dem 90-s-Startfenster kam. Geräte-Registry danach „4.1.0-beta.9
+  (ESPHome 2026.7.0)“, `/api/status` ebenso. `homeassistant.update_entity`
+  setzte den Job auf complete.
+- Timo (Bridge 918d3c, S3 a13c8c): 3.0.1-beta.16 → 4.1.0-beta.9, complete
+  ohne Fehler (08:18).
+- Marco (Bridge 9186b4, S3 a142a4): 3.0.1-beta.16 → 4.1.0-beta.9; derselbe
+  Fehlalarm wie im Büro (Bridge fertig 08:19:07, S3-Neustart 08:20:39 genau
+  am Fensterende), S3 tatsächlich auf beta.9, danach complete.
+- Fix a6af93a (für beta.10, nicht ausgerollt): Geht die Statusentität nach
+  angenommener Install-Aktion auf unavailable, übernimmt die Versionswarte
+  (5 min); Startfenster 180 s; 3 Regressionstests, HA-Tests 352 bestanden.
+- „Integration: nicht verfügbar“ auf dem Büro-Knopf (bekannt, Fix 88a4350 in
+  4.1.0b9): Version über `passion_wave_receive_integration_version` an allen
+  drei Bridges neu gesendet.
+- Erste Prüfung 08:25: alle drei Cover aktiv (Büro 210597 B, Timo 127574 B,
+  Marco 77369 B), WLAN-Speicher Büro „1 Netze · Bridge gleich“, kein neuer
+  passion_wave-Fehler im Systemlog.
+- Prüfung 08:52: alle drei Update-Entitäten 4.1.0-beta.9/complete; Cover
+  unverändert aktiv; Büro `/api/status` firmware 4.1.0-beta.9, integration
+  4.1.0-beta.8, WLAN-Speicher gleich; Marketplace weiter v4.1.0-beta.8
+  (Promote wartet). Systemlog: nur die beiden Fehlalarme von 08:04/08:20 und
+  bekannte Fremdmeldungen (ESPHome-Dashboard nicht erreichbar, Fotos-DMS).
+- Prüfung 09:20: unverändert stabil (alle drei 4.1.0-beta.9/complete, Cover
+  aktiv, Büro integration 4.1.0-beta.8, WLAN-Speicher gleich, keine neuen
+  Log-Einträge). Marketplace bot beta.9 nicht an: Er liest installierte
+  Custom-Repos nur alle 48 h; `update_information` (Repo 1239685243) behob es,
+  `update.passionwave_update` zeigt seither v4.1.0-beta.9. Ab jetzt nach jedem
+  Marketplace-Tag ausführen. Alte `unavailable`-Einträge (Timo/Marco
+  `avatar_hair`, `morning_avatar_06_00_10_00`, Marco `media_runtime_*`) waren
+  schon vor dem Update so (Registry-Reste aus 3.0), kein beta.9-Effekt.
+- Prüfung 10:20: Knöpfe unverändert stabil. Eigentümer installierte
+  4.1.0b9 um 09:43 (Dateien auf der HA-Freigabe identisch mit dem Tag); HA
+  noch nicht neu gestartet, geladen ist weiter b8. Marketplace-Fehler dabei:
+  „The archive expands to 208741134 bytes, the limit is 104857600 bytes“ –
+  schon bei beta.8 so (alte 3.0-Binärdateien unter release/), Installation
+  lief über den Einzeldatei-Fallback. Fix ef23bbf: `release/** export-ignore`,
+  Archiv 10 MB, 3 Tests (für beta.10).
+- Prüfung 11:20 (ausgeführt 11:30–11:51): Eigentümer startete HA um 10:44
+  neu; 4.1.0b9 geladen, alle drei passion_wave-Einträge `loaded`, Büro
+  /api/status meldet Firmware und Integration 4.1.0-beta.9 (Workaround mit
+  `receive_integration_version` nicht mehr nötig). Update-Entitäten Büro,
+  Timo, Marco: 4.1.0-beta.9 = latest, kein Update läuft; Cover Timo 127574 B,
+  Marco 77369 B aktiv. Log seit Neustart: keine passion_wave-Fehler, esphome
+  nur bekannte Warnungen (Dashboard-Schlüssel, rain_warner). Promote beta.9
+  mit `--ha-evidence` bestanden (alle 7 Schritte, Web-Deploy, 4 Payloads
+  verifiziert, öffentliche Manifeste 4.1.0-beta.9). Dafür kurz auf den
+  gepinnten Stand e8ddf26 mit den Build-Ausgaben aus dem Stash gewechselt
+  (Fingerprint enthält den Diff unter release/public), danach zurück auf den
+  Branch. Hinweis für beta.10: Promote verlangt HEAD = gepinnter OID und die
+  Build-Ausgaben im Arbeitsbaum – Nachträge erst nach dem Promote committen.
+- Abschluss 11:52: Büro, Timo, Marco unverändert auf 4.1.0-beta.9 (kein
+  Update offen), Cover aktiv (Büro 210597 B, Timo 127574 B, Marco 77369 B),
+  keine neuen `unavailable`-Entitäten, keine passion_wave-Fehler im Log.
+  Testfenster 08–12 Uhr ohne Ausfall. Gefundene Fehler: falscher
+  S3-Fehlschlag bei stillem OTA (a6af93a), Marketplace-Archiv über 100 MB
+  (ef23bbf), Marketplace prüft Custom-Repos nur alle 48 h (Ablauf:
+  `update_information` nach jedem Tag). Offen beim Eigentümer: WLAN-Einrichtung
+  per QR/Captive-Portal mit Handy an einem Knopf ohne WLAN, Flash „später am
+  Knopf“, HA-Speicher (96 %), ESPHome-Dashboard-App, Gates clean-install und
+  physical-cover-media, Hörtests.
