@@ -16,6 +16,28 @@ state is not direct visual evidence.
 
 ## Active technical follow-up
 
+### PW-UI-009: Buddy mode traps the user in timer and alarm
+
+Reported by the owner on 2026-12-15 (4.1.0-beta.10). In buddy mode there is no
+way back out of the timer or alarm page, and the way into them is awkward.
+Expected: timer/alarm is an additional buddy page reached by swiping, like the
+other pages, and the same gesture leads back. Fix for the next Beta, with a
+model test for entry and exit in `tests/orbit_model_test.cpp`.
+
+### PW-UI-010: Brightness control on the knob and night mode
+
+Reported by the owner on 2026-12-15 (4.1.0-beta.10). At night in a child's room
+the knob is far too bright. Today the brightness is only set in the web
+interface, and its lowest value is 30 %. Expected:
+
+- Brightness adjustable on the knob itself and in the web interface, with a
+  lower minimum that is still readable.
+- A night mode with a schedule and a target brightness (from–to, brightness
+  xy %), set in the web interface.
+
+Check against the Orbit display backlight finding below: the 40 % active
+minimum must not override the night-mode target.
+
 ### Orbit display backlight
 
 On 2026-12-02 the user reported that the Precision night profile was nearly
