@@ -1099,7 +1099,8 @@ globals:
     type: int
     restore_value: yes
     initial_value: '60'
-  # beta.5: brightness from the web interface, % of the theme's level.
+  # beta.5: brightness from the web interface, % of the theme's level;
+  # beta.11: also from the knob's System page, 10-100 %.
   - id: display_brightness_percent
     type: int
     restore_value: yes
@@ -1869,7 +1870,8 @@ light:
   - platform: monochromatic
     id: display_backlight
     name: "Backlight"
-    output: backlight_pwm
+    # beta.11: through the night cap (orbit/controls.yaml) to backlight_pwm.
+    output: backlight_night_capped
     # Orbit backlight percentages are expressed as PWM duty cycle.
     gamma_correct: 1.0
     default_transition_length:
@@ -11551,14 +11553,14 @@ number:
     icon: mdi:brightness-6
     lambda: "return id(display_brightness_percent);"
     update_interval: never
-    min_value: 30
+    min_value: 10
     max_value: 100
     step: 5
     mode: slider
     unit_of_measurement: "%"
     set_action:
       - lambda: |-
-          id(display_brightness_percent) = std::clamp(static_cast<int>(roundf(x)), 30, 100);
+          id(display_brightness_percent) = std::clamp(static_cast<int>(roundf(x)), orbit::brightness_minimum, 100);
           id(display_brightness_number).publish_state(id(display_brightness_percent));
           orbit::display.brightness(id(display_brightness_percent));
           id(ui_last_activity_ms) = millis();

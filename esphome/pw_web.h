@@ -44,6 +44,8 @@ struct Live {
   int haptic{-1}, rotary_effect{-1}, timer_effect{-1}, screensaver{-1}, keep_awake{-1};
   // beta.5 (test 3): brightness, dimming on battery, timer/alarm on the speaker.
   int brightness{-1}, dim_battery{-1}, alarm_volume{-1};
+  // beta.11 (PW-UI-010): night mode, from-to in minutes of the day, target %.
+  int night_mode{-1}, night_start{-1}, night_end{-1}, night_brightness{-1};
   std::string boot;  // beta.5: reason of the last start (deepsleep, poweron, software, ...)
   bool bridge{false};
 };
@@ -326,7 +328,7 @@ class Handler : public AsyncWebHandler {
   int take_dim_usb() { return this->dim_usb_request_.exchange(-1); }
   // beta.5 device settings (owner decision 2A): -1 when nothing is pending.
   enum Device { HAPTIC, ROTARY_EFFECT, TIMER_EFFECT, SCREENSAVER, KEEP_AWAKE, BRIGHTNESS, DIM_BATTERY,
-                ALARM_VOLUME, DEVICE_COUNT };
+                ALARM_VOLUME, NIGHT_MODE, NIGHT_START, NIGHT_END, NIGHT_BRIGHTNESS, DEVICE_COUNT };
   int take_device(Device which) { return this->device_request_[which].exchange(-1); }
 
   // Home Assistant sets a new parent PIN (MA mode, forgotten PIN). Only an
@@ -566,6 +568,10 @@ class Handler : public AsyncWebHandler {
       number("brightness", this->live_.brightness);
       number("dim_battery", this->live_.dim_battery);
       number("alarm_volume", this->live_.alarm_volume);
+      number("night_mode", this->live_.night_mode);
+      number("night_start", this->live_.night_start);
+      number("night_end", this->live_.night_end);
+      number("night_brightness", this->live_.night_brightness);
       text("boot", this->live_.boot);
     }
     out += '}';
@@ -669,8 +675,10 @@ class Handler : public AsyncWebHandler {
         const struct { const char *key; Device which; int low, high; } device[]{
             {"haptic", HAPTIC, 0, 1},          {"rotary_effect", ROTARY_EFFECT, 1, 123},
             {"timer_effect", TIMER_EFFECT, 1, 123}, {"screensaver", SCREENSAVER, 10, 600},
-            {"keep_awake", KEEP_AWAKE, 0, 1},       {"brightness", BRIGHTNESS, 30, 100},
-            {"dim_battery", DIM_BATTERY, 15, 120},  {"alarm_volume", ALARM_VOLUME, 0, 100}};
+            {"keep_awake", KEEP_AWAKE, 0, 1},       {"brightness", BRIGHTNESS, 10, 100},
+            {"dim_battery", DIM_BATTERY, 15, 120},  {"alarm_volume", ALARM_VOLUME, 0, 100},
+            {"night_mode", NIGHT_MODE, 0, 1},       {"night_start", NIGHT_START, 0, 1439},
+            {"night_end", NIGHT_END, 0, 1439},      {"night_brightness", NIGHT_BRIGHTNESS, 5, 100}};
         for (const auto &d : device) {
           if (!o[d.key].is<int>()) continue;
           const int value = o[d.key].as<int>();
@@ -745,8 +753,8 @@ class Handler : public AsyncWebHandler {
   std::atomic<int> dim_usb_request_{-1};
   // Every slot starts "nothing pending" (-1); a missing initializer would be
   // 0 and apply brightness, dimming and alarm volume 0 at the first loop.
-  std::atomic<int> device_request_[DEVICE_COUNT]{-1, -1, -1, -1, -1, -1, -1, -1};
-  static_assert(DEVICE_COUNT == 8, "initialize every device_request_ slot with -1");
+  std::atomic<int> device_request_[DEVICE_COUNT]{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+  static_assert(DEVICE_COUNT == 12, "initialize every device_request_ slot with -1");
 };
 
 inline Handler *handler = nullptr;

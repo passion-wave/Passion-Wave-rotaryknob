@@ -188,7 +188,14 @@ a{color:var(--accent)}
   <div class="card">
     <h2>Display</h2>
     <p class="sub">Helligkeit <b id="brightVal"></b></p>
-    <input id="bright" type="range" min="30" max="100" step="10" style="width:100%">
+    <input id="bright" type="range" min="10" max="100" step="5" style="width:100%">
+    <p class="sub">Auch am Knopf: auf der Seite System drehen.</p>
+    <p class="sub" style="margin-top:14px">Nachtmodus</p>
+    <div class="seg" id="nightSeg"><button data-night="1">An</button><button data-night="0">Aus</button></div>
+    <div class="row" style="margin-top:8px"><span class="sub grow">von</span><input id="nightStart" type="time" style="max-width:130px"></div>
+    <div class="row" style="margin-top:8px"><span class="sub grow">bis</span><input id="nightEnd" type="time" style="max-width:130px"></div>
+    <p class="sub" style="margin-top:8px">Helligkeit in der Nacht <b id="nightVal"></b></p>
+    <input id="nightBright" type="range" min="5" max="100" step="5" style="width:100%">
     <p class="sub" style="margin-top:14px">Display dimmen im Akkubetrieb nach</p>
     <select id="dimBat"><option value="15">15 Sekunden</option><option value="30">30 Sekunden</option><option value="60">1 Minute</option><option value="120">2 Minuten</option></select>
     <p class="sub" style="margin-top:14px">Display dimmen am Netzteil nach</p>
@@ -342,6 +349,10 @@ function render(){
   for(const [id,key] of [['#rotEffect','rotary_effect'],['#timerEffect','timer_effect']])if(S[key]>0&&document.activeElement!==$(id))$(id).value=S[key];
   // beta.5 (test 3): brightness, dimming on battery, timer/alarm on the speaker.
   if(S.brightness>0&&document.activeElement!==$('#bright')){$('#bright').value=S.brightness;$('#brightVal').textContent=S.brightness+' %'}
+  // beta.11 (PW-UI-010): night mode, minutes of the day on the wire.
+  $$('#nightSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.night)===S.night_mode));
+  for(const [id,key] of [['#nightStart','night_start'],['#nightEnd','night_end']])if(S[key]>=0&&document.activeElement!==$(id))$(id).value=String(Math.floor(S[key]/60)).padStart(2,'0')+':'+String(S[key]%60).padStart(2,'0');
+  if(S.night_brightness>0&&document.activeElement!==$('#nightBright')){$('#nightBright').value=S.night_brightness;$('#nightVal').textContent=S.night_brightness+' %'}
   for(const [id,key,unit] of [['#dimBat','dim_battery',' Sekunden'],['#alarmVol','alarm_volume',' %']])if(S[key]>=0&&document.activeElement!==$(id)){if(![...$(id).options].some(o=>Number(o.value)===S[key]))$(id).add(new Option(S[key]+unit,S[key]));$(id).value=String(S[key])}
   $('#alarmVol').disabled=sonos;$('#alarmCard').style.opacity=sonos?.45:1;
   $('#alarmHint').textContent=sonos?'Nur mit Home Assistant (Modus Music Assistant): in Sonos Direkt klingelt der Knob selbst.':'Ein ablaufender Timer oder Wecker klingelt zusätzlich am Lautsprecher.';
@@ -587,6 +598,12 @@ $('#timerEffect').onchange=e=>setDevice({timer_effect:Math.min(123,Math.max(1,Nu
 $('#saver').onchange=e=>setDevice({screensaver:Number(e.target.value)});
 $('#bright').oninput=e=>{$('#brightVal').textContent=e.target.value+' %'};
 $('#bright').onchange=e=>setDevice({brightness:Number(e.target.value)});
+$('#nightSeg').onclick=e=>{const b=e.target.closest('button');if(b)setDevice({night_mode:Number(b.dataset.night)})};
+const dayMinute=v=>{const [h,m]=v.split(':').map(Number);return h*60+m};
+$('#nightStart').onchange=e=>{if(e.target.value)setDevice({night_start:dayMinute(e.target.value)})};
+$('#nightEnd').onchange=e=>{if(e.target.value)setDevice({night_end:dayMinute(e.target.value)})};
+$('#nightBright').oninput=e=>{$('#nightVal').textContent=e.target.value+' %'};
+$('#nightBright').onchange=e=>setDevice({night_brightness:Number(e.target.value)});
 $('#dimBat').onchange=e=>setDevice({dim_battery:Number(e.target.value)});
 $('#alarmVol').onchange=e=>setDevice({alarm_volume:Number(e.target.value)});
 $('#dimUsb').onchange=async e=>{try{await api('settings',{dim_usb:Number(e.target.value)});S.dim_usb=Number(e.target.value);toast('Gespeichert')}catch(err){toast(msg(err))}};

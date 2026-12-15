@@ -21,8 +21,12 @@ state is not direct visual evidence.
 Reported by the owner on 2026-12-15 (4.1.0-beta.10). In buddy mode there is no
 way back out of the timer or alarm page, and the way into them is awkward.
 Expected: timer/alarm is an additional buddy page reached by swiping, like the
-other pages, and the same gesture leads back. Fix for the next Beta, with a
-model test for entry and exit in `tests/orbit_model_test.cpp`.
+other pages, and the same gesture leads back.
+
+Implemented for beta.11: the Time page is the last Buddy swipe page (after
+Weather) and a Buddy menu entry; the "Zeit" button on More is gone. The page
+orders moved to `orbit_model.h` and are host tested in
+`tests/orbit_model_test.cpp`. Physical check on a Buddy knob still open.
 
 ### PW-UI-010: Brightness control on the knob and night mode
 
@@ -35,8 +39,14 @@ interface, and its lowest value is 30 %. Expected:
 - A night mode with a schedule and a target brightness (from–to, brightness
   xy %), set in the web interface.
 
-Check against the Orbit display backlight finding below: the 40 % active
-minimum must not override the night-mode target.
+Implemented for beta.11: brightness 10-100 % (was 30-100 %) in the web
+interface and by turning on the knob's System page. Night mode in the web
+interface (on/off, from, to, target 5-100 %), checked every 15 s against the
+Home Assistant clock. In the window active views run at the target and every
+backlight write, including the screensaver and the full-screen cover, is capped
+at it. Turning on the System page during the night sets the night target.
+Without a valid clock the night mode stays off. Physical check in a dark room
+still open.
 
 ### Orbit display backlight
 

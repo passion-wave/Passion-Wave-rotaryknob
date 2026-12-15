@@ -768,6 +768,24 @@ interval:
                 call.set_value(v);
                 call.perform();
               }
+              // beta.11 (PW-UI-010): night mode from the page.
+              {
+                bool night_changed = false;
+                if (const int v = pw_web::handler->take_device(H::NIGHT_MODE); v >= 0) {
+                  id(display_night_enabled) = v != 0;
+                  night_changed = true;
+                }
+                const struct { H::Device which; int *target; } night[]{
+                    {H::NIGHT_START, &id(display_night_start)}, {H::NIGHT_END, &id(display_night_end)},
+                    {H::NIGHT_BRIGHTNESS, &id(display_night_brightness)}};
+                for (const auto &n : night) {
+                  if (const int v = pw_web::handler->take_device(n.which); v >= 0) {
+                    *n.target = v;
+                    night_changed = true;
+                  }
+                }
+                if (night_changed) id(orbit_night_check).execute();
+              }
               if (const int v = pw_web::handler->take_device(H::KEEP_AWAKE); v >= 0) {
                 if (v) id(display_keep_awake_switch).turn_on(); else id(display_keep_awake_switch).turn_off();
               }
@@ -861,6 +879,10 @@ interval:
               live.brightness = id(display_brightness_percent);
               live.dim_battery = id(display_dim_delay_seconds);
               live.alarm_volume = id(alarm_speaker_volume);
+              live.night_mode = id(display_night_enabled) ? 1 : 0;
+              live.night_start = id(display_night_start);
+              live.night_end = id(display_night_end);
+              live.night_brightness = id(display_night_brightness);
               live.boot = id(media_debug_reset_reason_text).state;
               live.ha = sonos ? "" : (id(dual_mcu_ha_bridge_ready) ? "connected" : "waiting");
               if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {

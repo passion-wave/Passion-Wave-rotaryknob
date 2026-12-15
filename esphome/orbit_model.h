@@ -23,6 +23,64 @@ constexpr int panel_backlight_percent(int preferred, bool standby) {
   return std::clamp(preferred, standby ? 0 : 40, 100);
 }
 
+// beta.11 (PW-UI-010): the parent's brightness scales the theme level from
+// 10 % (was 30 %, too bright at night in a child's room) to 100 %.
+inline constexpr int brightness_minimum = 10;
+// The night target may go below the normal 12 % floor of active views.
+inline constexpr int night_brightness_minimum = 5;
+
+// beta.11 (PW-UI-010): night mode, from-to in minutes of the day with a
+// target brightness. A window over midnight (20:00-07:00) is the usual case.
+struct NightMode {
+  bool enabled{false};
+  int start{20 * 60};
+  int end{7 * 60};
+  int percent{15};
+
+  bool active(int minute) const {
+    if (!enabled || minute < 0 || minute >= 24 * 60 || start == end) return false;
+    return start < end ? minute >= start && minute < end : minute >= start || minute < end;
+  }
+};
+
+// Backlight duty for the theme level, the parent's scale and the night
+// target (-1 = night mode not active). At night active views go to the
+// target; standby never gets brighter than it.
+constexpr int backlight_level(int theme_level, int scale, bool standby, int night = -1) {
+  const int level = panel_backlight_percent(theme_level, standby) *
+                    std::clamp(scale, brightness_minimum, 100) / 100;
+  if (night >= 0) {
+    const int target = std::clamp(night, night_brightness_minimum, 100);
+    return standby ? std::min(level, target) : target;
+  }
+  return standby ? level : std::max(12, level);
+}
+
+// Pages and the order a horizontal swipe walks through them.
+// beta.11 (PW-UI-009): Buddy reaches Timer/Wecker as a swipe page like the
+// adult themes; the "Zeit" button on More, from where no swipe led back, is gone.
+enum class Page { Weather, Light, Media, Time, More, Radar, Standby, Menu, Profiles, Avatars, System };
+inline constexpr std::array<Page, 7> adult_menu{
+    Page::Light, Page::Time, Page::Media, Page::Radar, Page::Weather, Page::More, Page::Standby};
+inline constexpr std::array<Page, 6> buddy_menu{
+    Page::Light, Page::More, Page::Media, Page::Weather, Page::Time, Page::Standby};
+inline constexpr std::array<Page, 5> adult_swipe{
+    Page::Light, Page::Time, Page::Media, Page::Weather, Page::More};
+inline constexpr std::array<Page, 5> buddy_swipe{
+    Page::Light, Page::More, Page::Media, Page::Weather, Page::Time};
+
+// The neighbour in a swipe order; the ends stop. A page outside the order
+// (System, Radar, ...) stays where it is: those leave with Back.
+template <size_t N>
+constexpr Page adjacent_page(const std::array<Page, N> &pages, Page current, int direction) {
+  for (size_t i = 0; i < N; ++i) {
+    if (pages[i] != current) continue;
+    const int next = std::clamp(static_cast<int>(i) + direction, 0, static_cast<int>(N) - 1);
+    return pages[next];
+  }
+  return current;
+}
+
 struct Temperature {
   uint16_t minimum{0};
   uint16_t maximum{0};

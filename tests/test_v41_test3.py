@@ -149,7 +149,7 @@ class Settings(unittest.TestCase):
         # B1 (speaker volume for timer/alarm), B3, brightness feature, B4.
         for element in ('id="alarmVol"', 'id="bright"', 'id="dimBat"'):
             self.assertIn(element, PAGE)
-        for key in ('{"brightness", BRIGHTNESS, 30, 100}', '{"dim_battery", DIM_BATTERY, 15, 120}',
+        for key in ('{"brightness", BRIGHTNESS, 10, 100}', '{"dim_battery", DIM_BATTERY, 15, 120}',
                     '{"alarm_volume", ALARM_VOLUME, 0, 100}', 'text("boot", this->live_.boot);'):
             self.assertIn(key, WEB)
         self.assertIn("aus dem Tiefschlaf geweckt", PAGE)
@@ -161,7 +161,8 @@ class Settings(unittest.TestCase):
         self.assertEqual(init.count("-1"), count)
 
     def test_brightness_scales_backlight(self):
-        self.assertIn("this->backlight_scale_ / 100", ORBIT)
+        # beta.11: the scale is applied in orbit_model.h backlight_level().
+        self.assertIn("backlight_level(palettes[this->profile_.index].backlight, this->backlight_scale_", ORBIT)
         self.assertIn("orbit::display.brightness(id(display_brightness_percent));", CORE)
 
 

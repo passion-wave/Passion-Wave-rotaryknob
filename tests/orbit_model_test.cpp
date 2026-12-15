@@ -27,6 +27,57 @@ int main() {
   expect(r.scale(-1, 1090, adult, Turn::BOOST), -2, "boost at 80 ms");
   expect(r.scale(-1, 1170, adult, Turn::DYNAMIC), -1, "dynamic at 80 ms");
   expect(orbit::turn_factor(static_cast<Turn>(7), 10), 5, "unknown value acts dynamic");
+
+  // beta.11 (PW-UI-009): Buddy reaches Timer/Wecker by swiping and leaves it the same way.
+  using orbit::Page;
+  const auto page = [](Page p) { return static_cast<int>(p); };
+  const auto in = [](const auto &pages, Page p) {
+    for (Page q : pages) if (q == p) return 1;
+    return 0;
+  };
+  expect(in(orbit::buddy_swipe, Page::Time), 1, "buddy swipe has the time page");
+  expect(in(orbit::buddy_menu, Page::Time), 1, "buddy menu has the time page");
+  expect(page(orbit::adjacent_page(orbit::buddy_swipe, Page::Weather, 1)), page(Page::Time),
+         "buddy: weather swipes on to time");
+  expect(page(orbit::adjacent_page(orbit::buddy_swipe, Page::Time, -1)), page(Page::Weather),
+         "buddy: time swipes back to weather");
+  expect(page(orbit::adjacent_page(orbit::buddy_swipe, Page::Time, 1)), page(Page::Time),
+         "buddy: the last page stops");
+  expect(page(orbit::adjacent_page(orbit::adult_swipe, Page::Light, 1)), page(Page::Time),
+         "adult order unchanged");
+  expect(page(orbit::adjacent_page(orbit::buddy_swipe, Page::System, 1)), page(Page::System),
+         "pages outside the order stay");
+  // Every swipe page can be left by swiping in at least one direction.
+  for (Page p : orbit::buddy_swipe)
+    expect(orbit::adjacent_page(orbit::buddy_swipe, p, 1) != p ||
+           orbit::adjacent_page(orbit::buddy_swipe, p, -1) != p, 1, "buddy page has a way out");
+
+  // beta.11 (PW-UI-010): night window and brightness.
+  orbit::NightMode night;
+  expect(night.active(22 * 60), 0, "night mode off by default");
+  night.enabled = true;  // 20:00-07:00
+  expect(night.active(19 * 60 + 59), 0, "before the window");
+  expect(night.active(20 * 60), 1, "window start");
+  expect(night.active(0), 1, "midnight");
+  expect(night.active(6 * 60 + 59), 1, "just before the end");
+  expect(night.active(7 * 60), 0, "window end");
+  expect(night.active(-1), 0, "no clock");
+  night.start = 13 * 60;
+  night.end = 15 * 60;  // same-day window (afternoon nap)
+  expect(night.active(14 * 60), 1, "same-day window");
+  expect(night.active(16 * 60), 0, "after same-day window");
+  night.end = night.start;
+  expect(night.active(13 * 60), 0, "empty window");
+
+  expect(orbit::backlight_level(80, 100, false), 80, "full scale");
+  expect(orbit::backlight_level(80, 10, false), 12, "10 % scale keeps the 12 % floor");
+  expect(orbit::backlight_level(80, 0, false), 12, "scale below 10 clamps");
+  expect(orbit::backlight_level(80, 50, false), 40, "half scale");
+  expect(orbit::backlight_level(80, 100, false, 8), 8, "night target below the floor");
+  expect(orbit::backlight_level(20, 100, false, 30), 30, "night target is the level");
+  expect(orbit::backlight_level(80, 100, false, 1), 5, "night minimum");
+  expect(orbit::backlight_level(30, 100, true, 10), 10, "standby capped at night");
+  expect(orbit::backlight_level(5, 100, true, 10), 5, "standby never brighter at night");
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;
 }

@@ -16,8 +16,7 @@
 
 namespace orbit {
 
-// System (beta.5): the reduced system page in the theme (owner decision 2A).
-enum class Page { Weather, Light, Media, Time, More, Radar, Standby, Menu, Profiles, Avatars, System };
+// Page, the menus and the swipe orders are in orbit_model.h (host tested).
 constexpr int page_number(Page page) {
   switch (page) {
     case Page::Standby: return 7;
@@ -72,14 +71,6 @@ struct Typography {
   int cap_percent;
 };
 
-inline constexpr std::array<Page, 7> adult_menu{
-    Page::Light, Page::Time, Page::Media, Page::Radar, Page::Weather, Page::More, Page::Standby};
-inline constexpr std::array<Page, 5> buddy_menu{
-    Page::Light, Page::More, Page::Media, Page::Weather, Page::Standby};
-inline constexpr std::array<Page, 5> adult_swipe{
-    Page::Light, Page::Time, Page::Media, Page::Weather, Page::More};
-inline constexpr std::array<Page, 4> buddy_swipe{
-    Page::Light, Page::More, Page::Media, Page::Weather};
 inline constexpr std::array<std::string_view, 4> buddy_avatars{
     "Junge · Blond", "Junge · Braun", "Mädchen · Blond", "Mädchen · Braun"};
 
@@ -127,13 +118,31 @@ class Display {
   Page last_primary() const { return this->last_primary_; }
   const Profile &profile() const { return this->profile_; }
   int backlight(bool standby = false) const {
-    // beta.5: the parent's brightness (web interface) scales the theme's level.
-    const int level = panel_backlight_percent(palettes[this->profile_.index].backlight, standby) *
-                      this->backlight_scale_ / 100;
-    return standby ? level : std::max(12, level);
+    // beta.5: the parent's brightness (web interface) scales the theme's level;
+    // beta.11 (PW-UI-010): in the night window the night target applies.
+    return backlight_level(palettes[this->profile_.index].backlight, this->backlight_scale_, standby,
+                           this->night_ ? this->night_percent_ : -1);
   }
-  // beta.5: brightness from the web interface, 30-100 % of the theme level.
-  void brightness(int percent) { this->backlight_scale_ = std::clamp(percent, 30, 100); }
+  // beta.11: brightness from the web interface or the knob, 10-100 % of the theme level.
+  void brightness(int percent) {
+    percent = std::clamp(percent, brightness_minimum, 100);
+    if (percent == this->backlight_scale_) return;
+    this->backlight_scale_ = percent;
+    if (this->page_ == Page::System) this->dirty();
+  }
+  // beta.11 (PW-UI-010): whether the night window is active and its target;
+  // true when the backlight has to be applied again.
+  bool night(bool active, int percent) {
+    percent = std::clamp(percent, night_brightness_minimum, 100);
+    if (active == this->night_ && percent == this->night_percent_) return false;
+    this->night_ = active;
+    this->night_percent_ = percent;
+    if (this->page_ == Page::System) this->dirty();
+    return true;
+  }
+  bool night_active() const { return this->night_; }
+  int night_percent() const { return this->night_percent_; }
+  int brightness_setting() const { return this->backlight_scale_; }
   const Palette &palette() const { return this->col(); }
   const Typography &typography() const { return this->type(); }
   int control_radius(int height) const {
@@ -293,8 +302,8 @@ class Display {
   }
 
   Page swipe_target(int direction) const {
-    if (this->profile_.buddy()) return this->adjacent(buddy_swipe, direction);
-    return this->adjacent(adult_swipe, direction);
+    if (this->profile_.buddy()) return adjacent_page(buddy_swipe, this->page_, direction);
+    return adjacent_page(adult_swipe, this->page_, direction);
   }
 
   Input tap(int x, int y) {
@@ -389,7 +398,7 @@ class Display {
           } else if (near(center, 150, touch_radius + 12)) {
             return Input::Settings;
           }
-          if (near(180, 284, 34)) return this->profile_.buddy() ? Input::Timer : Input::Profiles;
+          if (!this->profile_.buddy() && near(180, 284, 34)) return Input::Profiles;
           return Input::None;
         }
         if (x >= 75 && x <= 145 && y >= 91 && y <= 250)
@@ -397,7 +406,6 @@ class Display {
         if (x >= 215 && x <= 285 && y >= 91 && y <= 250)
           return y <= 170 ? Input::Photos : Input::Settings;
         if (!this->profile_.buddy() && near(180, 284, 34)) return Input::Profiles;
-        if (this->profile_.buddy() && near(180, 284, 34)) return Input::Timer;
         return Input::None;
       case Page::Radar: return Input::Back;
       case Page::System:
@@ -674,7 +682,9 @@ class Display {
   static constexpr int text_radius = 172;
   static constexpr int touch_radius = 32;
   static constexpr int chip_height = 46;
-  static constexpr int system_toggle_y = 262;
+  static constexpr int system_toggle_y = 266;
+  // beta.11 (PW-UI-010): turning on the System page sets the brightness.
+  static constexpr int system_brightness_y = 228;
   static constexpr int time_tabs_y = 82;
   static constexpr int time_digits_y = 168;
   static constexpr int time_button_y = 250;
@@ -710,6 +720,8 @@ class Display {
   int time_field_{-1};
   uint32_t time_field_tick_{0};
   int backlight_scale_{100};
+  bool night_{false};
+  int night_percent_{15};
   uint32_t marquee_start_{0};
   uint32_t marquee_frame_{0};
   static constexpr uint32_t weather_volume_ms = 2500;
@@ -867,12 +879,6 @@ class Display {
     for (int i = 0; i < this->menu_size(); ++i)
       if (this->menu_page(i) == page) return i;
     return 0;
-  }
-  template <size_t N> Page adjacent(const std::array<Page, N> &pages, int direction) const {
-    const auto current = std::find(pages.begin(), pages.end(), this->page_);
-    if (current == pages.end()) return this->page_;
-    const int next = std::clamp(static_cast<int>(current - pages.begin()) + direction, 0, static_cast<int>(N) - 1);
-    return pages[next];
   }
 
   static lv_point_t polar(int radius, float angle) {
@@ -1698,9 +1704,11 @@ class Display {
       this->button(draw, link.x, link.y, touch_radius, link.icon, 27);
       this->text(draw, link.label, link.x, link.y + 42, this->type().caption, color.fg1, 112);
     }
+    // beta.11 (PW-UI-009): Buddy has no time button here any more;
+    // Timer/Wecker is its own swipe page.
+    if (this->profile_.buddy()) return;
     this->plate(draw, center, 292, 112, chip_height, false, true);
-    this->text(draw, this->profile_.buddy() ? "Zeit" : "Profile", center, 292,
-               this->type().label, color.fg1, 105);
+    this->text(draw, "Profile", center, 292, this->type().label, color.fg1, 105);
   }
 
   // beta.5 System page (2A): only what the knob itself needs; everything else
@@ -1717,17 +1725,23 @@ class Display {
       circle(draw, start + 5, y, 5, ok ? color.ok : color.crit);
       this->text(draw, label, start + 18, y, caption, ok ? color.fg1 : color.fg2, 200, true);
     };
-    int y = 128;
+    int y = 118;
     status(y, info.wifi, "WLAN");
     this->text(draw, info.wifi && !info.ip.empty() ? info.ip.c_str() : "nicht verbunden", center, y + 24, caption,
                color.fg2, 240);
-    y += 58;
+    y += 54;
     if (this->ha_) {
       status(y, info.ha, "Home Assistant");
-      y += 32;
+      y += 28;
     }
     // beta.5: a long firmware name runs through instead of ending in "…".
     this->marquee(draw, info.version.c_str(), y, caption, color.fg3, 220);
+    // beta.11 (PW-UI-010): turning here changes it; in the night window the
+    // night target, which is what the display shows at that moment.
+    char level[40];
+    if (this->night_) snprintf(level, sizeof(level), "Nachthelligkeit %d %%", this->night_percent_);
+    else snprintf(level, sizeof(level), "Helligkeit %d %%", this->backlight_scale_);
+    this->text(draw, level, center, system_brightness_y, caption, color.fg1, 240);
     this->plate(draw, center, system_toggle_y, 156, chip_height, info.haptic, true);
     this->text(draw, info.haptic ? "Vibration an" : "Vibration aus", center, system_toggle_y, this->type().label,
                info.haptic ? color.onAccent : color.fg1, 150);

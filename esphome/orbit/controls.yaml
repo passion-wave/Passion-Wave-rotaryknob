@@ -243,10 +243,7 @@ script:
               else if (current == Page::Weather)
                 ui_next::framework.orbit_action(Action::WEATHER_DETAILS);
               break;
-            case Input::Timer:
-              if (current == Page::More) show(Page::Time);
-              else id(timer_start_pause).execute();
-              break;
+            case Input::Timer: id(timer_start_pause).execute(); break;
             case Input::TimerReset: id(timer_reset).execute(); break;
             case Input::Alarm:
               // beta.5 (test 3): the Wecker tab of the Time page switches the
@@ -349,6 +346,22 @@ script:
             orbit::display.time_touch();
             orbit::display.timer(id(timer_remaining_seconds), id(timer_running), id(timer_finished),
                                  id(alarm_hour), id(alarm_minute), id(alarm_enabled) || id(alarm_alert_active));
+            id(play_haptic_feedback).execute();
+            return;
+          }
+          // beta.11 (PW-UI-010): turning on the System page is the display
+          // brightness; in the night window the night target, which is the
+          // level the display shows then.
+          if (current == Page::System) {
+            if (orbit::display.night_active()) {
+              id(display_night_brightness) = std::clamp(id(display_night_brightness) + 5 * steps,
+                                                        orbit::night_brightness_minimum, 100);
+              id(orbit_night_check).execute();
+            } else {
+              auto call = id(display_brightness_number).make_call();
+              call.set_value(std::clamp(id(display_brightness_percent) + 5 * steps, orbit::brightness_minimum, 100));
+              call.perform();
+            }
             id(play_haptic_feedback).execute();
             return;
           }
@@ -463,3 +476,62 @@ script:
           if (id(media_pending_volume_sync) && orbit::due(now, id(media_volume_sync_deadline_ms)) &&
               (orbit::display.media_ready() || demo))
             id(media_sync_remote).execute();
+
+  # beta.11 (PW-UI-010): night mode. Evaluated every 15 s against the Home
+  # Assistant clock; without a valid clock it stays off.
+  - id: orbit_night_check
+    mode: restart
+    then:
+      - lambda: |-
+          auto now = id(ha_time).now();
+          if (!now.is_valid()) now = id(sntp_time).now();
+          orbit::NightMode night;
+          night.enabled = id(display_night_enabled);
+          night.start = id(display_night_start);
+          night.end = id(display_night_end);
+          night.percent = id(display_night_brightness);
+          const bool active = now.is_valid() && night.active(now.hour * 60 + now.minute);
+          if (!orbit::display.night(active, night.percent)) return;
+          ESP_LOGI("orbit", "Night mode %s (%d %%)", active ? "on" : "off", orbit::display.night_percent());
+          if (orbit::display.visible()) {
+            id(orbit_apply_backlight).execute(orbit::display.page() == orbit::Page::Standby);
+          } else if (!id(display_sleeping)) {
+            // Legacy full-screen pages (photo screensaver, cover) keep their
+            // own level; the capped output takes the new limit right away.
+            const auto &values = id(display_backlight).current_values;
+            id(backlight_night_capped).set_level(values.is_on() ? values.get_brightness() : 0.0f);
+          }
+
+globals:
+  - id: display_night_enabled
+    type: bool
+    restore_value: yes
+    initial_value: 'false'
+  - id: display_night_start  # minute of the day
+    type: int
+    restore_value: yes
+    initial_value: '1200'
+  - id: display_night_end
+    type: int
+    restore_value: yes
+    initial_value: '420'
+  - id: display_night_brightness  # % backlight duty
+    type: int
+    restore_value: yes
+    initial_value: '15'
+
+interval:
+  - interval: 15s
+    then:
+      - script.execute: orbit_night_check
+
+# beta.11 (PW-UI-010): every backlight write passes the night cap, so the
+# screensaver and full-screen pages with their fixed 70-100 % stay dim at night.
+output:
+  - platform: template
+    id: backlight_night_capped
+    type: float
+    write_action:
+      - lambda: |-
+          const float cap = orbit::display.night_active() ? orbit::display.night_percent() / 100.0f : 1.0f;
+          id(backlight_pwm).set_level(std::min(state, cap));

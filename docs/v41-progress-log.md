@@ -1657,3 +1657,20 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   per QR/Captive-Portal mit Handy an einem Knopf ohne WLAN, Flash „später am
   Knopf“, HA-Speicher (96 %), ESPHome-Dashboard-App, Gates clean-install und
   physical-cover-media, Hörtests.
+
+### 45h. beta.10 freigegeben, beta.11 begonnen (2026-12-14/15)
+
+- beta.10 am 14.12. gebaut (lokal 4067 s, Performancebudget 3300 s nur
+  Warnung), CI-Lauf 49357150915, Web-PR #51, OTA Büro 19:47, Timo 19:50,
+  Marco 19:53. Promote am 15.12. nach Integration 4.1.0b10 und HA-Neustart
+  abgeschlossen. Besuchen-Button an Orbit, S3 und Bridge bei Timo und Marco;
+  der Büro-Knopf war seit 14:25 offline (S3 und Bridge gleichzeitig, kein
+  Ping), sein Eintrag blieb in `setup_retry`.
+- Eigentümer-Befunde 15.12.: PW-UI-009 (Buddy: kein Weg aus Timer/Wecker) und
+  PW-UI-010 (nachts im Kinderzimmer zu hell). Für beta.11 umgesetzt: Zeit als
+  letzte Buddy-Wischseite und Menüeintrag, Zeit-Knopf auf „Mehr“ entfernt;
+  Helligkeit 10–100 % im Web und per Drehen auf der System-Seite; Nachtmodus
+  (an/aus, von, bis, Zielhelligkeit) im Web, alle 15 s gegen die HA-Uhr, mit
+  Obergrenze am Backlight-Ausgang für Bildschirmschoner und Vollbild-Cover.
+  Seitenfolgen, Nachtfenster und Helligkeitsrechnung als Host-Test in
+  `tests/orbit_model_test.cpp`, Regeln in `tests/test_v41_beta11.py`.
