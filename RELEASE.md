@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0-beta.10
+# Firmware and integration 4.1.0-beta.11
 
-Release summary: Visit-Button an jedem Knopf-Gerät öffnet das Webinterface; S3-Update ohne falsche Fehlmeldung bei stillem Download; Marketplace-Archiv unter 100 MB
+Release summary: Buddy: Zeit als Wischseite statt Knopf auf Mehr; Helligkeit 10–100 % am Knopf und im Web; Nachtmodus mit Zeitfenster und Zielhelligkeit
 
 ## Repository scope
 
