@@ -54,8 +54,11 @@ int main() {
 
   // beta.11 (PW-UI-010): night window and brightness.
   orbit::NightMode night;
-  expect(night.active(22 * 60), 0, "night mode off by default");
-  night.enabled = true;  // 20:00-07:00
+  // beta.13 (PW-UI-012): on by default, 20:00-07:00 at 5 %.
+  expect(night.enabled, 1, "night mode on by default");
+  expect(night.start, 20 * 60, "default start 20:00");
+  expect(night.end, 7 * 60, "default end 07:00");
+  expect(night.percent, 5, "default night brightness 5 %");
   expect(night.active(19 * 60 + 59), 0, "before the window");
   expect(night.active(20 * 60), 1, "window start");
   expect(night.active(0), 1, "midnight");
@@ -75,7 +78,16 @@ int main() {
   expect(orbit::backlight_level(80, 50, false), 40, "half scale");
   expect(orbit::backlight_level(80, 100, false, 8), 8, "night target below the floor");
   expect(orbit::backlight_level(20, 100, false, 30), 30, "night target is the level");
-  expect(orbit::backlight_level(80, 100, false, 1), 5, "night minimum");
+  expect(orbit::backlight_level(80, 100, false, 1), 1, "night minimum 1 %");
+  expect(orbit::backlight_level(80, 100, false, 0), 1, "night target never 0");
+  // beta.13 (PW-UI-012): 1 % steps up to 5 %, then 5 % steps.
+  expect(orbit::night_brightness_step(5, -1), 4, "5 down to 4");
+  expect(orbit::night_brightness_step(2, -3), 1, "never below 1 %");
+  expect(orbit::night_brightness_step(1, 1), 2, "1 up to 2");
+  expect(orbit::night_brightness_step(4, 2), 10, "4 -> 5 -> 10");
+  expect(orbit::night_brightness_step(10, -1), 5, "10 down to 5");
+  expect(orbit::night_brightness_step(7, -1), 5, "7 down to 5, not 2");
+  expect(orbit::night_brightness_step(98, 3), 100, "never above 100 %");
   expect(orbit::backlight_level(30, 100, true, 10), 10, "standby capped at night");
   expect(orbit::backlight_level(5, 100, true, 10), 5, "standby never brighter at night");
 

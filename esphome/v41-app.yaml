@@ -731,6 +731,12 @@ interval:
               call.set_value(minutes);
               call.perform();
             }
+            // beta.13 (PW-UI-012): display off on the power supply.
+            if (const int minutes = pw_web::handler->take_off_usb(); minutes >= 0) {
+              auto call = id(display_off_usb_number).make_call();
+              call.set_value(minutes);
+              call.perform();
+            }
             // beta.5: device settings from the page (moved off the knob).
             {
               using H = pw_web::Handler;
@@ -873,6 +879,7 @@ interval:
               live.theme = orbit::display.profile().theme();
               live.turn = id(orbit_turn_mode);
               live.dim_usb = id(display_dim_usb_minutes);
+              live.off_usb = id(display_off_usb_minutes);
               live.haptic = id(haptic_enabled) ? 1 : 0;
               live.rotary_effect = id(haptic_effect_index);
               live.timer_effect = id(timer_done_haptic_effect_index);

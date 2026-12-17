@@ -195,11 +195,13 @@ a{color:var(--accent)}
     <div class="row" style="margin-top:8px"><span class="sub grow">von</span><input id="nightStart" type="time" style="max-width:130px"></div>
     <div class="row" style="margin-top:8px"><span class="sub grow">bis</span><input id="nightEnd" type="time" style="max-width:130px"></div>
     <p class="sub" style="margin-top:8px">Helligkeit in der Nacht <b id="nightVal"></b></p>
-    <input id="nightBright" type="range" min="5" max="100" step="5" style="width:100%">
+    <input id="nightBright" type="range" min="1" max="100" step="1" style="width:100%">
     <p class="sub" style="margin-top:14px">Display dimmen im Akkubetrieb nach</p>
     <select id="dimBat"><option value="15">15 Sekunden</option><option value="30">30 Sekunden</option><option value="60">1 Minute</option><option value="120">2 Minuten</option></select>
     <p class="sub" style="margin-top:14px">Display dimmen am Netzteil nach</p>
     <select id="dimUsb"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="30">30 Minuten</option><option value="60">1 Stunde</option><option value="0">nie</option></select>
+    <p class="sub" style="margin-top:14px">Display aus am Netzteil nach</p>
+    <select id="offUsb"><option value="0">nie</option><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="30">30 Minuten</option><option value="60">1 Stunde</option><option value="120">2 Stunden</option></select>
     <p class="sub" style="margin-top:14px">Bildschirmschoner nach</p>
     <select id="saver"><option value="10">10 Sekunden</option><option value="30">30 Sekunden</option><option value="60">1 Minute</option><option value="120">2 Minuten</option><option value="300">5 Minuten</option><option value="600">10 Minuten</option></select>
     <p class="sub" style="margin-top:14px">Wach halten (Display und Akku-Schlaf aus, für Tests)</p>
@@ -343,6 +345,7 @@ function render(){
   $('#updInstall').classList.toggle('hidden',u.state!=='available'&&u.state!=='bridge_failed');
   $$('#themes button').forEach(b=>b.classList.toggle('on',Number(b.dataset.t)===S.theme));
   $$('#turnSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.turn)===S.turn));
+  if(S.off_usb>=0&&document.activeElement!==$('#offUsb')){if(![...$('#offUsb').options].some(o=>Number(o.value)===S.off_usb))$('#offUsb').add(new Option(S.off_usb+' Minuten',S.off_usb));$('#offUsb').value=String(S.off_usb)}
   if(S.dim_usb>=0&&document.activeElement!==$('#dimUsb')){if(![...$('#dimUsb').options].some(o=>Number(o.value)===S.dim_usb))$('#dimUsb').add(new Option(S.dim_usb+' Minuten',S.dim_usb));$('#dimUsb').value=String(S.dim_usb)}
   $$('#hapticSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.haptic)===S.haptic));
   $$('#awakeSeg button').forEach(b=>b.classList.toggle('on',Number(b.dataset.awake)===S.keep_awake));
@@ -606,6 +609,7 @@ $('#nightBright').oninput=e=>{$('#nightVal').textContent=e.target.value+' %'};
 $('#nightBright').onchange=e=>setDevice({night_brightness:Number(e.target.value)});
 $('#dimBat').onchange=e=>setDevice({dim_battery:Number(e.target.value)});
 $('#alarmVol').onchange=e=>setDevice({alarm_volume:Number(e.target.value)});
+$('#offUsb').onchange=async e=>{try{await api('settings',{off_usb:Number(e.target.value)});S.off_usb=Number(e.target.value);toast('Gespeichert')}catch(err){toast(msg(err))}};
 $('#dimUsb').onchange=async e=>{try{await api('settings',{dim_usb:Number(e.target.value)});S.dim_usb=Number(e.target.value);toast('Gespeichert')}catch(err){toast(msg(err))}};
 $('#favBtn').onclick=async()=>{const b=$('#favBtn');b.disabled=true;try{let r=await api('sonos/favorites',{});for(let i=0;i<30&&r.state==='running';i++){$('#favText').textContent=favText(r);await new Promise(f=>setTimeout(f,1000));r=await api('sonos/favorites')}$('#favText').textContent=favText(r);if(r.state==='done'){toast(r.added?'Favoriten übernommen':'Nichts Neues gefunden');renderCatalog(await api('catalog'))}}catch(e){toast(msg(e))}b.disabled=false};
 $('#learnBtn').onclick=async()=>{try{await api('sonos/learn',{});toast('Spotify-Konto übernommen');await load()}catch(e){toast(msg(e))}};

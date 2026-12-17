@@ -374,8 +374,8 @@ script:
               return;
             }
             if (orbit::display.night_active()) {
-              id(display_night_brightness) = std::clamp(id(display_night_brightness) + 5 * steps,
-                                                        orbit::night_brightness_minimum, 100);
+              // beta.13 (PW-UI-012): 1 % steps up to 5 %, then 5 % steps.
+              id(display_night_brightness) = orbit::night_brightness_step(id(display_night_brightness), steps);
               id(orbit_night_check).execute();
             } else {
               auto call = id(display_brightness_number).make_call();
@@ -554,10 +554,12 @@ script:
           pw_reset::erase_and_reboot("s3");
 
 globals:
+  # beta.13 (PW-UI-012): night mode on by default, 20:00-07:00 at 5 %; a
+  # factory reset brings these defaults back.
   - id: display_night_enabled
     type: bool
     restore_value: yes
-    initial_value: 'false'
+    initial_value: 'true'
   - id: display_night_start  # minute of the day
     type: int
     restore_value: yes
@@ -569,7 +571,7 @@ globals:
   - id: display_night_brightness  # % backlight duty
     type: int
     restore_value: yes
-    initial_value: '15'
+    initial_value: '5'
   # beta.12 (PW-UI-011): the factory reset request and the Bridge's answer.
   - id: orbit_reset_token
     type: uint32_t

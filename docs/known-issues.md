@@ -312,6 +312,24 @@ reset), the step stays open until then and opens the mode choice when tapped.
 Regression tests: a rule test that the step is only done with `mode_chosen`,
 and a firmware test that a reset clears it.
 
+### PW-UI-012: Night mode defaults and display off on the power supply
+
+Requested by the owner on 2026-12-17. Night mode is on by default, 20:00 to
+07:00 at 5 %, also after a factory reset. The night brightness goes down to
+1 %, in 1 % steps up to 5 % and in 5 % steps above (knob and web page). New
+setting "Display aus am Netzteil" (web page and Home Assistant, 0 = never,
+the default): on the power supply the display goes off after these minutes
+without input, as on battery; touch or a turn wakes it, a timer or alarm
+keeps it on, there is no deep sleep on the power supply.
+
+Implemented for beta.13. The backlight is a 1 kHz LEDC output without gamma
+correction, so 1 % is a real duty step; whether 1-4 % are still visible and
+free of flicker on the panel is checked on the knob. Tests:
+`tests/orbit_model_test.cpp` (defaults, steps, minimum),
+`tests/test_v41_beta13.py` (defaults, web and HA plumbing, sleep rule).
+Existing knobs keep a night setting the owner saved; only knobs that never
+saved one, and reset knobs, get the new defaults.
+
 ### PW-LIGHT-004: WLED preset latency
 
 Measured delay is dominated by WLED and stored preset transition time; the

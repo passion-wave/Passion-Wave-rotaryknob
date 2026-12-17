@@ -40,6 +40,7 @@ struct Live {
   int theme{-1};  // Orbit theme: 0 Glass, 1 Drive, 2 Precision, 3 Hearth, 4 Buddy
   int turn{-1};     // orbit::Turn
   int dim_usb{-1};  // minutes, 0 = never
+  int off_usb{-1};  // beta.13 (PW-UI-012): display off on the power supply, minutes, 0 = never
   // beta.5: settings moved from the knob's system page to the page.
   int haptic{-1}, rotary_effect{-1}, timer_effect{-1}, screensaver{-1}, keep_awake{-1};
   // beta.5 (test 3): brightness, dimming on battery, timer/alarm on the speaker.
@@ -326,6 +327,7 @@ class Handler : public AsyncWebHandler {
   // Turn behaviour and dimming on the power supply, from the page.
   int take_turn() { return this->turn_request_.exchange(-1); }
   int take_dim_usb() { return this->dim_usb_request_.exchange(-1); }
+  int take_off_usb() { return this->off_usb_request_.exchange(-1); }
   // beta.5 device settings (owner decision 2A): -1 when nothing is pending.
   enum Device { HAPTIC, ROTARY_EFFECT, TIMER_EFFECT, SCREENSAVER, KEEP_AWAKE, BRIGHTNESS, DIM_BATTERY,
                 ALARM_VOLUME, NIGHT_MODE, NIGHT_START, NIGHT_END, NIGHT_BRIGHTNESS, DEVICE_COUNT };
@@ -557,6 +559,7 @@ class Handler : public AsyncWebHandler {
       number("theme", this->live_.theme);
       number("turn", this->live_.turn);
       number("dim_usb", this->live_.dim_usb);
+      number("off_usb", this->live_.off_usb);
       text("integration", this->live_.integration);
       text("weather_place", settings.weather_place);
       text("weather_status", this->live_.weather);
@@ -672,13 +675,18 @@ class Handler : public AsyncWebHandler {
           ok = ok && minutes >= 0 && minutes <= 120;
           if (ok) this->dim_usb_request_.store(minutes);
         }
+        if (o["off_usb"].is<int>()) {
+          const int minutes = o["off_usb"].as<int>();
+          ok = ok && minutes >= 0 && minutes <= 240;
+          if (ok) this->off_usb_request_.store(minutes);
+        }
         const struct { const char *key; Device which; int low, high; } device[]{
             {"haptic", HAPTIC, 0, 1},          {"rotary_effect", ROTARY_EFFECT, 1, 123},
             {"timer_effect", TIMER_EFFECT, 1, 123}, {"screensaver", SCREENSAVER, 10, 600},
             {"keep_awake", KEEP_AWAKE, 0, 1},       {"brightness", BRIGHTNESS, 10, 100},
             {"dim_battery", DIM_BATTERY, 15, 120},  {"alarm_volume", ALARM_VOLUME, 0, 100},
             {"night_mode", NIGHT_MODE, 0, 1},       {"night_start", NIGHT_START, 0, 1439},
-            {"night_end", NIGHT_END, 0, 1439},      {"night_brightness", NIGHT_BRIGHTNESS, 5, 100}};
+            {"night_end", NIGHT_END, 0, 1439},      {"night_brightness", NIGHT_BRIGHTNESS, 1, 100}};
         for (const auto &d : device) {
           if (!o[d.key].is<int>()) continue;
           const int value = o[d.key].as<int>();
@@ -751,6 +759,7 @@ class Handler : public AsyncWebHandler {
   std::atomic<int> theme_request_{-1};
   std::atomic<int> turn_request_{-1};
   std::atomic<int> dim_usb_request_{-1};
+  std::atomic<int> off_usb_request_{-1};
   // Every slot starts "nothing pending" (-1); a missing initializer would be
   // 0 and apply brightness, dimming and alarm volume 0 at the first loop.
   std::atomic<int> device_request_[DEVICE_COUNT]{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};

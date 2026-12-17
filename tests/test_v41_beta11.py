@@ -62,7 +62,7 @@ class Brightness(unittest.TestCase):
             self.assertIn(f'number("{key}", this->live_.{key});', WEB)
             self.assertIn(f"live.{key} =", APP)
         for entry in ('{"night_mode", NIGHT_MODE, 0, 1}', '{"night_start", NIGHT_START, 0, 1439}',
-                      '{"night_end", NIGHT_END, 0, 1439}', '{"night_brightness", NIGHT_BRIGHTNESS, 5, 100}'):
+                      '{"night_end", NIGHT_END, 0, 1439}', '{"night_brightness", NIGHT_BRIGHTNESS, 1, 100}'):
             self.assertIn(entry, WEB)
         for element in ('id="nightSeg"', 'id="nightStart"', 'id="nightEnd"', 'id="nightBright"'):
             self.assertIn(element, PAGE)

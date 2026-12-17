@@ -1111,6 +1111,12 @@ globals:
     type: int
     restore_value: yes
     initial_value: '15'
+  # beta.13 (PW-UI-012): display off on the power supply after minutes
+  # without input, 0 = never (the default, as before).
+  - id: display_off_usb_minutes
+    type: int
+    restore_value: yes
+    initial_value: '0'
   # Turn behaviour, orbit::Turn (0 even, 1 dynamic, 2 boost).
   - id: orbit_turn_mode
     type: int
@@ -5088,7 +5094,10 @@ script:
       - if:
           condition:
             lambda: |-
-              return id(battery_percentage_cache) < 100 &&
+              // beta.13 (PW-UI-012): also on the power supply, when the
+              // owner set "Display aus am Netzteil".
+              return (id(battery_percentage_cache) < 100 ||
+                      (id(external_power_detected) && id(display_off_usb_minutes) > 0)) &&
                      !id(display_keep_awake) &&
                      !id(display_sleeping);
           then:
@@ -10003,6 +10012,21 @@ interval:
                        static_cast<uint32_t>(timeout_seconds) * 1000UL;
           then:
             - script.execute: sleep_display_below_full
+      # beta.13 (PW-UI-012): display off on the power supply after the
+      # owner's minutes without input; touch or a turn wakes it as on battery.
+      - if:
+          condition:
+            lambda: |-
+              return id(external_power_detected) &&
+                     id(display_off_usb_minutes) > 0 &&
+                     !id(display_keep_awake) &&
+                     !id(display_sleeping) &&
+                     !id(timer_running) &&
+                     !id(alarm_alert_active) &&
+                     (millis() - id(ui_last_activity_ms)) >=
+                       static_cast<uint32_t>(id(display_off_usb_minutes)) * 60000UL;
+          then:
+            - script.execute: sleep_display_below_full
       - if:
           condition:
             lambda: |-
@@ -11521,6 +11545,23 @@ number:
       - lambda: |-
           id(display_dim_usb_minutes) = std::clamp(static_cast<int>(roundf(x)), 0, 120);
           id(display_dim_usb_number).publish_state(id(display_dim_usb_minutes));
+          id(ui_last_activity_ms) = millis();
+  - platform: template
+    name: "Display aus am Netzteil"
+    id: display_off_usb_number
+    entity_category: config
+    icon: mdi:power-plug-off-outline
+    lambda: "return id(display_off_usb_minutes);"
+    update_interval: never
+    min_value: 0
+    max_value: 240
+    step: 5
+    mode: box
+    unit_of_measurement: "min"
+    set_action:
+      - lambda: |-
+          id(display_off_usb_minutes) = std::clamp(static_cast<int>(roundf(x)), 0, 240);
+          id(display_off_usb_number).publish_state(id(display_off_usb_minutes));
           id(ui_last_activity_ms) = millis();
   - platform: template
     name: "Display Dimmhelligkeit"

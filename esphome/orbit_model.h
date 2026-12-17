@@ -27,15 +27,31 @@ constexpr int panel_backlight_percent(int preferred, bool standby) {
 // 10 % (was 30 %, too bright at night in a child's room) to 100 %.
 inline constexpr int brightness_minimum = 10;
 // The night target may go below the normal 12 % floor of active views.
-inline constexpr int night_brightness_minimum = 5;
+// beta.13 (PW-UI-012): down to 1 %, in 1 % steps up to 5 %, above in 5 % steps.
+inline constexpr int night_brightness_minimum = 1;
+inline constexpr int night_brightness_fine_limit = 5;
+inline constexpr int night_brightness_default = 5;
+
+// One turn of the knob on the System page at night, step by step.
+constexpr int night_brightness_step(int value, int steps) {
+  value = std::clamp(value, night_brightness_minimum, 100);
+  for (; steps > 0; steps--)
+    value = std::min(100, value < night_brightness_fine_limit ? value + 1 : value + 5);
+  for (; steps < 0; steps++)
+    value = value > night_brightness_fine_limit
+                ? std::max(night_brightness_fine_limit, value - 5)
+                : std::max(night_brightness_minimum, value - 1);
+  return value;
+}
 
 // beta.11 (PW-UI-010): night mode, from-to in minutes of the day with a
 // target brightness. A window over midnight (20:00-07:00) is the usual case.
+// beta.13 (PW-UI-012): on by default, 20:00-07:00 at 5 %.
 struct NightMode {
-  bool enabled{false};
+  bool enabled{true};
   int start{20 * 60};
   int end{7 * 60};
-  int percent{15};
+  int percent{night_brightness_default};
 
   bool active(int minute) const {
     if (!enabled || minute < 0 || minute >= 24 * 60 || start == end) return false;
