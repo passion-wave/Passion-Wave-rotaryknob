@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0-beta.11
+# Firmware and integration 4.1.0-beta.12
 
-Release summary: Buddy: Zeit als Wischseite statt Knopf auf Mehr; Helligkeit 10–100 % am Knopf und im Web; Nachtmodus mit Zeitfenster und Zielhelligkeit
+Release summary: Werksreset am Knopf ohne Neuinstallation (PIN vergessen): löscht PIN, WLAN und alle Einstellungen auf beiden Chips
 
 ## Repository scope
 
