@@ -1691,3 +1691,22 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   Antwort 67), Bridge löscht ihr NVS nach der Antwort, S3 danach seins.
   Firmware und `pw_setup` bleiben. Host-Tests `orbit_model_test.cpp`,
   `reset_core_test.cpp`, Regeln `test_v41_beta12.py`.
+
+### 45j. beta.12 ausgerollt, Werksreset am Büro-Knopf geprüft (2026-12-17)
+
+- beta.12 am 17.12. gebaut, CI-Lauf 50120339761, Web-PR #53. OTA Büro-Bridge
+  19:38, Timo 19:52, Marco 19:56. Integration 4.1.0b12 über den Marketplace,
+  HA-Neustart 21:00, Promote mit Nachweis bestanden.
+- Büro-S3: Das Update brach in Sonos Direkt viermal ab (`ota_error:18`
+  bei 30–88 %, über HA und über die Weboberfläche, auch nach Neustart und
+  direkt am Router). Nach dem Wechsel in den HA-Modus durch den Eigentümer
+  lief es in unter einer Minute durch (21:09). Neu erfasst als PW-FW-009.
+- PW-UI-011 physisch am Büro-Knopf (Freigabe des Eigentümers), ferngesteuert
+  über `pw_test_input`: fünf Taps auf den Titel, Prüf-Tap auf den
+  Vibrationsschalter (schaltete nicht, Dialog offen), dann je eine Raste
+  drehen und „Zurücksetzen“ antippen. Bridge und S3 gingen um 21:17:38/39
+  gleichzeitig vom Netz und kamen nicht ins Heimnetz zurück. Der erste
+  Durchlauf lief ins Leere, weil der Bildschirmschoner (30 s) den Dialog
+  in der Pause zwischen zwei Skripten geschlossen hatte; mit „Wach halten“
+  und einem Lauf ohne Pause klappte es. Offen: Eigentümer bestätigt das
+  WLAN-Setup am Knopf und richtet ihn neu ein.

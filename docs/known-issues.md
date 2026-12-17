@@ -91,8 +91,16 @@ has to be connected again (its API key is gone). The web interface has no
 reset; its "PIN vergessen?" text names the knob path. Tests:
 `tests/orbit_model_test.cpp` (dialog rules), `tests/reset_core_test.cpp`
 (link frames), `tests/test_v41_beta12.py` (wiring, Bridge-first order, no
-settings outside NVS). Physical check on a knob that may be reset still
-open.
+settings outside NVS).
+
+Physical check on 2026-12-17 (office knob, beta.12, triggered remotely with
+`pw_test_input`): five title taps opened the dialog, the dial was turned one
+step at a time with a confirm tap after each step, and at the code both chips
+went offline in the same second (Bridge 21:17:39, S3 21:17:38) and did not
+rejoin the home network. Note for remote tests: the screensaver (30 s) closes
+the dialog, so "Wach halten" has to be on, or the whole sequence has to run
+without a pause. Still open: the owner confirms the Wi-Fi setup screen on the
+knob and onboards it again from the phone.
 
 ### Orbit display backlight
 
@@ -226,6 +234,26 @@ from short and long playlists on both devices.
 The integration serializes Music Assistant commands and discards obsolete
 generations. Perform rapid different and repeated selections on hardware and
 verify that an older queue build never replaces the latest chosen track.
+
+### PW-FW-009: S3 update fails while the knob runs in Sonos Direkt mode
+
+Seen on 2026-12-17 on the office knob (S3, 4.1.0-beta.11 to beta.12). In
+Sonos Direkt (Spotify) mode the S3 OTA download stopped four times between
+30 and 88 % with `ota_error:18` (ESPHome `OTA_CONNECTION_ERROR`), started from
+Home Assistant and from the knob web interface, also after a restart and with
+the knob next to the router. The Bridge of the same knob updated normally.
+After the owner switched the knob to Home Assistant mode the same update
+finished in under a minute. Probable cause: in Sonos Direkt mode the S3 keeps
+its own network work running (Sonos polling, cover and radar downloads,
+Spotify requests) and the download socket starves or times out.
+
+Expected: an update works in every mode. Fix direction: while an update is
+running, the S3 pauses its own network work in Sonos Direkt mode (polling,
+cover, radar, search) and resumes it afterwards, or the update first switches
+to a quiet state. Regression tests: a host or rule test that every network
+task of the Sonos Direkt path checks the "update running" state and stays
+quiet while it is set; physically one S3 update in Sonos Direkt mode on the
+office knob.
 
 ### PW-LIGHT-004: WLED preset latency
 
