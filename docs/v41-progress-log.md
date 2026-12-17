@@ -1674,3 +1674,20 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   Obergrenze am Backlight-Ausgang für Bildschirmschoner und Vollbild-Cover.
   Seitenfolgen, Nachtfenster und Helligkeitsrechnung als Host-Test in
   `tests/orbit_model_test.cpp`, Regeln in `tests/test_v41_beta11.py`.
+
+### 45i. beta.11 ausgerollt, Werksreset für beta.12 (2026-12-16/17)
+
+- beta.11 am 16.12. gebaut (lokal 3418 s, Budget 3300 s nur Warnung),
+  CI-Lauf 49870643457, Web-PR #52, OTA Büro 20:04, Marco 20:08, Timo 20:11
+  (Timos Entität lud das Manifest erst beim zweiten `update_entity`).
+  Integration 4.1.0b11 am 17.12. 07:56 installiert, HA-Neustart 16:46,
+  Promote danach bestanden (erster Versuch scheiterte einmalig an
+  Zusatztext nach dem JSON von `wrangler deployments list`, Wiederholung
+  sauber). Marcos Knopf beim Promote offline (`setup_retry`), Büro wieder
+  online.
+- PW-UI-011 (Eigentümer 16.12.): Werksreset ohne Neuinstallation bei
+  vergessener PIN. Umgesetzt für beta.12: fünf Taps auf den System-Titel,
+  Code eindrehen, „Zurücksetzen“; S3 fragt die Bridge (`FACTORY_RESET` 66,
+  Antwort 67), Bridge löscht ihr NVS nach der Antwort, S3 danach seins.
+  Firmware und `pw_setup` bleiben. Host-Tests `orbit_model_test.cpp`,
+  `reset_core_test.cpp`, Regeln `test_v41_beta12.py`.

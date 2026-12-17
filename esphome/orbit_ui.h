@@ -35,6 +35,8 @@ enum class Input {
   Profiles, FocusPrevious, FocusNext, Avatars, ChooseAvatar,
   Cover,  // beta.4: the small cover on the media page opens the full-screen cover
   TimeSelect,  // beta.5: tab or digit chosen on the Time page (haptic only)
+  // beta.12 (PW-UI-011): factory reset on the System page.
+  ResetTitle, ResetConfirm, ResetCancel,
 };
 
 // beta.5: what the System page and the battery caption show.
@@ -139,6 +141,32 @@ class Display {
     this->night_percent_ = percent;
     if (this->page_ == Page::System) this->dirty();
     return true;
+  }
+  // beta.12 (PW-UI-011): the factory reset dialog of the System page.
+  bool reset_title_tap(uint32_t now, int code) {
+    if (!this->reset_.title_tap(now, code)) return false;
+    this->dirty();
+    return true;
+  }
+  bool reset_open() const { return this->reset_.open(); }
+  void reset_turn(int steps) {
+    const int before = this->reset_.dial;
+    this->reset_.turn(steps);
+    if (this->reset_.dial != before) this->dirty();
+  }
+  bool reset_confirm() {
+    if (!this->reset_.confirm()) return false;
+    this->dirty();
+    return true;
+  }
+  void reset_failed() {
+    this->reset_.fail();
+    if (this->page_ == Page::System) this->dirty();
+  }
+  void reset_cancel() {
+    if (!this->reset_.open()) return;
+    this->reset_.cancel();
+    this->dirty();
   }
   bool night_active() const { return this->night_; }
   int night_percent() const { return this->night_percent_; }
@@ -256,7 +284,10 @@ class Display {
     if (page == Page::Menu) this->focus_ = this->menu_index(this->last_primary_);
     if (page == Page::Profiles) this->profile_focus_ = this->profile_.index;
     if (page == Page::Avatars) this->avatar_focus_ = this->avatar_;
-    if (page == Page::System) this->marquee_start_ = lv_tick_get();
+    if (page == Page::System) {
+      this->marquee_start_ = lv_tick_get();
+      this->reset_.cancel();  // beta.12: the reset dialog never reopens by itself
+    }
     this->page_ = page;
     if (page <= Page::More) this->last_primary_ = page;
     this->last_rot_ = 0;
@@ -409,6 +440,18 @@ class Display {
         return Input::None;
       case Page::Radar: return Input::Back;
       case Page::System:
+        // beta.12 (PW-UI-011): the factory reset dialog takes every tap.
+        if (this->reset_.open()) {
+          using Stage = FactoryReset::Stage;
+          if (this->reset_.stage == Stage::Waiting) return Input::None;
+          if (this->reset_.stage == Stage::Failed) return Input::ResetCancel;
+          if (this->reset_.armed() && y >= system_toggle_y - 26 && y <= system_toggle_y + 26 && x >= 90 &&
+              x <= 270)
+            return Input::ResetConfirm;
+          if (near(center, system_home_y, 34)) return Input::ResetCancel;
+          return Input::None;
+        }
+        if (y >= 58 && y <= 106 && x >= 100 && x <= 260) return Input::ResetTitle;
         if (near(center, system_home_y, 34)) return Input::Back;
         if (y >= system_toggle_y - 26 && y <= system_toggle_y + 26 && x >= 100 && x <= 260) return Input::Toggle;
         return Input::None;
@@ -722,6 +765,7 @@ class Display {
   int backlight_scale_{100};
   bool night_{false};
   int night_percent_{15};
+  FactoryReset reset_{};  // beta.12 (PW-UI-011)
   uint32_t marquee_start_{0};
   uint32_t marquee_frame_{0};
   static constexpr uint32_t weather_volume_ms = 2500;
@@ -1714,6 +1758,10 @@ class Display {
   // beta.5 System page (2A): only what the knob itself needs; everything else
   // is in the web interface. Centred rows fit the round 360 px display.
   void system_screen(Draw draw) const {
+    if (this->reset_.open()) {
+      this->reset_screen(draw);
+      return;
+    }
     const auto &color = this->col();
     const auto &info = this->system_;
     this->background(draw, true);
@@ -1746,6 +1794,40 @@ class Display {
     this->text(draw, info.haptic ? "Vibration an" : "Vibration aus", center, system_toggle_y, this->type().label,
                info.haptic ? color.onAccent : color.fg1, 150);
     // beta.5: back to More with the house, like every other auxiliary page.
+    this->button(draw, center, system_home_y, 24, Icon::HOME, 22);
+  }
+
+  // beta.12 (PW-UI-011): factory reset dialog. The reset is offered only once
+  // the knob is turned to the code shown; the house closes the dialog.
+  void reset_screen(Draw draw) const {
+    using Stage = FactoryReset::Stage;
+    const auto &color = this->col();
+    const auto &type = this->type();
+    this->background(draw, true);
+    this->title(draw, Icon::PLUG, "Werksreset", 82);
+    if (this->reset_.stage == Stage::Waiting) {
+      this->text(draw, "Wird zurückgesetzt …", center, 170, type.label, color.fg1, 260);
+      this->text(draw, "Der Knopf startet neu.", center, 204, type.caption, color.fg2, 240);
+      return;
+    }
+    if (this->reset_.stage == Stage::Failed) {
+      this->text(draw, "Bridge antwortet nicht", center, 158, type.label, color.crit, 260);
+      this->text(draw, "Nichts wurde gelöscht.", center, 192, type.caption, color.fg2, 240);
+      this->text(draw, "Tippen zum Schließen", center, 220, type.caption, color.fg2, 240);
+      this->button(draw, center, system_home_y, 24, Icon::HOME, 22);
+      return;
+    }
+    const bool armed = this->reset_.armed();
+    this->text(draw, "Löscht PIN, WLAN und", center, 114, type.caption, color.fg2, 240);
+    this->text(draw, "alle Einstellungen.", center, 136, type.caption, color.fg2, 240);
+    char hint[24];
+    snprintf(hint, sizeof(hint), "Drehe auf %d", this->reset_.code);
+    this->text(draw, hint, center, 162, type.label, color.fg1, 240);
+    char dial[4];
+    snprintf(dial, sizeof(dial), "%d", this->reset_.dial);
+    this->hero(draw, dial, "", armed ? color.crit : color.fg2, 210);
+    this->plate(draw, center, system_toggle_y, 176, chip_height, armed, armed);
+    this->text(draw, "Zurücksetzen", center, system_toggle_y, type.label, armed ? color.onAccent : color.fg3, 166);
     this->button(draw, center, system_home_y, 24, Icon::HOME, 22);
   }
 

@@ -134,6 +134,50 @@ constexpr int turn_factor(Turn turn, uint32_t gap) {
   }
 }
 
+// beta.12 (PW-UI-011): factory reset on the knob, for a forgotten PIN. Five
+// taps on the System title within a few seconds open the dialog; the reset
+// is only offered once the knob is turned to the code it shows, so random
+// touching and turning by a child does not reach it.
+struct FactoryReset {
+  enum class Stage : uint8_t { Idle, Confirm, Waiting, Failed };
+  static constexpr int unlock_taps = 5;
+  static constexpr uint32_t tap_window_ms = 4000;
+  static constexpr int code_minimum = 10, code_maximum = 89;
+
+  Stage stage{Stage::Idle};
+  int code{0}, dial{0}, taps{0};
+  uint32_t first_tap{0};
+
+  // A tap on the title; true when it opens the dialog. `code` is the random
+  // value the knob has to be turned to (clamped to 10-89).
+  bool title_tap(uint32_t now, int new_code) {
+    if (this->stage != Stage::Idle) return false;
+    if (this->taps == 0 || now - this->first_tap > tap_window_ms) {
+      this->taps = 0;
+      this->first_tap = now;
+    }
+    if (++this->taps < unlock_taps) return false;
+    this->taps = 0;
+    this->stage = Stage::Confirm;
+    this->code = std::clamp(new_code, code_minimum, code_maximum);
+    this->dial = 0;
+    return true;
+  }
+  void turn(int steps) {
+    if (this->stage == Stage::Confirm) this->dial = std::clamp(this->dial + steps, 0, 99);
+  }
+  bool open() const { return this->stage != Stage::Idle; }
+  bool armed() const { return this->stage == Stage::Confirm && this->dial == this->code; }
+  // The confirm tap: only when armed; the reset then waits for the Bridge.
+  bool confirm() {
+    if (!this->armed()) return false;
+    this->stage = Stage::Waiting;
+    return true;
+  }
+  void fail() { this->stage = Stage::Failed; }
+  void cancel() { *this = FactoryReset{}; }
+};
+
 class Rotary {
  public:
   int scale(int steps, uint32_t now, const Profile &profile, Turn turn = Turn::DYNAMIC) {

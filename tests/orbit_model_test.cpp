@@ -78,6 +78,59 @@ int main() {
   expect(orbit::backlight_level(80, 100, false, 1), 5, "night minimum");
   expect(orbit::backlight_level(30, 100, true, 10), 10, "standby capped at night");
   expect(orbit::backlight_level(5, 100, true, 10), 5, "standby never brighter at night");
+
+  // beta.12 (PW-UI-011): factory reset dialog on the System page.
+  using Stage = orbit::FactoryReset::Stage;
+  const auto stage = [](const orbit::FactoryReset &r) { return static_cast<int>(r.stage); };
+  orbit::FactoryReset reset;
+  for (int i = 0; i < 4; ++i) expect(reset.title_tap(1000 + i * 300, 42), 0, "four taps do not open");
+  expect(reset.title_tap(2200, 42), 1, "fifth tap within the window opens");
+  expect(stage(reset), static_cast<int>(Stage::Confirm), "dialog open");
+  expect(reset.code, 42, "code kept");
+  expect(reset.armed(), 0, "dial starts at 0, not armed");
+  expect(reset.confirm(), 0, "confirm refused before the code");
+  reset.turn(41);
+  expect(reset.armed(), 0, "one short of the code");
+  reset.turn(5);
+  reset.turn(-4);
+  expect(reset.armed(), 1, "armed exactly at the code");
+  reset.turn(1);
+  expect(reset.confirm(), 0, "past the code refused again");
+  reset.turn(-1);
+  expect(reset.confirm(), 1, "confirm at the code");
+  expect(stage(reset), static_cast<int>(Stage::Waiting), "waits for the Bridge");
+  reset.turn(-10);
+  expect(reset.dial, 42, "turning ignored while waiting");
+  reset.fail();
+  expect(stage(reset), static_cast<int>(Stage::Failed), "Bridge did not answer");
+  reset.cancel();
+  expect(reset.open(), 0, "cancel closes");
+
+  orbit::FactoryReset slow;
+  for (int i = 0; i < 5; ++i) expect(slow.title_tap(1000 + i * 1200, 30), 0, "slow taps never open");
+  orbit::FactoryReset late;
+  for (int i = 0; i < 4; ++i) late.title_tap(1000 + i * 100, 30);
+  expect(late.title_tap(6000, 30), 0, "a late fifth tap starts a new count");
+  for (int i = 0; i < 3; ++i) late.title_tap(6100 + i * 100, 30);
+  expect(late.title_tap(6500, 30), 1, "five fresh taps open");
+  orbit::FactoryReset clamped;
+  for (int i = 0; i < 5; ++i) clamped.title_tap(100 + i, 3);
+  expect(clamped.code, orbit::FactoryReset::code_minimum, "code never below 10");
+  clamped.turn(500);
+  expect(clamped.dial, 99, "dial stops at 99");
+  clamped.turn(-500);
+  expect(clamped.dial, 0, "dial stops at 0");
+
+  // Random play: one turn per tap pattern never confirms by accident unless
+  // the exact code is dialled first.
+  orbit::FactoryReset play;
+  for (int i = 0; i < 5; ++i) play.title_tap(100 + i, 57);
+  int accidental = 0;
+  for (int step = -3; step <= 3; ++step) {
+    play.dial = 0;
+    for (int n = 0; n < 15; ++n) { play.turn(step); if (play.dial != 57 && play.confirm()) accidental++; }
+  }
+  expect(accidental, 0, "confirm only at the code");
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;
 }

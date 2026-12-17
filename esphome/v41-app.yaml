@@ -26,6 +26,8 @@ esphome:
     - pw_queue_titles.h
     - pw_wifi_core.h
     - pw_wifi.h
+    - pw_reset_core.h
+    - pw_reset.h
     - pw_web_ui.h
     - pw_version.h
     - pw_web.h

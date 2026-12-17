@@ -1211,6 +1211,15 @@ interval:
                 // beta.9: remembered Wi-Fi networks of the other chip (pw_wifi.h).
                 pw_wifi::manager.on_frame(frame.type, frame.payload.data(), frame.length);
                 break;
+              case dual_mcu::MessageType::FACTORY_RESET_ACK: {
+                // beta.12 (PW-UI-011): the Bridge confirmed the factory reset
+                // (orbit/controls.yaml, orbit_factory_reset).
+                uint32_t token = 0;
+                if (pw_reset::decode(frame.payload.data(), frame.length, &token) &&
+                    token == id(orbit_reset_token))
+                  id(orbit_reset_acked) = true;
+                break;
+              }
               case dual_mcu::MessageType::VERSION_STATE:
                 if (frame.length >= 2) {
                   const char role = static_cast<char>(frame.payload[0]);

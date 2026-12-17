@@ -93,6 +93,9 @@ enum class MessageType : uint8_t {
   // beta.9: remembered Wi-Fi networks, both directions (pw_wifi_core.h).
   WIFI_SYNC = 64,     // digest of the book, live count, flags
   WIFI_NETWORK = 65,  // one network: remember/forget, stamp, SSID, password
+  // beta.12 (PW-UI-011): factory reset of both chips (pw_reset_core.h).
+  FACTORY_RESET = 66,      // S3 -> Bridge: magic + token
+  FACTORY_RESET_ACK = 67,  // Bridge -> S3: same payload, then the Bridge erases
 };
 
 enum class HAAction : uint8_t {

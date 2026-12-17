@@ -48,6 +48,52 @@ at it. Turning on the System page during the night sets the night target.
 Without a valid clock the night mode stays off. Physical check in a dark room
 still open.
 
+### PW-UI-011: Factory reset without reinstalling when the PIN is forgotten
+
+Requested by the owner on 2026-12-16 (4.1.0-beta.11), for the next beta. The
+only way back today without the recovery code (and outside Music Assistant
+mode, where Home Assistant can set a new PIN) is a reinstall on
+passion-wave.com. Expected: a reset to factory settings on the device itself,
+without a reinstall and without a computer. It clears every setting, including
+the PIN, the recovery code, the saved Wi-Fi networks on both chips (S3 and
+bridge), profiles, the Home Assistant pairing and the display and night
+settings. The installed firmware stays.
+
+Design points:
+
+- It must need physical access to the knob and a deliberate gesture with a
+  confirmation, so a child cannot trigger it by accident, and it must not be
+  reachable from the web interface without the PIN.
+- Both chips are reset together. After the reset the knob starts the Wi-Fi
+  setup (QR hint) as after a fresh install.
+- The "PIN vergessen?" text in the web interface names this path instead of
+  the reinstall.
+- Regression tests: the reset clears all stored settings and Wi-Fi networks on
+  both chips and keeps the firmware version; the gesture cannot fire from
+  normal use.
+
+Implemented for beta.12: on the System page five quick taps on the title
+"System" (within 4 s) open the dialog "Werksreset". It shows a random code
+(10-89); turning the knob moves a dial from 0, and "Zurücksetzen" is offered
+only while the dial is exactly at the code. The house, a long press or
+leaving the page closes it. On confirm the S3 asks the Bridge over the link
+(`FACTORY_RESET`, magic and token, up to three tries in about 3 s); the
+Bridge answers `FACTORY_RESET_ACK`, then erases its NVS partition and
+restarts. The S3 erases its own NVS only after that answer, so the Bridge
+cannot hand the old networks back over the Wi-Fi sync; without an answer
+nothing is erased and the dialog says "Bridge antwortet nicht". Erasing NVS
+removes every setting of a chip: ESPHome preferences with the restored
+globals and the Home Assistant API key, the remembered networks, the Wi-Fi
+driver's copy, PIN, recovery code, profiles and catalog (`pw41`). Firmware
+and the installer identity (`pw_setup`) stay. After the restart the knob
+shows the Wi-Fi setup as after a fresh install; in Home Assistant the knob
+has to be connected again (its API key is gone). The web interface has no
+reset; its "PIN vergessen?" text names the knob path. Tests:
+`tests/orbit_model_test.cpp` (dialog rules), `tests/reset_core_test.cpp`
+(link frames), `tests/test_v41_beta12.py` (wiring, Bridge-first order, no
+settings outside NVS). Physical check on a knob that may be reset still
+open.
+
 ### Orbit display backlight
 
 On 2026-12-02 the user reported that the Precision night profile was nearly

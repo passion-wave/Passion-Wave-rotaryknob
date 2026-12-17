@@ -33,6 +33,8 @@ esphome:
     - dual_mcu_link.h
     - pw_wifi_core.h
     - pw_wifi.h
+    - pw_reset_core.h
+    - pw_reset.h
     - pw_cover_url.h
     - dual_mcu_encoder.h
     - dual_mcu_radar_proxy.h
@@ -1555,6 +1557,13 @@ button:
             id(refresh_all_bridge_light_details).execute();
 
 script:
+  # beta.12 (PW-UI-011): factory reset asked by the S3 (FACTORY_RESET). The
+  # short wait lets the answer leave the UART before the erase blocks.
+  - id: bridge_factory_reset
+    mode: single
+    then:
+      - delay: 300ms
+      - lambda: pw_reset::erase_and_reboot("bridge");
   # beta.5: the install flow of the HA action as a script, so the S3 can
   # start it too (web interface update in Sonos Direkt: Bridge first).
   - id: bridge_install_firmware
@@ -3012,6 +3021,19 @@ interval:
                 // beta.9: remembered Wi-Fi networks of the other chip (pw_wifi.h).
                 pw_wifi::manager.on_frame(frame.type, frame.payload.data(), frame.length);
                 break;
+              case dual_mcu::MessageType::FACTORY_RESET: {
+                // beta.12 (PW-UI-011): the S3 confirmed a factory reset on
+                // the knob. Answer first (the S3 erases only after this),
+                // then erase here. A repeated request is answered again.
+                uint32_t token = 0;
+                if (pw_reset::decode(frame.payload.data(), frame.length, &token)) {
+                  const auto ack = pw_reset::encode(token);
+                  dual_mcu::link.send(dual_mcu::MessageType::FACTORY_RESET_ACK, ack.data(),
+                                      static_cast<uint8_t>(ack.size()));
+                  if (!id(bridge_factory_reset).is_running()) id(bridge_factory_reset).execute();
+                }
+                break;
+              }
               case dual_mcu::MessageType::BRIDGE_UPDATE:
                 // beta.5 web interface update. 'B'+version: Sonos Direkt,
                 // the Bridge installs itself first. 'H'+version: Music
