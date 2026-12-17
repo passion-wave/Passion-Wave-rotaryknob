@@ -1708,5 +1708,6 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   gleichzeitig vom Netz und kamen nicht ins Heimnetz zurück. Der erste
   Durchlauf lief ins Leere, weil der Bildschirmschoner (30 s) den Dialog
   in der Pause zwischen zwei Skripten geschlossen hatte; mit „Wach halten“
-  und einem Lauf ohne Pause klappte es. Offen: Eigentümer bestätigt das
-  WLAN-Setup am Knopf und richtet ihn neu ein.
+  und einem Lauf ohne Pause klappte es. Der Eigentümer bestätigte danach
+  die WLAN-Einrichtung mit QR-Codes am Knopf. Offen: Neueinrichtung per
+  Handy und neue Verbindung in HA.

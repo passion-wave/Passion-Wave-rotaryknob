@@ -99,8 +99,9 @@ step at a time with a confirm tap after each step, and at the code both chips
 went offline in the same second (Bridge 21:17:39, S3 21:17:38) and did not
 rejoin the home network. Note for remote tests: the screensaver (30 s) closes
 the dialog, so "Wach halten" has to be on, or the whole sequence has to run
-without a pause. Still open: the owner confirms the Wi-Fi setup screen on the
-knob and onboards it again from the phone.
+without a pause. The owner confirmed that the knob then showed the Wi-Fi
+setup with the QR codes, as after a fresh install. Still open: onboarding it
+again from the phone and reconnecting it in Home Assistant.
 
 ### Orbit display backlight
 
