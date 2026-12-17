@@ -256,6 +256,47 @@ task of the Sonos Direkt path checks the "update running" state and stays
 quiet while it is set; physically one S3 update in Sonos Direkt mode on the
 office knob.
 
+### PW-HA-011: No Home Assistant re-pairing after a factory reset
+
+Seen on 2026-12-17 on the office knob after the PW-UI-011 reset. Both
+processors came back with an empty key and advertise
+`api_provisioning=zero-psk`, but the setup identity in `pw_setup` is kept, so
+`pw_pair` is unchanged. The PassionWave zeroconf step opens the re-pair form
+(`async_step_repair`) only when the pair hash differs; with the same hash it
+aborts as already configured. Home Assistant then shows only two ESPHome
+reauth requests that ask for a key the customer never had.
+
+Expected: an existing PassionWave entry whose processors advertise
+`api_provisioning=zero-psk` opens the same re-pair form as a reinstall
+(media and light settings stay), and the ESPHome reauth requests of these two
+processors are suppressed or closed after the re-pair. Regression test: a
+config-flow test with an existing entry, the same pair hash and a zero-PSK
+endpoint must reach `repair`, not `already_configured`.
+
+### PW-WEB-003: Wi-Fi setup hotspot gives no result and no way back
+
+Reported by the owner on 2026-12-17 while setting up the office knob after
+the reset. On the setup hotspot the customer chooses the home network; the
+knob then leaves the hotspot and the phone stays on the network list without
+any message whether the network was accepted or rejected.
+
+Expected:
+
+- The knob tries the home network while the hotspot stays on (AP and station
+  at the same time). The page shows "Verbinde …", then either "Verbunden mit
+  <Netz>" with the new address, or a clear error (password wrong, network not
+  found, no address) and stays on the hotspot for another try.
+- After a success the hotspot stays on for about a minute with a "Weiter zum
+  Knopf" button. When the phone is back in the home network the page opens
+  the knob's new address (polling the address, then navigating there).
+- The knob display shows the same result and the new address, as a fallback
+  when the phone's captive-portal window closes itself on leaving the
+  hotspot (iOS and Android do this; then no page can redirect).
+
+Regression tests: host test of the attempt states and error texts, a rule
+test that the hotspot stays on until the result is shown, physically one
+setup with a wrong and one with a correct password.
+
 ### PW-LIGHT-004: WLED preset latency
 
 Measured delay is dominated by WLED and stored preset transition time; the
