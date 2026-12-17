@@ -297,6 +297,21 @@ Regression tests: host test of the attempt states and error texts, a rule
 test that the hotspot stays on until the result is shown, physically one
 setup with a wrong and one with a correct password.
 
+### PW-WEB-004: Setup skips the operating mode
+
+Reported by the owner on 2026-12-17 during the setup after the factory reset.
+The step list on the start page marks "Betriebsart wählen" as done in every
+case (`render()` in `web/index.html` adds `done` unconditionally). After a
+reset the knob starts in the default mode Sonos Direkt, so the setup goes
+straight to "Sonos-Lautsprecher wählen"; the choice itself is only in the
+collapsed card "Betriebsart: … · ändern" further down.
+
+Expected: after a fresh install or reset the mode is an explicit step. The
+firmware reports whether the mode was chosen (`mode_chosen`, cleared by the
+reset), the step stays open until then and opens the mode choice when tapped.
+Regression tests: a rule test that the step is only done with `mode_chosen`,
+and a firmware test that a reset clears it.
+
 ### PW-LIGHT-004: WLED preset latency
 
 Measured delay is dominated by WLED and stored preset transition time; the
