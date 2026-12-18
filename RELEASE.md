@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0-beta.12
+# Firmware and integration 4.1.0-beta.13
 
-Release summary: Werksreset am Knopf ohne Neuinstallation (PIN vergessen): löscht PIN, WLAN und alle Einstellungen auf beiden Chips
+Release summary: Neu koppeln in Home Assistant nach Werksreset, Betriebsart als Einrichtungsschritt, Nachtmodus ab Werk an (20-7 Uhr, 5 %) mit dunkler Uhr, Display aus am Netzteil, Updates im Sonos-Modus ohne Abbruch
 
 ## Repository scope
 
