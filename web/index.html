@@ -89,7 +89,7 @@ a{color:var(--accent)}
     <h2>Einrichtung</h2>
     <ol class="steps">
       <li id="st-pin">Eltern-PIN festlegen</li>
-      <li id="st-mode">Betriebsart wählen</li>
+      <li id="st-mode"><a href="#modeCard" id="st-mode-link">Betriebsart wählen</a></li>
       <li id="st-speaker">Lautsprecher wählen</li>
       <li id="st-content">Erste Inhalte freigeben</li>
     </ol>
@@ -325,11 +325,13 @@ function render(){
   const sonos=S.mode==='sonos';
   $('#st-pin').classList.toggle('done',S.pin_set);
   $('#recHint').innerHTML=S.recovery_set?'Mit dem Wiederherstellungscode setzt du eine vergessene PIN zurück.':'<span class="bad">Noch kein Wiederherstellungscode.</span> Erzeuge jetzt einen und notiere ihn.';
-  $('#st-mode').classList.add('done');
+  // beta.13 (PW-WEB-004): done only once the owner chose the mode on this page.
+  $('#st-mode').classList.toggle('done',S.mode_chosen===true);
+  if(S.mode_chosen===false)$('#modeCard').open=true;
   $('#st-speaker').classList.toggle('done',sonos?!!S.speaker.uuid:S.ha==='connected');
   $('#st-content').classList.toggle('done',S.catalog>0);
   $('#st-speaker').textContent=sonos?'Sonos-Lautsprecher wählen':'Mit Home Assistant verbinden';
-  $('#setup').classList.toggle('hidden',S.pin_set&&S.configured&&S.catalog>0);
+  $('#setup').classList.toggle('hidden',S.pin_set&&S.mode_chosen!==false&&S.configured&&S.catalog>0);
   $('#now').innerHTML=sonos?(S.speaker.uuid?`${esc(S.speaker.name||'Sonos')}: <span class="${S.speaker.reachable?'ok':'bad'}">${S.speaker.reachable?'erreichbar':'nicht erreichbar'}</span>${S.playing?' · '+esc(S.playing):''}`:'Noch kein Lautsprecher gewählt.')
     :`Music Assistant über Home Assistant: <span class="${S.ha==='connected'?'ok':'bad'}">${S.ha==='connected'?'verbunden':'wartet auf Home Assistant'}</span>`;
   $$('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===S.mode));
@@ -558,8 +560,10 @@ $('#bulkBtn').onclick=async()=>{
 };
 
 // ---- speaker & mode ----
+$('#st-mode-link').onclick=e=>{e.preventDefault();$('#modeCard').open=true;$('#modeCard').scrollIntoView({behavior:'smooth'})};
 $$('#modeSeg button').forEach(b=>b.onclick=async()=>{
-  if(b.dataset.mode===S.mode)return;
+  // beta.13 (PW-WEB-004): choosing the current mode confirms it, without a restart.
+  if(b.dataset.mode===S.mode){if(S.mode_chosen)return;try{await api('settings',{mode:S.mode});S.mode_chosen=true;render();toast('Betriebsart bestätigt')}catch(e){toast(msg(e))}return}
   if(!confirm(b.dataset.mode==='sonos'?'Auf „Sonos Direkt“ umstellen? Der Knob startet neu.':'Auf „Music Assistant“ umstellen? Dafür braucht es Home Assistant mit der Passion-Wave-Integration. Der Knob startet neu.'))return;
   try{await api('settings',{mode:b.dataset.mode});toast('Startet neu …');setTimeout(load,12000)}catch(e){toast(msg(e))}
 });

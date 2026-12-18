@@ -533,6 +533,7 @@ class Handler : public AsyncWebHandler {
     if (authed) {
       const auto snap = pw_sonos::client.snapshot();
       text("mode", settings.mode_name());
+      flag("mode_chosen", settings.mode_chosen);
       flag("configured", settings.configured());
       out += ",\"speaker\":{\"uuid\":\"";
       out += json_escape(settings.speaker_uuid);
@@ -651,6 +652,7 @@ class Handler : public AsyncWebHandler {
           ok = ok && (mode == "music_assistant" || mode == "sonos");
           reboot = next != settings.mode;
           settings.mode = next;
+          if (ok) settings.mode_chosen = true;  // beta.13 (PW-WEB-004), also for the current mode
         }
         if (o["speaker_uuid"].is<const char *>()) {
           const std::string uuid = o["speaker_uuid"].as<const char *>();

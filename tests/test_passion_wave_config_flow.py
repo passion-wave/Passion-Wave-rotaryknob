@@ -883,11 +883,16 @@ def test_reinstalled_knob_is_paired_again_into_its_existing_entry():
         },
         options={},
     )
+    aborted = []
     flow = PassionWaveConfigFlow()
     flow.context = {}
     flow.hass = SimpleNamespace(
         config_entries=SimpleNamespace(
-            async_entry_for_domain_unique_id=lambda domain, unique_id: existing
+            async_entry_for_domain_unique_id=lambda domain, unique_id: existing,
+            flow=SimpleNamespace(
+                async_progress_by_handler=lambda handler: [],
+                async_abort=aborted.append,
+            ),
         )
     )
 
@@ -956,3 +961,105 @@ def test_reinstalled_knob_is_paired_again_into_its_existing_entry():
     assert updated["data"][CONF_BRIDGE_REGISTRATION_ENTITY] == "text.new_registration"
     assert updated["data"][CONF_MEDIA_PLAYER] == "media_player.roam_2"
     assert "options" not in updated
+
+
+def _existing_buero(pair_hash):
+    return SimpleNamespace(
+        entry_id="pw-entry",
+        title="Büro",
+        data={CONF_ONBOARDING_PAIR: pair_hash, CONF_S3_CONFIG_ENTRY_ID: "s3-entry"},
+        options={},
+    )
+
+
+def _zeroconf_flow(existing, progress=()):
+    aborted = []
+    flow = PassionWaveConfigFlow()
+    flow.context = {}
+    flow.hass = SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_entry_for_domain_unique_id=lambda domain, unique_id: existing,
+            flow=SimpleNamespace(
+                async_progress_by_handler=lambda handler: list(progress),
+                async_abort=aborted.append,
+            ),
+        )
+    )
+
+    async def set_unique_id(unique_id, **kwargs):
+        flow.context["unique_id"] = unique_id
+
+    flow.async_set_unique_id = set_unique_id
+    return flow, aborted
+
+
+def _discovery(pair_hash):
+    return SimpleNamespace(
+        properties={
+            "mac": "44:bd:8d:6e:a0:24",
+            "project_name": S3_PROJECT_NAME,
+            "pw_pair": pair_hash,
+            "pw_name": "Büro",
+        },
+        hostname="passionwave-rotaryknob-6ea024.local.",
+        port=6053,
+    )
+
+
+def test_factory_reset_knob_with_the_same_identity_is_paired_again():
+    """PW-HA-011: a reset keeps the setup identity but erases the key."""
+    same_hash = "a" * 64
+    flow, _ = _zeroconf_flow(_existing_buero(same_hash))
+    with (
+        patch(
+            "custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"
+        ),
+        patch(
+            "custom_components.passion_wave.config_flow.async_accepts_zero_key",
+            new=AsyncMock(return_value=True),
+        ),
+    ):
+        form = asyncio.run(flow.async_step_zeroconf(_discovery(same_hash)))
+    assert form["type"] == "form"
+    assert form["step_id"] == "repair"
+
+
+def test_paired_knob_with_the_same_identity_stays_configured():
+    """A normal rediscovery (key still installed) must not offer a re-pair."""
+    same_hash = "a" * 64
+    flow, _ = _zeroconf_flow(_existing_buero(same_hash))
+
+    def configured():
+        raise RuntimeError("already_configured")
+
+    flow._abort_if_unique_id_configured = configured
+    with (
+        patch(
+            "custom_components.passion_wave.config_flow.schedule_esphome_discovery_suppression"
+        ),
+        patch(
+            "custom_components.passion_wave.config_flow.async_accepts_zero_key",
+            new=AsyncMock(return_value=False),
+        ),
+    ):
+        try:
+            asyncio.run(flow.async_step_zeroconf(_discovery(same_hash)))
+        except RuntimeError as err:
+            assert str(err) == "already_configured"
+        else:
+            raise AssertionError("expected already_configured")
+
+
+def test_re_pair_closes_esphome_key_requests_of_both_processors():
+    """PW-HA-011: ESPHome's reauth forms ask for a key the owner never had."""
+    from custom_components.passion_wave.config_flow import _abort_esphome_reauth
+
+    progress = [
+        {"flow_id": "f1", "context": {"source": "reauth", "entry_id": "s3-entry"}},
+        {"flow_id": "f2", "context": {"source": "reauth", "entry_id": "bridge-entry"}},
+        {"flow_id": "f3", "context": {"source": "reauth", "entry_id": "other-knob"}},
+        {"flow_id": "f4", "context": {"source": "zeroconf", "entry_id": "s3-entry"}},
+    ]
+    flow, aborted = _zeroconf_flow(None, progress)
+    _abort_esphome_reauth(flow.hass, {"s3-entry", "bridge-entry"})
+    assert aborted == ["f1", "f2"]

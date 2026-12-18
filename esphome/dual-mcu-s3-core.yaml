@@ -40,6 +40,7 @@ esphome:
     - <esp_heap_caps.h>
     - <esphome/components/runtime_image/jpeg_decoder.h>
     - dual_mcu_link.h
+    - pw_quiet.h
     - dual_mcu_radar_proxy.h
     - dual_mcu_library_proxy.h
 

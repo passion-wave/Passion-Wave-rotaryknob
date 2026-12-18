@@ -50,8 +50,8 @@
         "description": "Home Assistant is waiting for the two processors. Keep the RotaryKnob powered on and submit to retry."
       },
       "repair": {
-        "title": "Reinstalled RotaryKnob: pair again",
-        "description": "{name} was installed again through the website and has a new setup identity. Pair both processors again; media player, lights and approvals stay as they are. Keep the RotaryKnob switched on (pairing is possible for 20 minutes after power-on)."
+        "title": "Reinstalled or reset RotaryKnob: pair again",
+        "description": "{name} was installed again through the website or reset to factory settings on the knob. Pair both processors again; media player, lights and approvals stay as they are. Keep the RotaryKnob switched on (pairing is possible for 20 minutes after power-on)."
       }
     },
     "error": {

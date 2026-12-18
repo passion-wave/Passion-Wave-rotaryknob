@@ -9,6 +9,7 @@
 // and artist below. No animation: each swipe redraws once.
 
 #include <esp_heap_caps.h>
+#include "pw_quiet.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/task.h>
@@ -100,6 +101,7 @@ class Thumbs {
 
   void run_() {
     for (;;) {
+      pw_quiet::hold();  // beta.13 (PW-FW-009)
       std::string url;
       {
         std::lock_guard<std::mutex> lock(this->mutex_);

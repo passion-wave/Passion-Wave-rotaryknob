@@ -256,6 +256,16 @@ task of the Sonos Direkt path checks the "update running" state and stays
 quiet while it is set; physically one S3 update in Sonos Direkt mode on the
 office knob.
 
+Implemented for beta.13: ESPHome's HTTP update downloads in its own task
+while the main loop goes on, so the Sonos poll and append tasks, cover,
+carousel and weather fetchers and the radar proxy kept their requests running
+on the same core and TLS heap. `pw_quiet::updating` (new `pw_quiet.h`) is set
+right before every S3 `perform()` and follows the update state every 500 ms;
+while it is set these tasks start no new request, and a failed download
+clears it. Tests: `tests/test_v41_beta13.py`. The physical check is the
+beta.13 update itself only from beta.13 on (beta.12 still downloads without
+the pause).
+
 ### PW-HA-011: No Home Assistant re-pairing after a factory reset
 
 Seen on 2026-12-17 on the office knob after the PW-UI-011 reset. Both
@@ -272,6 +282,14 @@ Expected: an existing PassionWave entry whose processors advertise
 processors are suppressed or closed after the re-pair. Regression test: a
 config-flow test with an existing entry, the same pair hash and a zero-PSK
 endpoint must reach `repair`, not `already_configured`.
+
+Implemented for beta.13: the zeroconf step also opens the re-pair form when
+the pair hash is unchanged but the display accepts the zero key
+(`async_accepts_zero_key` in `pairing.py`); a paired knob refuses it and stays
+`already_configured`. After a successful re-pair the ESPHome reauth requests
+of both processors are closed. The form text names the reset. Tests:
+`tests/test_passion_wave_config_flow.py` (reset knob reaches `repair`, paired
+knob stays configured, only the two reauth requests are closed).
 
 ### PW-WEB-003: Wi-Fi setup hotspot gives no result and no way back
 
@@ -312,6 +330,12 @@ reset), the step stays open until then and opens the mode choice when tapped.
 Regression tests: a rule test that the step is only done with `mode_chosen`,
 and a firmware test that a reset clears it.
 
+Implemented for beta.13: `mode_chosen` in the settings (`pw_catalog.h`),
+reported by `/api/status`. Settings saved before beta.13 count as chosen, a
+new or reset knob starts without it. The step is a link to the mode card,
+which stays open until the choice; choosing the current mode confirms it
+without a restart. Tests: `tests/test_v41_beta13.py`.
+
 ### PW-UI-012: Night mode defaults and display off on the power supply
 
 Requested by the owner on 2026-12-17. Night mode is on by default, 20:00 to
@@ -329,6 +353,19 @@ free of flicker on the panel is checked on the knob. Tests:
 `tests/test_v41_beta13.py` (defaults, web and HA plumbing, sleep rule).
 Existing knobs keep a night setting the owner saved; only knobs that never
 saved one, and reset knobs, get the new defaults.
+
+### PW-UI-013: Bright clock background at night
+
+Reported by the owner on 2026-12-18: with a day theme the clock has dark
+digits on a bright ground, which still shines at night although the backlight
+is down. Expected: inverted colours in the night window, light digits on a
+dark ground.
+
+Implemented for beta.13: while night mode is active the clock (standby page)
+draws with the night palette of the chosen theme; layout, the other pages and
+the chosen profile stay. The clock redraws when the window starts or ends.
+Tests: `tests/orbit_model_test.cpp`, `tests/test_v41_beta13.py`. Physical
+check on the knob open.
 
 ### PW-LIGHT-004: WLED preset latency
 

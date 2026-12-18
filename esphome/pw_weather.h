@@ -17,6 +17,7 @@
 #include <freertos/task.h>
 
 #include "esphome/components/json/json_util.h"
+#include "pw_quiet.h"
 
 namespace pw_weather {
 
@@ -127,6 +128,7 @@ class Fetcher {
     uint32_t wait = 0;
     for (;;) {
       ulTaskNotifyTake(pdTRUE, wait == 0 ? 0 : pdMS_TO_TICKS(wait));
+      pw_quiet::hold();  // beta.13 (PW-FW-009)
       double lat, lon;
       {
         std::lock_guard<std::mutex> lock(this->mutex_);

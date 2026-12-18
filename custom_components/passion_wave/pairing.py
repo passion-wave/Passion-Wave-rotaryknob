@@ -251,6 +251,17 @@ async def _async_key_works(endpoint: DiscoveredEndpoint, noise_psk: str, zc: Any
     return True
 
 
+async def async_accepts_zero_key(hass: HomeAssistant, endpoint: DiscoveredEndpoint) -> bool:
+    """Whether the processor is open for first-use pairing (PW-HA-011).
+
+    True after a fresh install and after a factory reset on the knob, which
+    erases the key but keeps the setup identity, so the pair hash alone does
+    not show that the processor has to be paired again.
+    """
+    zc = await zeroconf.async_get_instance(hass)
+    return await _async_key_works(endpoint, ZERO_NOISE_PSK, zc)
+
+
 async def async_secure_pair_endpoint(
     hass: HomeAssistant,
     endpoint: DiscoveredEndpoint,

@@ -18,6 +18,7 @@
 #include <mdns.h>
 
 #include "dual_mcu_link.h"
+#include "pw_quiet.h"
 
 namespace dual_mcu {
 
@@ -102,6 +103,8 @@ class RadarProxyServer {
   }
 
   bool start(const std::string &url) {
+    // beta.13 (PW-FW-009): no radar download while the firmware update runs.
+    if (pw_quiet::active()) return false;
     if (url.empty() || url.size() >= this->url_.size() || this->busy()) return false;
     if (!this->setup()) return false;
     TransferItem stale{};

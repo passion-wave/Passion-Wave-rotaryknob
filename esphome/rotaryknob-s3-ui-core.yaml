@@ -73,6 +73,7 @@ esphome:
     - ec1_pcnt_encoder.h
     - dual_mcu_link.h
     - dual_mcu_library_proxy.h
+    - pw_quiet.h
     - dual_mcu_radar_proxy.h
     - media_route.h
     - responsive_power_policy.h
@@ -252,6 +253,7 @@ api:
               - lambda: |-
                   id(firmware_update_status).publish_state(
                       std::string("manifest_ready:") + target_version);
+                  pw_quiet::updating = true;  // beta.13 (PW-FW-009)
               - update.perform: passion_wave_firmware_update
             else:
               - lambda: |-

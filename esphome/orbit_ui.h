@@ -139,7 +139,8 @@ class Display {
     if (active == this->night_ && percent == this->night_percent_) return false;
     this->night_ = active;
     this->night_percent_ = percent;
-    if (this->page_ == Page::System) this->dirty();
+    // beta.13 (PW-UI-013): the clock changes its colours with the window.
+    if (this->page_ == Page::System || this->page_ == Page::Standby) this->dirty();
     return true;
   }
   // beta.12 (PW-UI-011): the factory reset dialog of the System page.
@@ -764,6 +765,7 @@ class Display {
   uint32_t time_field_tick_{0};
   int backlight_scale_{100};
   bool night_{false};
+  mutable bool night_look_{false};
   int night_percent_{15};
   FactoryReset reset_{};  // beta.12 (PW-UI-011)
   uint32_t marquee_start_{0};
@@ -846,7 +848,9 @@ class Display {
     int focus{0};
   };
 
-  const Palette &col() const { return palettes[this->profile_.index]; }
+  const Palette &col() const {
+    return palettes[this->night_look_ ? night_palette_index(this->profile_.index) : this->profile_.index];
+  }
   const Geometry &geometry() const { return geometry_for(this->profile_); }
   static const Geometry &geometry_for(const Profile &profile) { return orbit::geometry[profile.theme()]; }
   const Typography &type() const { return this->type_[this->profile_.theme()]; }
@@ -1151,7 +1155,7 @@ class Display {
   void background(Draw draw, bool lens = false, int lens_radius = 96, int lens_y = 176) const {
     const auto &color = this->col();
     if (this->profile_.theme() == 0) {
-      image(draw, this->walls_[this->profile_.day()], center, center, 360);
+      image(draw, this->walls_[this->profile_.day() && !this->night_look_], center, center, 360);
       if (lens) {
         circle(draw, center, lens_y, lens_radius, color.surface, color.line, 1);
         image(draw, this->sheen_, center, lens_y, lens_radius * 2, color.sheen);
@@ -1926,6 +1930,14 @@ class Display {
   }
 
   void render_page(Draw draw) const {
+    // beta.13 (PW-UI-013): only while the clock itself is drawn; the other
+    // page of a transition and palette() keep the chosen profile.
+    this->night_look_ = this->night_ && draw.screen == Page::Standby;
+    this->draw_screen(draw);
+    this->night_look_ = false;
+  }
+
+  void draw_screen(Draw draw) const {
     switch (draw.screen) {
       case Page::Light: this->light_screen(draw); break;
       case Page::Media: this->media_screen(draw); break;

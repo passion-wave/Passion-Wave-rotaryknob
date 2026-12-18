@@ -10,6 +10,7 @@
 // JPEG (Sonos, Spotify) and PNG (many radio station logos).
 
 #include <JPEGDEC.h>
+#include "pw_quiet.h"
 #include <pngle.h>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
@@ -199,6 +200,7 @@ class Fetcher {
   void run_() {
     for (;;) {
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      pw_quiet::hold();  // beta.13 (PW-FW-009)
       std::string url;
       {
         std::lock_guard<std::mutex> lock(this->mutex_);

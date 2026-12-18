@@ -57,6 +57,7 @@ from .pairing import (
     DiscoveredRotaryKnob,
     PairingError,
     ProvisioningWindowClosed,
+    async_accepts_zero_key,
     async_discover_endpoints,
     async_secure_pair_endpoint,
     discovered_rotaryknobs,
@@ -64,6 +65,20 @@ from .pairing import (
     existing_esphome_entry,
     schedule_esphome_discovery_suppression,
 )
+
+
+def _abort_esphome_reauth(hass: HomeAssistant, entry_ids: set[str]) -> None:
+    """Close ESPHome's key requests for processors that were just paired again.
+
+    They ask for a key the owner never sees; the re-pair installed a new one.
+    """
+    for flow in hass.config_entries.flow.async_progress_by_handler("esphome"):
+        context = flow.get("context", {})
+        if (
+            context.get("source") == config_entries.SOURCE_REAUTH
+            and context.get("entry_id") in entry_ids
+        ):
+            hass.config_entries.flow.async_abort(flow["flow_id"])
 
 
 def _connection_schema(
@@ -553,9 +568,11 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if existing is not None and (
             {**existing.data, **existing.options}.get(CONF_ONBOARDING_PAIR)
             != endpoint.pair_hash
+            or await async_accepts_zero_key(self.hass, endpoint)
         ):
-            # Reinstalled through the website: both processors carry a new
-            # setup identity and no longer know the stored keys. Pair them
+            # Reinstalled through the website (new setup identity) or reset to
+            # factory settings on the knob (same identity, key erased, PW-HA-011):
+            # both processors no longer know the stored keys. Pair them
             # again into the existing entry instead of making the owner delete
             # and re-add the product (all media and light settings stay).
             self._repair_entry = existing
@@ -612,6 +629,9 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         changes: dict[str, Any] = {"data": {**entry.data, **updates}}
                         if entry.options:
                             changes["options"] = {**entry.options, **updates}
+                        _abort_esphome_reauth(
+                            self.hass, {display_entry.entry_id, bridge_entry.entry_id}
+                        )
                         return self.async_update_reload_and_abort(
                             entry, reason="repair_successful", **changes
                         )

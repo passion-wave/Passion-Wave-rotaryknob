@@ -16,6 +16,10 @@ CORE = (ESPHOME / "rotaryknob-s3-ui-core.yaml").read_text()
 APP = (ESPHOME / "v41-app.yaml").read_text()
 WEB = (ESPHOME / "pw_web.h").read_text()
 PAGE = (ROOT / "web" / "index.html").read_text()
+CATALOG = (ESPHOME / "pw_catalog.h").read_text()
+QUIET = (ESPHOME / "pw_quiet.h").read_text()
+ORBIT = (ESPHOME / "orbit_ui.h").read_text()
+ASSETS = (ESPHOME / "orbit" / "orbit_assets.h").read_text()
 
 
 def block(text, start, end):
@@ -77,6 +81,75 @@ class DisplayOffOnPowerSupply(unittest.TestCase):
         deep = block(CORE, "return id(display_sleeping) &&\n                     !id(external_power_detected)",
                      "deep_sleep.enter: battery_deep_sleep")
         self.assertIn("!id(external_power_detected)", deep)
+
+
+
+class DarkClockAtNight(unittest.TestCase):
+    """PW-UI-013: the bright ground of a day theme lit the room at night."""
+
+    def test_only_the_clock_takes_the_night_colours(self):
+        render = block(ORBIT, "void render_page(Draw draw) const {", "void draw_screen(")
+        self.assertIn("this->night_look_ = this->night_ && draw.screen == Page::Standby;", render)
+        self.assertIn("this->night_look_ = false;", render)
+        self.assertIn("night_palette_index(this->profile_.index)", block(ORBIT, "const Palette &col() const", "}"))
+        self.assertIn("this->walls_[this->profile_.day() && !this->night_look_]", ORBIT)
+
+    def test_clock_redraws_when_the_window_starts_and_ends(self):
+        night = block(ORBIT, "bool night(bool active, int percent)", "return true;")
+        self.assertIn("this->page_ == Page::Standby) this->dirty();", night)
+
+    def test_every_night_palette_is_light_on_dark(self):
+        def luma(rgb):
+            return (299 * (rgb >> 16) + 587 * (rgb >> 8 & 255) + 114 * (rgb & 255)) // 1000
+        found = re.findall(r"// (\w+)/night\n(.*?)\n\s*\d+, \d+\}", ASSETS, re.S)
+        self.assertEqual(len(found), 5)
+        for name, body in found:
+            inks = [int(value, 16) for value in re.findall(r"0x([0-9A-F]{6})", body)]
+            self.assertLess(luma(inks[0]), 40, name)      # bg
+            self.assertGreater(luma(inks[6]), 180, name)  # fg1, the digits
+
+
+class ModeIsAnExplicitSetupStep(unittest.TestCase):
+    """PW-WEB-004: after a reset the setup went straight to the speaker."""
+
+    def test_firmware_remembers_the_choice(self):
+        self.assertIn("bool mode_chosen{false};", CATALOG)
+        self.assertIn('this->mode_chosen = doc["mode_chosen"] | true;', CATALOG)
+        self.assertIn('field("mode_chosen", this->mode_chosen ? "true" : "false", false);', CATALOG)
+        self.assertIn("if (ok) settings.mode_chosen = true;", WEB)
+        self.assertIn('flag("mode_chosen", settings.mode_chosen);', WEB)
+
+    def test_page_keeps_the_step_open_until_chosen(self):
+        self.assertNotIn("$('#st-mode').classList.add('done')", PAGE)
+        self.assertIn("$('#st-mode').classList.toggle('done',S.mode_chosen===true)", PAGE)
+        self.assertIn("S.mode_chosen!==false&&S.configured", PAGE)
+        self.assertIn("if(b.dataset.mode===S.mode){if(S.mode_chosen)return;", PAGE)
+
+
+class QuietNetworkDuringTheUpdate(unittest.TestCase):
+    """PW-FW-009: the S3 update broke off in Sonos Direkt."""
+
+    def test_every_background_task_waits(self):
+        for name, marker in (("pw_sonos.h", "pw_quiet::hold();"), ("pw_cover.h", "pw_quiet::hold();"),
+                             ("pw_carousel.h", "pw_quiet::hold();"), ("pw_weather.h", "pw_quiet::hold();"),
+                             ("dual_mcu_radar_proxy.h", "if (pw_quiet::active()) return false;")):
+            text = (ESPHOME / name).read_text()
+            self.assertIn('#include "pw_quiet.h"', text, name)
+            self.assertIn(marker, text, name)
+        sonos = (ESPHOME / "pw_sonos.h").read_text()
+        self.assertEqual(sonos.count("pw_quiet::hold();"), 2, "poll task and append task")
+
+    def test_flag_follows_the_update_state(self):
+        self.assertIn("pw_quiet::updating = id(passion_wave_firmware_update)->state == "
+                      "update::UPDATE_STATE_INSTALLING;", APP)
+        self.assertEqual(APP.count("pw_quiet::updating = true;"), 2, "both web install paths")
+        self.assertIn("pw_quiet::updating = true;", CORE.split("- update.perform: passion_wave_firmware_update")[0][-400:])
+        self.assertIn("while (active()) vTaskDelay(pdMS_TO_TICKS(500));", QUIET)
+
+    def test_header_is_copied_into_every_build(self):
+        for name in ("dual-mcu-s3-core.yaml", "dual-mcu-esp32-core.yaml", "rotaryknob-s3-ui-core.yaml",
+                     "v41-app.yaml"):
+            self.assertIn("    - pw_quiet.h\n", (ESPHOME / name).read_text(), name)
 
 
 if __name__ == "__main__":

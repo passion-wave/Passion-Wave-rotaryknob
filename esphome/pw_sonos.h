@@ -1,5 +1,6 @@
 #pragma once
 #include <esp_heap_caps.h>
+#include "pw_quiet.h"
 // Direct Sonos route for the ESP32-S3 (4.1, step A2).
 //
 // Network I/O runs in two FreeRTOS tasks so the LVGL loop never waits on the
@@ -351,6 +352,7 @@ class Client {
   void run_() {
     uint32_t next_poll = 0;
     for (;;) {
+      pw_quiet::hold();  // beta.13 (PW-FW-009)
       Command cmd;
       bool have = false;
       {
@@ -384,6 +386,7 @@ class Client {
         job = std::move(this->append_);
         this->append_pending_ = false;
       }
+      pw_quiet::hold();  // beta.13 (PW-FW-009)
       this->append_rest_(job);
       std::lock_guard<std::mutex> lock(this->mutex_);
       this->appending_ = false;

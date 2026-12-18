@@ -15,6 +15,7 @@ esphome:
     - pw_recovery.h
     - pw_catalog.h
     - pw_sonos_protocol.h
+    - pw_quiet.h
     - pw_sonos.h
     - pw_cover.h
     - pw_cover_url.h
@@ -537,6 +538,13 @@ interval:
           id(media_ui_dirty) = true;
           id(refresh_media_picker_popup).execute();
 
+  # beta.13 (PW-FW-009): background network tasks stay quiet exactly while
+  # the S3 update downloads; a failed download lets them go on.
+  - interval: 500ms
+    then:
+      - lambda: |-
+          pw_quiet::updating = id(passion_wave_firmware_update)->state == update::UPDATE_STATE_INSTALLING;
+
   # beta.5: test input (pw_test_input action) through the real touch path.
   - interval: 10ms
     then:
@@ -684,6 +692,7 @@ interval:
                   id(pw_update_bridge_deadline_ms) = millis() + 8 * 60 * 1000;
                   ESP_LOGW("pw41", "Web update: Bridge %s -> %s first", bridge.c_str(), latest.c_str());
                 } else {
+                  pw_quiet::updating = true;  // beta.13 (PW-FW-009)
                   id(passion_wave_firmware_update)->perform(false);
                 }
                 break;
@@ -804,6 +813,7 @@ interval:
               if (id(dual_mcu_bridge_version) == id(pw_update_bridge_target)) {
                 ESP_LOGW("pw41", "Web update: Bridge on %s, S3 follows", id(pw_update_bridge_target).c_str());
                 id(pw_update_bridge_target).clear();
+                pw_quiet::updating = true;  // beta.13 (PW-FW-009)
                 id(passion_wave_firmware_update)->perform(false);
               } else if (static_cast<int32_t>(millis() - id(pw_update_bridge_deadline_ms)) > 0) {
                 ESP_LOGW("pw41", "Web update: Bridge did not reach %s", id(pw_update_bridge_target).c_str());

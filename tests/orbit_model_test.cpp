@@ -80,6 +80,11 @@ int main() {
   expect(orbit::backlight_level(20, 100, false, 30), 30, "night target is the level");
   expect(orbit::backlight_level(80, 100, false, 1), 1, "night minimum 1 %");
   expect(orbit::backlight_level(80, 100, false, 0), 1, "night target never 0");
+  // beta.13 (PW-UI-013): the clock's night colours stay in the same theme.
+  for (int index = 0; index < 10; index++) {
+    expect(orbit::night_palette_index(index) / 2, index / 2, "same theme at night");
+    expect(orbit::night_palette_index(index) % 2, 0, "night variant");
+  }
   // beta.13 (PW-UI-012): 1 % steps up to 5 %, then 5 % steps.
   expect(orbit::night_brightness_step(5, -1), 4, "5 down to 4");
   expect(orbit::night_brightness_step(2, -3), 1, "never below 1 %");

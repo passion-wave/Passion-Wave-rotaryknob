@@ -248,6 +248,9 @@ struct Settings {
   double weather_lat{0}, weather_lon{0};
   uint32_t version{0};
   bool saved{false};  // settings exist in NVS (else defaults, see v41-app.yaml)
+  // beta.13 (PW-WEB-004): the owner chose the operating mode on the page.
+  // False on a new or reset knob; settings saved before beta.13 count as chosen.
+  bool mode_chosen{false};
 
   bool configured() const {
     return mode == Mode::MUSIC_ASSISTANT || !speaker_uuid.empty();
@@ -260,6 +263,7 @@ struct Settings {
     this->saved = true;
     JsonDocument doc = esphome::json::parse_json(reinterpret_cast<const uint8_t *>(text.data()), text.size());
     this->mode = std::strcmp(doc["mode"] | "sonos", "music_assistant") == 0 ? Mode::MUSIC_ASSISTANT : Mode::SONOS;
+    this->mode_chosen = doc["mode_chosen"] | true;
     this->speaker_uuid = doc["speaker_uuid"] | "";
     this->speaker_name = doc["speaker_name"] | "";
     this->spotify_sn = doc["sn"] | 0;
@@ -287,6 +291,7 @@ struct Settings {
       if (quoted) text += '"';
     };
     field("mode", this->mode_name(), true);
+    field("mode_chosen", this->mode_chosen ? "true" : "false", false);
     field("speaker_uuid", json_escape(this->speaker_uuid), true);
     field("speaker_name", json_escape(this->speaker_name), true);
     field("sn", std::to_string(this->spotify_sn), false);

@@ -59,6 +59,11 @@ struct NightMode {
   }
 };
 
+// beta.13 (PW-UI-013): profiles come in night/day pairs (night first). In the
+// night window the clock uses the night colours of the same theme: light
+// digits on a dark ground, so a bright day theme no longer lights the room.
+constexpr int night_palette_index(int index) { return index - index % 2; }
+
 // Backlight duty for the theme level, the parent's scale and the night
 // target (-1 = night mode not active). At night active views go to the
 // target; standby never gets brighter than it.
