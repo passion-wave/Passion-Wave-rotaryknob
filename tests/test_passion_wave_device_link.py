@@ -23,12 +23,13 @@ class FakeDevices:
     def async_get(self, device_id):
         return self.devices.get(device_id)
 
-    def async_get_device(self, identifiers):
+    def async_get_device_by_identifier(self, identifier, config_entry_id):
         return next(
             (
                 device
                 for device in self.devices.values()
-                if identifiers & device.identifiers
+                if identifier in device.identifiers
+                and device.config_entry_id == config_entry_id
             ),
             None,
         )

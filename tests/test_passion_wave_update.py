@@ -127,13 +127,36 @@ def test_manifests_are_read_right_after_setup_not_after_scan_interval(monkeypatc
     monkeypatch.setattr(
         update_module.PassionWaveEntity, "async_added_to_hass", added, raising=False
     )
-    entity.hass = SimpleNamespace()
+    tasks = []
+    entity.hass = SimpleNamespace(
+        async_create_task=lambda coro, name=None: tasks.append(coro)
+    )
+    listeners = {}
+    monkeypatch.setattr(
+        update_module,
+        "async_dispatcher_connect",
+        lambda hass, signal, listener: listeners.setdefault(signal, listener),
+    )
+    monkeypatch.setattr(
+        update_module, "_endpoint_entry_ids", lambda hass, entry: ("bridge", "s3")
+    )
+    synced = []
+
+    async def sync(entry_id):
+        synced.append(entry_id)
+
+    entity._sync_bridge_integration_version = sync
+    entity.async_on_remove = lambda unsubscribe: None
     entity.async_schedule_update_ha_state = (
         lambda force_refresh=False: refreshes.append(force_refresh)
     )
     asyncio.run(entity.async_added_to_hass())
 
     assert refreshes == [True]
+    # PW-HA-013: a new version name reaches the knob without a restart.
+    listeners[update_module.SIGNAL_VERSION_CHANGED]()
+    asyncio.run(tasks.pop())
+    assert synced == ["bridge"]
 
 
 def test_manifest_versions_must_match():
@@ -473,7 +496,7 @@ def test_resync_waits_for_s3_link_then_sends_version(monkeypatch):
         ("link", "off"),
         ("link", "on"),
         ("esphome", "bridge_entry_passion_wave_receive_integration_version",
-         {"version": update_module.INTEGRATION_VERSION}),
+         {"version": update_module.integration_version()}),
         ("rehydrate",),
     ]
 
@@ -574,14 +597,14 @@ def test_bridge_version_sync_retries_a_disconnected_action(monkeypatch):
         (
             "esphome",
             "bridge_version",
-            {"version": update_module.INTEGRATION_VERSION},
+            {"version": update_module.integration_version()},
             True,
         ),
         ("sleep", 2),
         (
             "esphome",
             "bridge_version",
-            {"version": update_module.INTEGRATION_VERSION},
+            {"version": update_module.integration_version()},
             True,
         ),
     ]
@@ -612,8 +635,14 @@ def test_bridge_version_sync_timeout_does_not_fail_firmware(monkeypatch):
     assert calls == ["call", ("sleep", 2), "call"]
 
 
-def test_install_awaits_the_job_instead_of_detaching_it():
+def test_install_awaits_the_job_instead_of_detaching_it(monkeypatch):
     entity = _entity()
+    refreshed = []
+
+    async def refresh(hass):
+        refreshed.append(hass)
+
+    monkeypatch.setattr(update_module, "async_refresh", refresh)
     entity._manifest_versions = ("3.0.0-beta.18", "3.0.0-beta.18")
     calls = []
 
@@ -626,6 +655,7 @@ def test_install_awaits_the_job_instead_of_detaching_it():
     asyncio.run(entity.async_install(None, False))
 
     assert calls == [(True, True)]
+    assert len(refreshed) == 1  # PW-HA-013: the new name goes to the Bridge
 
 
 def test_install_failure_is_returned_to_home_assistant():

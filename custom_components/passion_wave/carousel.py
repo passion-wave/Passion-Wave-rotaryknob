@@ -19,7 +19,8 @@ Request":
 
 Home Assistant answers a catalog start ("c:") and a title page ("W:") with
 the S3 action ``pw_picker_titles`` (one JSON string: req = kind and seq of
-the request, then ok with start, total, items[t, a, r] or error). The knob
+the request, then ok with start, total, items[t, a, r] or error, with
+reason "throttled" or "slow" when the knob can name it). The knob
 closes its picker on the answer to "c:" and lists the queue as the
 playlist's titles; a title is a queue item ("p:"). beta.5/6 left the picker
 open and asked the Bridge for the titles at the catalog index (2026-12-10).
@@ -37,6 +38,7 @@ it like the list on the knob (``music_assistant.play_media``, replace).
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import json
 import time
@@ -313,6 +315,50 @@ async def _catalog_item(hass: HomeAssistant, entry: Any, content_id: str) -> dic
     return next((i for i in items if i.get("id") == content_id), None)
 
 
+# beta.14 (PW-MEDIA-013): Music Assistant waits out a Spotify limit for minutes.
+# The knob stops waiting after 32 s without a reason, and each further tap sent
+# one more play request into the same limit. One entry has one pending start,
+# and the knob gets its answer before its own watchdog fires.
+START_ANSWER_SECONDS = 25.0
+REASON_THROTTLED = "throttled"
+REASON_SLOW = "slow"
+_THROTTLE_MARKS = ("rate limit", "rate-limit", "ratelimit", "too many requests", "429", "asked to wait")
+_starts: dict[tuple[str, str], asyncio.Task[dict[str, Any]]] = {}
+
+
+class StartPending(HomeAssistantError):
+    """Music Assistant has not started the entry yet; the request stays open."""
+
+
+def failure_reason(err: BaseException) -> str:
+    """Reason the knob can name, "" for any other error."""
+    if isinstance(err, StartPending):
+        return REASON_SLOW
+    text = str(err).lower()
+    return REASON_THROTTLED if any(mark in text for mark in _THROTTLE_MARKS) else ""
+
+
+async def async_start_once(hass: HomeAssistant, entry: Any, content_id: str) -> dict[str, Any]:
+    """Start a catalog entry; further taps join a start that is still pending."""
+    key = (str(getattr(entry, "entry_id", "")), content_id)
+    task = _starts.get(key)
+    if task is None:
+        task = asyncio.create_task(async_play_catalog(hass, entry, content_id))
+        _starts[key] = task
+
+        def finished(done: asyncio.Task[dict[str, Any]]) -> None:
+            if _starts.get(key) is done:
+                del _starts[key]
+            if not done.cancelled() and (err := done.exception()) is not None:
+                _LOGGER.debug("Start of %s failed: %s", content_id, err)
+
+        task.add_done_callback(finished)
+    done, _pending = await asyncio.wait({task}, timeout=START_ANSWER_SECONDS)
+    if not done:
+        raise StartPending("Music Assistant has not started the entry yet")
+    return task.result()
+
+
 async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -> dict[str, Any]:
     """Start one entry of the knob catalog; only approved entries play."""
     item = await _catalog_item(hass, entry, content_id)
@@ -368,9 +414,12 @@ async def async_handle_request(hass: HomeAssistant, entry: Any, text: str) -> No
     if kind == "c":
         req = f"c{seq}"
         try:
-            item = await async_play_catalog(hass, entry, ref)
+            item = await async_start_once(hass, entry, ref)
         except Exception as err:
-            await _answer_titles(hass, entry, {"req": req, "error": str(err)[:ERROR_LIMIT]})
+            failed = {"req": req, "error": str(err)[:ERROR_LIMIT]}
+            if reason := failure_reason(err):
+                failed["reason"] = reason
+            await _answer_titles(hass, entry, failed)
             raise
         _LOGGER.debug("Catalog %s: started %s", seq, ref)
         answer: dict[str, Any] = {"req": req, "ok": True}

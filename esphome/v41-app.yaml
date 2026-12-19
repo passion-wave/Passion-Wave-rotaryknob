@@ -274,7 +274,15 @@ api:
             const std::string error = doc["error"] | "";
             if (!error.empty()) {
               ESP_LOGW("pw41", "Picker %s: %s", req.c_str(), error.c_str());
-              if (start) id(media_route_play_finished).execute(false);
+              if (start) {
+                id(media_route_play_finished).execute(false);
+                // beta.14 (PW-MEDIA-013): name the reason Home Assistant knows.
+                const char *text = pw_queue_titles::reason_text(doc["reason"] | "");
+                if (text != nullptr) {
+                  id(media_selection_feedback_text) = text;
+                  id(media_selection_feedback_until_ms) = millis() + pw_queue_titles::REASON_MS;
+                }
+              }
               id(media_ui_dirty) = true;
               id(refresh_media_picker_popup).execute();
               return;

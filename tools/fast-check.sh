@@ -36,7 +36,6 @@ fi
 pw_setup_example_secrets "${repo_dir}"
 trap pw_cleanup_example_secrets EXIT INT TERM
 [[ "$(jq -r '.version' custom_components/passion_wave/manifest.json)" == "${integration_version}" ]]
-grep -Fqx "INTEGRATION_VERSION = \"${version}\"" custom_components/passion_wave/const.py
 
 if has_scope integration; then
   run ha-current "${repo_dir}/tools/test-ha-integration.sh" \

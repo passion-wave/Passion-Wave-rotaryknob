@@ -139,8 +139,6 @@ trap pw_cleanup_example_secrets EXIT INT TERM
 
 [[ "$(jq -r '.version' custom_components/passion_wave/manifest.json)" == "${integration_version}" ]] \
   || { echo "Integration manifest version does not match ${version}." >&2; exit 3; }
-grep -Fqx "INTEGRATION_VERSION = \"${version}\"" custom_components/passion_wave/const.py \
-  || { echo "Integration constant does not match ${version}." >&2; exit 3; }
 for profile in "${versioned_profiles[@]}"; do
   grep -Fq "${version}" "${profile}" \
     || { echo "Firmware version is missing from ${profile}." >&2; exit 3; }

@@ -308,6 +308,12 @@ requests as soon as the `repair` form opens, and again when ESPHome opens
 them anew while the re-pair is pending. Regression test: config-flow test
 with both reauth flows open, only `repair` is left after the form opens.
 
+Implemented for beta.14: `repair_watch.py` follows ESPHome's key requests,
+closes the ones of our two processors (also their notice under "Repairs") and
+opens the re-pair of the PassionWave entry. Tests:
+`tests/test_passion_wave_repair_watch.py`, `tests/test_passion_wave_repair_flow.py`
+(real flow manager). Open: one physical factory reset with beta.14.
+
 ### PW-HA-013: Fewer Home Assistant restarts, one version name
 
 Requested by the owner on 2026-12-19; a restart stops the whole house for
@@ -327,6 +333,22 @@ Open: the Marketplace marks every integration update as "restart required";
 check whether that hint can be avoided for a release without code changes.
 Regression tests: version read from the manifest, same version in all parts,
 re-pair offered from a rejected key without a new discovery.
+
+Implemented for beta.14: `version.py` is the only source of the name and reads
+`manifest.json`. It takes over a new name (every 15 minutes and before a
+firmware update) while all other files are the ones Home Assistant started
+with; with changed files the old name stays until the restart. Tests:
+`tests/test_passion_wave_version.py`.
+
+### PW-HA-014: "Ignore" on the re-pair card deletes the entry
+
+Found on 2026-12-19 in the code of beta.13. The re-pair was offered as a
+discovery card with the unique ID of the existing entry. Home Assistant
+replaces an entry when a flow with its ID finishes, and "Ignore" finishes one:
+the PassionWave entry with player, lights and approvals would be gone.
+
+Implemented for beta.14: the re-pair is a reauth flow of the entry, which has
+no "Ignore" button. Tests: `tests/test_passion_wave_config_flow.py`.
 
 ### PW-WEB-003: Wi-Fi setup hotspot gives no result and no way back
 
@@ -413,6 +435,9 @@ missing in the boot publish block of `rotaryknob-s3-ui-core.yaml`, next to
 `display_dim_usb_number`. Regression test: every template number with
 `update_interval: never` is published at boot.
 
+Implemented for beta.14. Test: `tests/test_v41_beta14.py`. Check in Home
+Assistant after the update open.
+
 ### PW-MEDIA-013: Playlist does not start while Spotify throttles
 
 Reported by the owner on 2026-12-19 on Marco's knob: a playlist added by link
@@ -426,6 +451,11 @@ Expected: the knob names the reason ("Spotify ist gerade überlastet, bitte
 später noch einmal"), and a second tap on the same entry does not send a new
 request while one is pending. Regression tests: `tests/test_passion_wave_carousel.py`
 (one pending start per entry, error text reaches the knob).
+
+Implemented for beta.14: one pending start per entry, an answer with a reason
+after at most 25 s ("Spotify überlastet" or "Start dauert länger"), before the
+knob's 32 s watchdog. Tests: `tests/test_passion_wave_carousel.py`,
+`tests/test_v41_beta14.py`. Physical check during a real Spotify limit open.
 
 ### PW-WEB-005: Take over playlists from another knob
 

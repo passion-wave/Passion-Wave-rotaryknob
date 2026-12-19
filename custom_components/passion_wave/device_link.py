@@ -52,8 +52,8 @@ def linked_device_ids(hass: HomeAssistant, entry: Any) -> list[str]:
     """Return the Orbit, S3 and Bridge devices of one PassionWave system."""
     devices = dr.async_get(hass)
     found: list[str] = []
-    orbit = devices.async_get_device(
-        identifiers={(DOMAIN, entry.unique_id or entry.entry_id)}
+    orbit = devices.async_get_device_by_identifier(
+        (DOMAIN, entry.unique_id or entry.entry_id), entry.entry_id
     )
     if orbit is not None:
         found.append(orbit.id)

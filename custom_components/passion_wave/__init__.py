@@ -32,6 +32,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import (
     async_call_later,
@@ -65,7 +66,6 @@ from .const import (
     DEFAULT_PAGE_SIZE,
     DOMAIN,
     FIRMWARE_UPDATE_ORIGINAL_NAME,
-    INTEGRATION_VERSION,
     LIGHT_ENTITY_ORIGINAL_NAMES,
     LIGHT_LABEL_ORIGINAL_NAMES,
     LIGHT_SLOT_KEYS,
@@ -85,7 +85,7 @@ from .const import (
     SERVICE_GET_PLAYLIST_TRACKS,
     SUPPORTED_LIBRARY_TYPES,
 )
-from . import carousel, catalog_sync, device_link, photos
+from . import carousel, catalog_sync, device_link, photos, repair_watch
 from .entity import entity_by_original_name
 from .media import (
     MediaApproval,
@@ -96,6 +96,7 @@ from .media import (
     normalize_browse_page,
 )
 from .identity import logical_product_title, processor_titles
+from .version import SIGNAL_VERSION_CHANGED, async_refresh, integration_version
 
 type PassionWaveConfigEntry = config_entries.ConfigEntry[dict[str, Any]]
 
@@ -481,6 +482,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         supports_response=SupportsResponse.ONLY,
     )
     catalog_sync.async_register_services(hass, _get_loaded_entry)
+    repair_watch.async_watch(hass)
     return True
 
 
@@ -612,13 +614,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
         catalog_sync.async_auto_migrate(hass, entry),
         "Migrate PassionWave approvals into the 4.1 knob catalog",
     )
-    dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id,
-        identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
-        manufacturer="Passion Wave",
-        model="Orbit",
-        name=entry.title,
-        sw_version=INTEGRATION_VERSION,
+
+    @callback
+    def async_register_device() -> None:
+        dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
+            manufacturer="Passion Wave",
+            model="Orbit",
+            name=entry.title,
+            sw_version=integration_version(),
+        )
+
+    async_register_device()
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_VERSION_CHANGED, async_register_device)
     )
     _hide_native_entities(hass, entry)
     try:
@@ -753,6 +763,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PassionWaveConfigEntry) 
 
         async def reconcile() -> None:
             queue_requests.attach()  # the S3 entity appears after its update
+            await async_refresh(hass)  # a new version name without a restart
             try:
                 # Reasserting a changed S3 media target intentionally clears
                 # its old presentation cache. Always follow the target write

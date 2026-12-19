@@ -3745,6 +3745,8 @@ script:
           id(display_dim_delay_number).publish_state(
             id(display_dim_delay_seconds));
           id(display_dim_usb_number).publish_state(id(display_dim_usb_minutes));
+          // beta.14 (PW-UI-014): was "unknown" in HA until first set.
+          id(display_off_usb_number).publish_state(id(display_off_usb_minutes));
           id(orbit_turn_select).publish_state(
             std::string(orbit::turn_names[std::clamp(id(orbit_turn_mode), 0, 2)]));
           id(display_dim_brightness_number).publish_state(

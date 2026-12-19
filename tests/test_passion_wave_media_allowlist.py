@@ -104,6 +104,12 @@ def get_media(service, options, *, response=None, **data):
             async_register=lambda domain, name, handler, **kwargs: handlers.setdefault(name, handler),
         ),
         http=SimpleNamespace(async_register_static_paths=AsyncMock()),
+        config_entries=SimpleNamespace(
+            flow=SimpleNamespace(
+                async_subscribe_flow=lambda listener: lambda: None,
+                async_progress_by_handler=lambda handler: [],
+            )
+        ),
     )
     entry = SimpleNamespace(
         data={"media_player": "media_player.fixture", "music_assistant_config_entry_id": "fixture"},

@@ -16,10 +16,11 @@ from homeassistant.components.update import (
     UpdateEntityFeature,
 )
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.storage import Store
@@ -32,7 +33,6 @@ from .const import (
     CONF_S3_CONFIG_ENTRY_ID,
     FIRMWARE_UPDATE_ORIGINAL_NAME,
     FIRMWARE_UPDATE_STATUS_ORIGINAL_NAME,
-    INTEGRATION_VERSION,
 )
 from .entity import (
     PassionWaveConfigEntry,
@@ -40,6 +40,7 @@ from .entity import (
     entity_by_original_name,
     entry_value,
 )
+from .version import SIGNAL_VERSION_CHANGED, async_refresh, integration_version
 
 ATTR_INSTALLED_VERSION = "installed_version"
 ATTR_LATEST_VERSION = "latest_version"
@@ -240,6 +241,7 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
 
     async def async_update(self) -> None:
         """Read the immutable public manifests independently of ESPHome UI entities."""
+        await async_refresh(self.hass)
         session = async_get_clientsession(self.hass)
 
         async def version(url: str) -> str | None:
@@ -395,6 +397,8 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
         del kwargs
         if backup:
             raise HomeAssistantError("Firmware backups are not supported")
+        # The integration was updated just before: take over its new name.
+        await async_refresh(self.hass)
         target = version or self.latest_version
         if not target or target != self.latest_version:
             raise HomeAssistantError("S3 and Bridge do not advertise the same release")
@@ -574,7 +578,7 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
                     await self.hass.services.async_call(
                         "esphome",
                         service,
-                        {"version": INTEGRATION_VERSION},
+                        {"version": integration_version()},
                         blocking=True,
                     )
                     return
@@ -741,6 +745,19 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
             self.hass,
             JOB_STORAGE_VERSION,
             f"passion_wave.firmware_update.{self._entry.entry_id}",
+        )
+
+        @callback
+        def version_changed() -> None:
+            self.hass.async_create_task(
+                self._sync_bridge_integration_version(
+                    _endpoint_entry_ids(self.hass, self._entry)[0]
+                ),
+                "Send the new PassionWave version to the Bridge",
+            )
+
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_VERSION_CHANGED, version_changed)
         )
         stored = await self._store.async_load()
         if stored and stored.get("target_version"):

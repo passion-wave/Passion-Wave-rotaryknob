@@ -70,6 +70,7 @@
       "already_configured": "Dieser PassionWave RotaryKnob ist bereits konfiguriert.",
       "bridge_transport": "Die Bridge wird automatisch hinter der PassionWave-Komponente eingerichtet.",
       "setup_identity_missing": "Die Einrichtungs-ID fehlt. Bereite beide Prozessoren in derselben Sitzung des Web-Installers vor.",
+      "repair_started": "Der RotaryKnob muss neu gekoppelt werden. Öffne den PassionWave-Eintrag und folge dort der Aufforderung.",
       "repair_successful": "RotaryKnob neu gekoppelt. Alle Einstellungen sind erhalten."
     }
   },

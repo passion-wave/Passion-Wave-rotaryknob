@@ -44,7 +44,7 @@ class CatalogPicker(unittest.TestCase):
         action = action[:action.index("- service: pw_test_input")]
         self.assertIn("get_noise_ctx().has_psk()) return;", action)
         self.assertIn("req != id(pending_track_request_id)) return;", action)  # stale answers
-        self.assertIn("if (start) id(media_route_play_finished).execute(false);", action)
+        self.assertIn("id(media_route_play_finished).execute(false);", action)
         self.assertIn("if (start) id(media_route_play_finished).execute(true);", action)
         self.assertIn("refs.emplace_back(std::string(item[\"r\"] | \"\"));", action)
         self.assertIn("if (offset <= titles.size())", action)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 DOMAIN = "passion_wave"
-INTEGRATION_VERSION = "4.1.0-beta.13"
 
 CONF_BRIDGE_REGISTRATION_ENTITY = "bridge_registration_entity"
 CONF_BRIDGE_REGISTRATION_UNIQUE_ID = "bridge_registration_unique_id"

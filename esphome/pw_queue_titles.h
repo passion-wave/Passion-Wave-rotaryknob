@@ -16,6 +16,7 @@
 // pending_track_request_id, so the picker's loading state stays one value.
 
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 #include "media_route.h"
@@ -49,6 +50,14 @@ inline bool start_pending(const std::string &pending) { return !pending.empty() 
 // True when a pending title request is older than TIMEOUT_MS (any route).
 inline bool expired(const std::string &pending, uint32_t requested_ms, uint32_t now) {
   return !pending.empty() && requested_ms != 0 && now - requested_ms >= TIMEOUT_MS;
+}
+
+// beta.14: why a start failed, as carousel.py reports it; nullptr = unknown.
+constexpr uint32_t REASON_MS = 8000;
+inline const char *reason_text(const char *reason) {
+  if (std::strcmp(reason, "throttled") == 0) return "Spotify überlastet · später erneut";
+  if (std::strcmp(reason, "slow") == 0) return "Start dauert länger · bitte warten";
+  return nullptr;
 }
 
 }  // namespace pw_queue_titles

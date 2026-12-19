@@ -12,8 +12,9 @@ SemVer prerelease such as `X.Y.Z-beta.N` across:
 
 - repository `VERSION`;
 - all factory, managed and shared ESPHome project versions;
-- `custom_components/passion_wave/const.py`;
-- the Home Assistant manifest form, for example `3.0.1b6`;
+- the Home Assistant manifest form, for example `3.0.1b6`, in
+  `custom_components/passion_wave/manifest.json` (the integration reads its
+  version name from there, no Python file carries it);
 - public manifests, firmware filenames, website, tags and release notes.
 
 The integration is always installed before device firmware. Firmware updates

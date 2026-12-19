@@ -70,6 +70,7 @@
       "already_configured": "This PassionWave RotaryKnob is already configured.",
       "bridge_transport": "The Bridge is configured automatically behind the PassionWave component.",
       "setup_identity_missing": "The setup identity is missing. Prepare both processors in the same web installer session.",
+      "repair_started": "The RotaryKnob has to be paired again. Open the PassionWave entry and follow the request there.",
       "repair_successful": "RotaryKnob paired again. All settings were kept."
     }
   },

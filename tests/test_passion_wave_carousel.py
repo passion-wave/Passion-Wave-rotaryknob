@@ -57,8 +57,10 @@ def _image_url(item, size=0):
 @pytest.fixture(autouse=True)
 def _fresh_catalog_cache():
     carousel._catalog_cache.clear()
+    carousel._starts.clear()
     yield
     carousel._catalog_cache.clear()
+    carousel._starts.clear()
 
 
 def make(queue, items, services_available=True):
@@ -378,3 +380,75 @@ def test_catalog_start_reads_the_knob_catalog_once():
         assert len(exports) == 2
         with pytest.raises(HomeAssistantError):  # unknown entries never play
             asyncio.run(carousel.async_play_catalog(hass, entry, "spotify:playlist:0000000000000000000000"))
+
+
+# beta.14 (PW-MEDIA-013): Spotify throttled Music Assistant for minutes; the
+# knob gave no reason and every tap sent one more play request.
+def test_second_tap_joins_the_pending_start():
+    hass, entry, queues, calls, registry = make(QUEUE, [item(0)])
+    _with_titles_action(hass)
+
+    async def scenario():
+        release = asyncio.Event()
+        plays = []
+
+        async def play(_hass, _entry, content_id):
+            plays.append(content_id)
+            await release.wait()
+            return SUNSET
+
+        with patch.object(carousel.er, "async_get", return_value=registry), \
+                patch.object(carousel, "async_play_catalog", play):
+            first = asyncio.create_task(carousel.async_handle_request(hass, entry, "c:1:" + SUNSET["id"]))
+            second = asyncio.create_task(carousel.async_handle_request(hass, entry, "c:2:" + SUNSET["id"]))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(first, second)
+            assert plays == [SUNSET["id"]]
+            assert carousel._starts == {}
+            await carousel.async_handle_request(hass, entry, "c:3:" + SUNSET["id"])
+            assert len(plays) == 2  # a finished start does not block the next one
+
+    asyncio.run(scenario())
+    assert [a["req"] for a in _titles_answers(calls) if a.get("ok")] == ["c1", "c2", "c3"]
+
+
+def test_slow_start_is_answered_before_the_knob_gives_up():
+    assert carousel.START_ANSWER_SECONDS < 32
+    hass, entry, queues, calls, registry = make(QUEUE, [])
+    _with_titles_action(hass)
+
+    async def scenario():
+        release = asyncio.Event()
+
+        async def play(_hass, _entry, _content_id):
+            await release.wait()
+            return SUNSET
+
+        with patch.object(carousel, "async_play_catalog", play), \
+                patch.object(carousel, "START_ANSWER_SECONDS", 0.01):
+            with pytest.raises(HomeAssistantError):
+                await carousel.async_handle_request(hass, entry, "c:1:" + SUNSET["id"])
+            assert len(carousel._starts) == 1  # goes on: no second request to Spotify
+            release.set()
+            await asyncio.sleep(0.01)
+            assert carousel._starts == {}
+
+    asyncio.run(scenario())
+    [answer] = _titles_answers(calls)
+    assert answer["req"] == "c1" and answer["reason"] == "slow"
+
+
+def test_throttled_start_names_the_reason():
+    hass, entry, queues, calls, registry = make(QUEUE, [])
+    _with_titles_action(hass)
+
+    async def play(_hass, _entry, _content_id):
+        raise HomeAssistantError("Spotify rate limited the shared client (asked to wait 70 seconds)")
+
+    with patch.object(carousel, "async_play_catalog", play), pytest.raises(HomeAssistantError):
+        asyncio.run(carousel.async_handle_request(hass, entry, "c:1:" + SUNSET["id"]))
+    [answer] = _titles_answers(calls)
+    assert answer["reason"] == "throttled"
+    assert carousel.failure_reason(HomeAssistantError("The entry is not in the knob catalog")) == ""

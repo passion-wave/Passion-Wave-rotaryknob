@@ -35,7 +35,6 @@ from .const import (
     LATENCY_REQUEST_ENTITY,
     CONF_BRIDGE_REGISTRATION_ENTITY,
     CONF_MEDIA_PLAYER,
-    INTEGRATION_VERSION,
     LIGHT_SLOT_KEYS,
     is_configured_light_entity,
     MAX_COMMAND_STATE_LENGTH,
@@ -44,6 +43,7 @@ from .const import (
 )
 from .entity import PassionWaveConfigEntry, entry_value, entity_by_original_name
 from .media import LatestPlaybackQueue, PlaybackCommand
+from .version import integration_version
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -306,7 +306,7 @@ async def async_sync_runtime_state(
             }
         )
     payload = {
-        "integration_version": INTEGRATION_VERSION,
+        "integration_version": integration_version(),
         "state": state_code,
         "title": str(attributes.get("media_title") or "")[:120],
         "artist": str(
