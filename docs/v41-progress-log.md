@@ -1711,3 +1711,19 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   und einem Lauf ohne Pause klappte es. Der Eigentümer bestätigte danach
   die WLAN-Einrichtung mit QR-Codes am Knopf. Offen: Neueinrichtung per
   Handy und neue Verbindung in HA.
+
+### 45k. beta.13 ausgerollt, Neu-Koppeln bestätigt (2026-12-19)
+
+- beta.13 lokal in 42 min gebaut, CI-Lauf 50406057580, Web-PR #54. OTA über
+  HA: Timo 08:09, Marco 08:13; Büro durch den Eigentümer über die Webseite des
+  Knopfs, vor 15:19. Integration 4.1.0b13 über den Marketplace, HA-Neustart
+  15:18 bis 15:20, Promote mit Nachweis um 15:24 bestanden.
+- PW-HA-011 im echten Fall bestätigt: „neu koppeln“ erschien nach dem
+  HA-Neustart, Player und Licht blieben, die ESPHome-Anfragen verschwanden.
+- HA-Neustart gemessen: 14:41:35 bis 14:43:34 und 15:18:51 bis 15:20:48.
+  Passion Wave selbst braucht beim Start 0,2 s.
+- Neu für beta.14: PW-HA-012, PW-HA-013, PW-UI-014, PW-MEDIA-013, PW-WEB-005,
+  dazu PW-WEB-003. Eigentümer-Vorgabe: Integration und Knöpfe tragen immer
+  denselben Versionsnamen.
+- Offen: Akkumessung am Büro-Knopf, dunkle Nachtuhr und 1 bis 4 % Helligkeit
+  am Gerät ansehen.

@@ -291,6 +291,43 @@ of both processors are closed. The form text names the reset. Tests:
 `tests/test_passion_wave_config_flow.py` (reset knob reaches `repair`, paired
 knob stays configured, only the two reauth requests are closed).
 
+Confirmed on the office knob on 2026-12-19: after the Home Assistant restart
+the `repair` form opened for the existing entry, the owner re-paired, player
+and light stayed and both ESPHome requests were gone. What is left is
+PW-HA-012 and PW-HA-013.
+
+### PW-HA-012: Misleading ESPHome entries until the re-pair
+
+Reported by the owner on 2026-12-19. After a factory reset Home Assistant
+lists "... Bridge - ESPHome" and "... Display - ESPHome" next to the
+PassionWave entry. They ask for a key the customer never had, and beta.13
+closes them only after the re-pair.
+
+Expected: the customer sees one PassionWave entry only. Close the two reauth
+requests as soon as the `repair` form opens, and again when ESPHome opens
+them anew while the re-pair is pending. Regression test: config-flow test
+with both reauth flows open, only `repair` is left after the form opens.
+
+### PW-HA-013: Fewer Home Assistant restarts, one version name
+
+Requested by the owner on 2026-12-19; a restart stops the whole house for
+about two minutes (measured twice: 2:00 and 1:57). Planned for beta.14:
+
+- Integration, Bridge and S3 always carry the same version name (owner
+  decision). Separate version numbers are not an option.
+- The release notes and the release steps say whether Home Assistant has to
+  restart. It does not when only the version number of the integration
+  changed (beta.11 and beta.12): the integration then reads its version from
+  the installed `manifest.json` instead of a constant that stays in memory.
+  Changed Python code still needs one restart.
+- The re-pair after a factory reset starts without a restart: the integration
+  notices the rejected key of its own processors and opens `repair` itself.
+
+Open: the Marketplace marks every integration update as "restart required";
+check whether that hint can be avoided for a release without code changes.
+Regression tests: version read from the manifest, same version in all parts,
+re-pair offered from a rejected key without a new discovery.
+
 ### PW-WEB-003: Wi-Fi setup hotspot gives no result and no way back
 
 Reported by the owner on 2026-12-17 while setting up the office knob after
@@ -366,6 +403,44 @@ draws with the night palette of the chosen theme; layout, the other pages and
 the chosen profile stay. The clock redraws when the window starts or ends.
 Tests: `tests/orbit_model_test.cpp`, `tests/test_v41_beta13.py`. Physical
 check on the knob open.
+
+### PW-UI-014: "Display aus am Netzteil" is unknown in Home Assistant
+
+Found on 2026-12-19 on all three knobs with beta.13. The number shows
+"unknown" after every start of the S3 until it is changed, the setting itself
+is not affected. `display_off_usb_number` has `update_interval: never` and is
+missing in the boot publish block of `rotaryknob-s3-ui-core.yaml`, next to
+`display_dim_usb_number`. Regression test: every template number with
+`update_interval: never` is published at boot.
+
+### PW-MEDIA-013: Playlist does not start while Spotify throttles
+
+Reported by the owner on 2026-12-19 on Marco's knob: a playlist added by link
+did not start. The knob and Home Assistant passed on the right ID and the
+playlist is public. Music Assistant logged "Spotify rate limited the shared
+client" for minutes and gave up ("asked to wait 70 seconds"). The knob stops
+waiting after 32 s without a reason, and every further tap sends another
+play request.
+
+Expected: the knob names the reason ("Spotify ist gerade überlastet, bitte
+später noch einmal"), and a second tap on the same entry does not send a new
+request while one is pending. Regression tests: `tests/test_passion_wave_carousel.py`
+(one pending start per entry, error text reaches the knob).
+
+### PW-WEB-005: Take over playlists from another knob
+
+Requested by the owner on 2026-12-19. The web page of a knob finds other
+Orbit knobs in the network and takes over selected entries of their
+catalog.
+
+Plan: the S3 browses `_passionwave._tcp`, keeps the S3 processors and skips
+itself. The parent chooses a knob, enters that knob's PIN and ticks the
+entries. The S3 reads `/api/login` and `/api/catalog` of the other knob in a
+task of its own (the web server task has only 4 KB of stack) and the choice
+goes through the existing `/api/catalog/import`, which skips duplicates. The
+other knob needs no new endpoint. The PIN is used once and never stored.
+Regression tests: host test of the discovery filter, rule test that the PIN
+is neither stored nor logged, page test for a partial choice.
 
 ### PW-LIGHT-004: WLED preset latency
 
