@@ -345,6 +345,97 @@ inline std::string join_qr(const std::string &ssid, const std::string &password)
   return qr + ";";
 }
 
+// beta.14 (PW-WEB-003): one connection attempt from the setup page. The phone
+// gets a result instead of a page that just disappears.
+enum class Failure : uint8_t { NONE, PASSWORD, NOT_FOUND, NO_ADDRESS, OTHER };
+
+inline const char *failure_name(Failure f) {
+  switch (f) {
+    case Failure::PASSWORD: return "password";
+    case Failure::NOT_FOUND: return "not_found";
+    case Failure::NO_ADDRESS: return "no_address";
+    case Failure::OTHER: return "other";
+    default: return "";
+  }
+}
+
+// ESP-IDF disconnect reasons (wifi_err_reason_t); plain numbers keep this
+// file free of ESP-IDF. NONE: not a verdict about the new network, e.g. the
+// knob left the old one.
+inline Failure classify_disconnect(int reason) {
+  switch (reason) {
+    case 2:    // AUTH_EXPIRE
+    case 14:   // MIC_FAILURE
+    case 15:   // 4WAY_HANDSHAKE_TIMEOUT
+    case 202:  // AUTH_FAIL
+    case 204:  // HANDSHAKE_TIMEOUT
+      return Failure::PASSWORD;
+    case 201:  // NO_AP_FOUND
+    case 210:  // NO_AP_FOUND_W_COMPATIBLE_SECURITY
+    case 211:  // NO_AP_FOUND_IN_AUTHMODE_THRESHOLD
+    case 212:  // NO_AP_FOUND_IN_RSSI_THRESHOLD
+      return Failure::NOT_FOUND;
+    case 3:    // AUTH_LEAVE
+    case 8:    // ASSOC_LEAVE
+      return Failure::NONE;
+    default:
+      return Failure::OTHER;
+  }
+}
+
+constexpr uint32_t ATTEMPT_MS = 35000;
+// One failed handshake also happens with a good password and a weak signal.
+constexpr int ATTEMPT_VERDICTS = 2;
+// ESPHome scans after a missing network; then no second refusal comes.
+constexpr uint32_t ATTEMPT_SINGLE_MS = 20000;
+
+class AttemptWatch {
+ public:
+  void begin(uint32_t now) {
+    *this = AttemptWatch();
+    this->started_ = now;
+    this->active_ = true;
+  }
+  void on_associated() { this->associated_ = true; }
+  void on_disconnect(int reason) {
+    const Failure f = classify_disconnect(reason);
+    if (!this->active_ || f == Failure::NONE) return;
+    this->count_ = f == this->last_ ? this->count_ + 1 : 1;
+    this->last_ = f;
+    this->associated_ = false;
+  }
+  bool active() const { return this->active_; }
+  void succeed() { this->active_ = false; }
+  // The verdict once there is one, NONE while the attempt still runs.
+  Failure poll(uint32_t now) {
+    if (!this->active_) return Failure::NONE;
+    const bool clear = this->last_ == Failure::PASSWORD || this->last_ == Failure::NOT_FOUND;
+    if (clear && !this->associated_ &&
+        (this->count_ >= ATTEMPT_VERDICTS || now - this->started_ > ATTEMPT_SINGLE_MS))
+      return this->end_(this->last_);
+    if (now - this->started_ <= ATTEMPT_MS) return Failure::NONE;
+    if (this->associated_) return this->end_(Failure::NO_ADDRESS);
+    return this->end_(this->last_ == Failure::NONE ? Failure::OTHER : this->last_);
+  }
+
+ private:
+  Failure end_(Failure f) {
+    this->active_ = false;
+    return f;
+  }
+  bool active_{false};
+  bool associated_{false};
+  uint32_t started_{0};
+  int count_{0};
+  Failure last_{Failure::NONE};
+};
+
+// After a success the setup access point stays on, so the phone sees the
+// result and the new address; "Weiter" on the page shortens it.
+constexpr uint32_t HOLD_AP_MS = 60000;
+constexpr uint32_t HOLD_AP_AFTER_FINISH_MS = 4000;
+constexpr uint32_t FAILED_SHOW_MS = 20000;
+
 // What the display asks for. SETUP: no network known yet. LOST: networks are
 // known, none is reachable, the setup access point runs. JOINED: shortly
 // after a network was set up on the knob.
@@ -356,13 +447,14 @@ struct PromptInput {
   bool configured{false};      // at least one network remembered
   uint32_t offline_ms{0};      // since the last connection (or boot)
   uint32_t joined_ago_ms{UINT32_MAX};  // since a set-up network connected
+  bool holding_ap{false};              // the setup access point still shows the result
 };
 
 constexpr uint32_t LOST_AFTER_MS = 45000;
 constexpr uint32_t JOINED_SHOW_MS = 8000;
 
 inline Prompt prompt_for(const PromptInput &in) {
-  if (in.connected) return in.joined_ago_ms < JOINED_SHOW_MS ? Prompt::JOINED : Prompt::NONE;
+  if (in.connected) return in.holding_ap || in.joined_ago_ms < JOINED_SHOW_MS ? Prompt::JOINED : Prompt::NONE;
   if (!in.configured) return in.ap_active ? Prompt::SETUP : Prompt::NONE;
   return in.ap_active && in.offline_ms >= LOST_AFTER_MS ? Prompt::LOST : Prompt::NONE;
 }

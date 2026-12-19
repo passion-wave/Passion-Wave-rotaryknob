@@ -374,6 +374,13 @@ Regression tests: host test of the attempt states and error texts, a rule
 test that the hotspot stays on until the result is shown, physically one
 setup with a wrong and one with a correct password.
 
+Implemented for beta.14: the knob names the reason (password, network not
+found, no address) on the page and on its display. After a success the hotspot
+stays on for 60 seconds; the page opens the new address as soon as it answers,
+"Weiter zum Knopf" does the same by hand. Tests: `tests/wifi_core_test.cpp`,
+`tests/test_v41_beta14.py`, `tests/web_page_test.mjs` (headless Chrome, mocked
+knob). Physical check with a wrong and a correct password open.
+
 ### PW-WEB-004: Setup skips the operating mode
 
 Reported by the owner on 2026-12-17 during the setup after the factory reset.
@@ -471,6 +478,13 @@ goes through the existing `/api/catalog/import`, which skips duplicates. The
 other knob needs no new endpoint. The PIN is used once and never stored.
 Regression tests: host test of the discovery filter, rule test that the PIN
 is neither stored nor logged, page test for a partial choice.
+
+Implemented for beta.14 (`esphome/pw_peers.h`, card "Von einem anderen Orbit
+übernehmen"). Nothing is ticked at first, entries that exist already are
+locked. Both knobs have to be awake and in the same network; mDNS does not
+cross separate networks (VLAN). Tests: `tests/peers_core_test.cpp`,
+`tests/test_v41_beta14.py`, `tests/web_page_test.mjs`. Physical check between
+two knobs open.
 
 ### PW-LIGHT-004: WLED preset latency
 

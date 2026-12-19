@@ -104,8 +104,8 @@ class WebTest(unittest.TestCase):
         self.assertIn("request_connect(ssid, password)", routes)
 
     def test_status_tells_the_page_to_open_the_wifi_setup(self) -> None:
-        self.assertIn('flag("wifi_setup", wifi.ap_active && !wifi.connected);', WEB)
-        self.assertIn("if(S.wifi_setup){if(S.pin_set&&!S.authed)return showLogin();return showWifiSetup()}", PAGE)
+        self.assertIn('flag("wifi_setup", (wifi.ap_active && !wifi.connected) || wifi.holding_ap);', WEB)
+        self.assertIn("if(S.wifi_setup&&location.hostname!==S.wifi_ip){if(S.pin_set&&!S.authed)return showLogin();return showWifiSetup()}", PAGE)
 
     def test_page_has_the_guided_setup_and_the_network_list(self) -> None:
         for needle in ('id="wifiSetup"', 'id="ws-1"', 'id="ws-2"', 'id="ws-3"', "api('wifi/connect'",

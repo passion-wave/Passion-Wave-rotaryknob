@@ -14,10 +14,12 @@
 //  * the web page (S3) asks through request_*(); the HTTP thread never
 //             touches the Wi-Fi component itself.
 
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include <esp_event.h>
 #include <esp_wifi.h>
 
 #include "dual_mcu_link.h"
@@ -50,6 +52,9 @@ struct Snapshot {
   std::string scan_json{"[]"};
   std::string attempt_ssid;
   std::string attempt{"idle"};  // idle, connecting, connected, failed
+  std::string reason;           // failed: password, not_found, no_address, other
+  bool holding_ap{false};       // connected; the setup access point still shows the result
+  bool failed_recently{false};
   bool peer_seen{false}, peer_same{false}, peer_connected{false};
   uint8_t peer_live{0};
   uint32_t digest{0};
@@ -96,6 +101,7 @@ class Manager {
     auto *wifi = esphome::wifi::global_wifi_component;
     if (wifi == nullptr) return;
     const uint32_t now = esphome::millis();
+    this->watch_events_();
     this->take_requests_(wifi, now);
     const bool disabled = wifi->is_disabled();
     const bool connected = !disabled && wifi->is_connected();
@@ -107,7 +113,10 @@ class Manager {
       if (!this->was_connected_) {
         ESP_LOGW(TAG, "Joined '%s'", ssid.c_str());
         if (this->attempt_ == Attempt::CONNECTING || this->setup_seen_) this->joined_ms_ = now;
-        if (this->attempt_ == Attempt::CONNECTING) this->attempt_ = Attempt::CONNECTED;
+        if (this->attempt_ == Attempt::CONNECTING) {
+          this->attempt_ = Attempt::CONNECTED;
+          this->watch_.succeed();
+        }
         this->setup_seen_ = false;
       }
       if (!ssid.empty() && !this->compiled_ && this->sim_until_ == 0 && this->book_.remember(ssid, password)) {
@@ -133,12 +142,18 @@ class Manager {
       this->was_ap_ = ap;
     }
 
-    // Web page: a network that did not connect in time.
-    if (this->attempt_ == Attempt::CONNECTING && now - this->attempt_ms_ > ATTEMPT_MS) {
-      ESP_LOGW(TAG, "'%s' did not connect", this->attempt_ssid_.c_str());
-      this->attempt_ = Attempt::FAILED;
-      this->active_digest_ = 0;  // back to the remembered networks
+    // Web page: a network that refused the knob or did not answer in time.
+    if (this->attempt_ == Attempt::CONNECTING) {
+      const Failure failure = this->watch_.poll(now);
+      if (failure != Failure::NONE) {
+        this->reason_ = failure_name(failure);
+        ESP_LOGW(TAG, "'%s' did not connect (%s)", this->attempt_ssid_.c_str(), this->reason_.c_str());
+        this->attempt_ = Attempt::FAILED;
+        this->failed_ms_ = now;
+        this->active_digest_ = 0;  // back to the remembered networks
+      }
     }
+    this->hold_ap_(wifi, connected, now);
     // Test hook: the simulated outage ends.
     if (this->sim_until_ != 0 && static_cast<int32_t>(now - this->sim_until_) >= 0) {
       ESP_LOGW(TAG, "Simulated outage over: remembered networks again");
@@ -161,6 +176,26 @@ class Manager {
     this->reopen_ap_(wifi, connected, disabled, now);
     this->link_(link_up, connected, wifi->is_ap_active(), now);
     this->publish_(wifi, connected, now);
+  }
+
+  // Wi-Fi's on_connect: ESPHome has just switched the setup access point off.
+  // The phone on it is still waiting for the result, so it returns at once.
+  void on_connect() {
+    // loop() may have seen the connection first.
+    const bool just_joined = this->attempt_ == Attempt::CONNECTED && esphome::millis() - this->joined_ms_ < 3000;
+    if (this->compiled_ || (this->attempt_ != Attempt::CONNECTING && !just_joined)) return;
+    if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) return;
+    this->hold_until_ = esphome::millis() + HOLD_AP_MS;
+    if (this->hold_until_ == 0) this->hold_until_ = 1;
+    start_portal_();
+    ESP_LOGW(TAG, "Setup access point stays on to show the result");
+  }
+
+  // The phone is done with the setup access point (page button or a tap on
+  // the display).
+  void request_finish() {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->finish_requested_ = true;
   }
 
   // A WIFI_SYNC or WIFI_NETWORK frame from the other chip.
@@ -222,7 +257,6 @@ class Manager {
   }
 
  private:
-  static constexpr uint32_t ATTEMPT_MS = 35000;
   static constexpr uint32_t REBUILD_AFTER_MS = 30000;
   static constexpr uint32_t SYNC_EVERY_MS = 10000;
   static constexpr uint32_t PUSH_GAP_MS = 4000;
@@ -252,12 +286,68 @@ class Manager {
     if (next == mode) return;
     const esp_err_t err = esp_wifi_set_mode(next);
     ESP_LOGW(TAG, "Reopening the setup access point: %s", esp_err_to_name(err));
+    if (err == ESP_OK) start_portal_();
+  }
+
+  // DNS answers for the phone's captive-portal check.
+  static void start_portal_() {
 #ifdef USE_CAPTIVE_PORTAL
-    // DNS answers for the phone's captive-portal check.
-    if (err == ESP_OK && esphome::captive_portal::global_captive_portal != nullptr &&
+    if (esphome::captive_portal::global_captive_portal != nullptr &&
         !esphome::captive_portal::global_captive_portal->is_active())
       esphome::captive_portal::global_captive_portal->start();
 #endif
+  }
+
+  // Ends the access point that on_connect() kept for the result.
+  void hold_ap_(esphome::wifi::WiFiComponent *wifi, bool connected, uint32_t now) {
+    bool finish = false;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      finish = this->finish_requested_;
+      this->finish_requested_ = false;
+    }
+    if (this->hold_until_ == 0) return;
+    if (!connected) {  // lost again: the access point is needed for the setup
+      this->hold_until_ = 0;
+      return;
+    }
+    const uint32_t soon = now + HOLD_AP_AFTER_FINISH_MS;
+    if (finish && static_cast<int32_t>(this->hold_until_ - soon) > 0) this->hold_until_ = soon == 0 ? 1 : soon;
+    if (static_cast<int32_t>(now - this->hold_until_) < 0) return;
+    this->hold_until_ = 0;
+#ifdef USE_CAPTIVE_PORTAL
+    if (esphome::captive_portal::global_captive_portal != nullptr &&
+        esphome::captive_portal::global_captive_portal->is_active())
+      esphome::captive_portal::global_captive_portal->end();
+#endif
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    ESP_LOGW(TAG, "Setup finished, access point off");
+  }
+
+  // Why a network refused the knob: ESPHome logs the reason but keeps it.
+  // The event task only stores numbers; the loop draws the conclusions.
+  void watch_events_() {
+    if (!this->events_registered_) {
+      this->events_registered_ =
+          esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &Manager::on_event_, this) == ESP_OK &&
+          esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, &Manager::on_event_, this) == ESP_OK;
+    }
+    while (this->events_read_ != this->events_written_.load(std::memory_order_acquire)) {
+      const int event = this->events_[this->events_read_++ % EVENTS].load(std::memory_order_relaxed);
+      if (event < 0) {
+        this->watch_.on_associated();
+      } else {
+        this->watch_.on_disconnect(event);
+      }
+    }
+  }
+  static void on_event_(void *arg, esp_event_base_t, int32_t id, void *data) {
+    auto *self = static_cast<Manager *>(arg);
+    const int event =
+        id == WIFI_EVENT_STA_CONNECTED ? -1 : static_cast<wifi_event_sta_disconnected_t *>(data)->reason;
+    const uint32_t slot = self->events_written_.load(std::memory_order_relaxed);
+    self->events_[slot % EVENTS].store(event, std::memory_order_relaxed);
+    self->events_written_.store(slot + 1, std::memory_order_release);
   }
 
   bool adopt_(uint32_t key) {
@@ -351,7 +441,9 @@ class Manager {
         this->active_digest_ = 0;
         this->attempt_ = Attempt::CONNECTING;
         this->attempt_ssid_ = r.ssid;
-        this->attempt_ms_ = now;
+        this->watch_events_();  // drop what happened before this attempt
+        this->watch_.begin(now);
+        this->reason_.clear();
         this->sim_until_ = 0;
       } else if (r.kind == Request::REMEMBER) {
         // Set up ahead (the holiday network at home): stored untested.
@@ -440,6 +532,9 @@ class Manager {
                 : this->attempt_ == Attempt::CONNECTED ? "connected"
                 : this->attempt_ == Attempt::FAILED    ? "failed"
                                                        : "idle";
+    s.reason = this->attempt_ == Attempt::FAILED ? this->reason_ : std::string();
+    s.holding_ap = this->hold_until_ != 0;
+    s.failed_recently = this->attempt_ == Attempt::FAILED && now - this->failed_ms_ < FAILED_SHOW_MS;
     s.digest = this->book_.digest();
     s.peer_seen = this->peer_seen_ && now - this->peer_ms_ < PEER_TIMEOUT_MS;
     s.peer_same = s.peer_seen && this->peer_.digest == s.digest;
@@ -451,6 +546,7 @@ class Manager {
     in.configured = !this->book_.empty() && !(this->sim_until_ != 0 && this->sim_empty_);
     in.offline_ms = this->offline_since_ == 0 ? 0 : now - this->offline_since_;
     in.joined_ago_ms = this->joined_ms_ == 0 ? UINT32_MAX : now - this->joined_ms_;
+    in.holding_ap = s.holding_ap;
     s.prompt = this->compiled_ ? Prompt::NONE : prompt_for(in);
     s.last_ssid = !this->last_ssid_.empty() ? this->last_ssid_
                   : this->book_.empty()     ? std::string()
@@ -491,7 +587,16 @@ class Manager {
   std::string last_ssid_;
   Attempt attempt_{Attempt::IDLE};
   std::string attempt_ssid_;
-  uint32_t attempt_ms_{0};
+  AttemptWatch watch_;
+  std::string reason_;
+  uint32_t failed_ms_{0};
+  uint32_t hold_until_{0};  // 0: the access point is not kept
+  // Wi-Fi events, written by the event task.
+  static constexpr uint32_t EVENTS = 16;
+  std::atomic<int> events_[EVENTS]{};
+  std::atomic<uint32_t> events_written_{0};
+  uint32_t events_read_{0};
+  bool events_registered_{false};
   uint32_t sim_until_{0};
   bool sim_empty_{false};
   // link
@@ -509,6 +614,7 @@ class Manager {
   std::vector<Request> requests_;
   int sim_request_{0};
   bool sim_request_empty_{false};
+  bool finish_requested_{false};
   uint32_t touched_ms_{0};
   Snapshot snapshot_;
 };

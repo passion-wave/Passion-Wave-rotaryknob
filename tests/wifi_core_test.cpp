@@ -178,6 +178,42 @@ int main() {
     CHECK(pw_wifi::prompt_for(in) == Prompt::JOINED);
     in.joined_ago_ms = pw_wifi::JOINED_SHOW_MS;
     CHECK(pw_wifi::prompt_for(in) == Prompt::NONE);
+    in.holding_ap = true;  // beta.14: the result stays as long as the access point
+    CHECK(pw_wifi::prompt_for(in) == Prompt::JOINED);
+  }
+  {  // beta.14 (PW-WEB-003): result of one connection attempt
+    using pw_wifi::AttemptWatch;
+    using pw_wifi::Failure;
+    AttemptWatch w;
+    CHECK(w.poll(1000) == Failure::NONE);  // no attempt
+    w.begin(1000);
+    w.on_disconnect(8);  // left the old network: no verdict
+    w.on_disconnect(8);
+    CHECK(w.poll(2000) == Failure::NONE);
+    w.on_disconnect(15);
+    CHECK(w.poll(5000) == Failure::NONE);  // once also happens with a weak signal
+    w.on_disconnect(15);
+    CHECK(w.poll(8000) == Failure::PASSWORD);
+    CHECK(!w.active() && w.poll(9000) == Failure::NONE);  // reported once
+    w.begin(0);
+    w.on_disconnect(201);  // ESPHome scans afterwards, no second refusal comes
+    CHECK(w.poll(15000) == Failure::NONE);
+    CHECK(w.poll(pw_wifi::ATTEMPT_SINGLE_MS + 1) == Failure::NOT_FOUND);
+    w.begin(0);
+    w.on_associated();  // joined, but the router gives no address
+    CHECK(w.poll(pw_wifi::ATTEMPT_MS) == Failure::NONE);
+    CHECK(w.poll(pw_wifi::ATTEMPT_MS + 1) == Failure::NO_ADDRESS);
+    w.begin(0);
+    w.on_disconnect(202);
+    w.on_associated();  // the second try works: no early verdict
+    CHECK(w.poll(pw_wifi::ATTEMPT_SINGLE_MS + 1) == Failure::NONE);
+    w.succeed();
+    CHECK(w.poll(pw_wifi::ATTEMPT_MS * 2) == Failure::NONE);
+    w.begin(0);
+    CHECK(w.poll(pw_wifi::ATTEMPT_MS + 1) == Failure::OTHER);  // silence
+    w.begin(0xFFFFF000u);  // the clock wraps during the attempt
+    CHECK(w.poll(100) == Failure::NONE);
+    CHECK(std::string(pw_wifi::failure_name(Failure::PASSWORD)) == "password");
   }
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;

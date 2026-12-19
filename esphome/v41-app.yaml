@@ -31,6 +31,8 @@ esphome:
     - pw_reset.h
     - pw_web_ui.h
     - pw_version.h
+    - pw_peers_core.h
+    - pw_peers.h
     - pw_web.h
   on_boot:
     # beta.9: remembered Wi-Fi networks go to ESPHome before Wi-Fi starts
@@ -444,6 +446,7 @@ lvgl:
                 id(pw_setup_overlay_dismissed) = true;
                 id(pw_setup_overlay_until_ms) = 0;
                 id(pw_wifi_prompt_hidden_ms) = millis();
+                pw_wifi::manager.request_finish();  // the result was read
                 lv_obj_add_flag(id(pw_setup_overlay), LV_OBJ_FLAG_HIDDEN);
           widgets:
             - label:
@@ -953,11 +956,22 @@ interval:
                 const std::string ap_ip = wifi::global_wifi_component->wifi_soft_ap_ip().str();
                 qr = step_one ? pw_wifi::join_qr(wifi.ap_ssid, wifi.ap_password) : "http://" + ap_ip + "/";
                 title = wifi.prompt == pw_wifi::Prompt::SETUP ? "WLAN einrichten" : "Kein WLAN";
+                // beta.14 (PW-WEB-003): the same result as on the phone.
+                const bool connecting = wifi.attempt == "connecting";
+                if (connecting) title = "Verbinde …";
+                if (wifi.failed_recently) title = "Nicht verbunden";
                 const std::string head = wifi.prompt == pw_wifi::Prompt::LOST && !wifi.last_ssid.empty()
                                              ? wifi.last_ssid + " fehlt · "
                                              : std::string();
                 caption = step_one ? head + "1/2 Scannen:\nHandy mit Knopf verbinden"
                                    : head + "2/2 Scannen:\nEinrichtung " + ap_ip;
+                if (connecting) caption = wifi.attempt_ssid;
+                if (wifi.failed_recently)
+                  caption = wifi.attempt_ssid + "\n" +
+                            (wifi.reason == "password"     ? "Passwort stimmt nicht"
+                             : wifi.reason == "not_found"  ? "Netz nicht gefunden (2,4 GHz?)"
+                             : wifi.reason == "no_address" ? "Router vergibt keine Adresse"
+                                                           : "Keine Verbindung");
               }
               const bool show = wifi_prompt || (!live.ip.empty() &&
                                 ((needs_setup && !id(pw_setup_overlay_dismissed)) || on_demand));

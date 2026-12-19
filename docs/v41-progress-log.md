@@ -1727,3 +1727,22 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
   denselben Versionsnamen.
 - Offen: Akkumessung am Büro-Knopf, dunkle Nachtuhr und 1 bis 4 % Helligkeit
   am Gerät ansehen.
+
+### 45l. beta.14 umgesetzt, noch nicht gebaut (2026-12-19)
+
+- Umgesetzt: PW-HA-012, PW-HA-013, PW-HA-014, PW-UI-014, PW-MEDIA-013,
+  PW-WEB-003 und PW-WEB-005. Einzelheiten und Tests je Eintrag in
+  `docs/known-issues.md`.
+- Neuer Browsertest `tests/web_page_test.mjs`: fährt die Weboberfläche in
+  Chrome gegen einen nachgebauten Knopf. Er läuft von Hand, nicht in
+  `tools/v41-check.sh`, weil er Chrome braucht.
+- Beim Durchlesen gefunden und behoben: Der Webserver des Knopfs schickt 429
+  als 409. Die Übernahme hätte bei zu vielen PIN-Versuchen „antwortet nicht“
+  gemeldet statt „bitte 1 Minute warten“.
+- Testbuild S3 und Bridge bestanden. S3: Flash 98,9 % (8 036 487 von
+  8 126 464 Byte, rund 90 KB frei), RAM 57,5 %. Seit beta.9 kamen 16 KB
+  dazu; größere Bilder oder Schriften passen nicht mehr ohne Aufräumen.
+- Für beta.14 ist ein Neustart von Home Assistant nötig.
+- Akkumessung am Büro-Knopf läuft seit 20:46 (ohne Strommessgerät, über die
+  Akkuspannung in Home Assistant).
+- Offen: Release-Build, OTA und die Prüfungen am Gerät.

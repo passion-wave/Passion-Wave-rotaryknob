@@ -313,7 +313,9 @@ wifi:
   reboot_timeout: 0s
   on_connect:
     then:
-      - lambda: 'id(wifi_connected) = true;'
+      - lambda: |-
+          id(wifi_connected) = true;
+          pw_wifi::manager.on_connect();
       - script.execute: disable_demo_mode
       - if:
           condition:

@@ -21,6 +21,7 @@
 #include "pw_sonos.h"
 #include "pw_web_ui.h"
 #include "pw_version.h"
+#include "pw_peers.h"
 #include "pw_wifi.h"
 
 namespace pw_web {
@@ -172,6 +173,10 @@ class Handler : public AsyncWebHandler {
       pw_wifi::manager.touch();
       return this->send_(req, 200, wifi_json_());
     }
+    if (post && path == "/api/wifi/finish") {
+      pw_wifi::manager.request_finish();
+      return this->send_(req, 200, "{}");
+    }
     if (post && (path == "/api/wifi/connect" || path == "/api/wifi/remember" || path == "/api/wifi/forget")) {
       std::string ssid, password;
       esphome::json::parse_json(body, [&](JsonObject o) {
@@ -190,6 +195,20 @@ class Handler : public AsyncWebHandler {
       } else {
         pw_wifi::manager.request_connect(ssid, password);
       }
+      return this->send_(req, 200, "{}");
+    }
+    // beta.14 (PW-WEB-005): entries from another knob (pw_peers.h).
+    if (path == "/api/peers") return this->send_(req, 200, pw_peers::client.peers(post));
+    if (path == "/api/peers/catalog") {
+      if (!post) return this->send_(req, 200, pw_peers::client.result());
+      std::string id, pin;
+      esphome::json::parse_json(body, [&](JsonObject o) {
+        id = o["id"] | "";
+        pin = o["pin"] | "";
+        return true;
+      });
+      if (!pin.empty() && !pw_recovery::valid_pin(pin)) return this->send_(req, 400, "{\"error\":\"pin_format\"}");
+      if (!pw_peers::client.load(id, pin)) return this->send_(req, 409, "{\"error\":\"peer_offline\"}");
       return this->send_(req, 200, "{}");
     }
     if (path == "/api/speakers") return this->send_(req, 200, this->speakers_());  // starts or reports a scan
@@ -527,7 +546,9 @@ class Handler : public AsyncWebHandler {
       // beta.9: the page opens the Wi-Fi setup first while the knob runs
       // its setup access point (no Wi-Fi yet, or Wi-Fi lost).
       const auto wifi = pw_wifi::manager.snapshot();
-      flag("wifi_setup", wifi.ap_active && !wifi.connected);
+      // beta.14: also while the access point still shows the result.
+      flag("wifi_setup", (wifi.ap_active && !wifi.connected) || wifi.holding_ap);
+      text("wifi_ip", wifi.ip);
       number("wifi_saved", static_cast<long>(wifi.saved.size()));
     }
     if (authed) {
@@ -592,6 +613,7 @@ class Handler : public AsyncWebHandler {
     out += ",\"ssid\":\"" + json_escape(w.ssid) + "\",\"ip\":\"" + json_escape(w.ip) + "\",\"ap\":";
     out += w.ap_active ? "true" : "false";
     out += ",\"attempt\":\"" + w.attempt + "\",\"attempt_ssid\":\"" + json_escape(w.attempt_ssid) + "\"";
+    out += ",\"reason\":\"" + w.reason + "\"";
     out += ",\"last\":\"" + json_escape(w.last_ssid) + "\",\"saved\":[";
     for (size_t i = 0; i < w.saved.size(); i++) {
       if (i) out += ',';

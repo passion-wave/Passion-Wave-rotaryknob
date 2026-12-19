@@ -81,6 +81,7 @@ a{color:var(--accent)}
     <button id="wsGo">Verbinden</button>
   </div>
   <p class="sub" id="wsState" role="status"></p>
+  <a class="btn hidden" id="wsNext" href="#">Weiter zum Knopf</a>
 </section>
 
 <div id="app" class="hidden">
@@ -126,6 +127,20 @@ a{color:var(--accent)}
     <p class="sub hidden" id="spotifyHint"></p>
     <button class="ghost hidden" id="myLists">Meine Playlists aus Music Assistant</button>
     <ul class="list" id="results"></ul>
+  </div>
+  <div class="card" id="peerCard">
+    <h2>Von einem anderen Orbit übernehmen</h2>
+    <p class="sub">Findet andere Orbit-Knöpfe in deinem WLAN und kopiert ausgewählte Einträge aus ihrer Freigabe hierher.</p>
+    <button class="ghost" id="peerBtn">Andere Orbits suchen</button>
+    <p class="sub" id="peerText" role="status"></p>
+    <ul class="list" id="peers"></ul>
+    <div id="peerLogin" class="hidden">
+      <div class="row"><input id="peerPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN"><button id="peerLoad">Weiter</button></div>
+    </div>
+    <div id="peerPick" class="hidden">
+      <ul class="list" id="peerItems"></ul>
+      <div class="row"><button class="ghost" id="peerAll">Alle auswählen</button><button id="peerAdd" disabled>Übernehmen</button></div>
+    </div>
   </div>
   <div class="card">
     <h2>Sichern und viele auf einmal</h2>
@@ -287,7 +302,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j.error||r.status);
   return j;
 }
-const ERR={ssid:'Ungültiger WLAN-Name',wifi_password:'WLAN-Passwort: 8–63 Zeichen, bei offenem WLAN leer',duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',wait_long:'Zu viele falsche Codes, bitte 15 Minuten warten',code:'Code stimmt nicht',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar',not_sonos:'Nur in der Betriebsart Sonos Direkt',speaker_unreachable:'Der Lautsprecher ist gerade nicht erreichbar',not_ha:'Nur mit Home Assistant (Modus Music Assistant)'};
+const ERR={ssid:'Ungültiger WLAN-Name',wifi_password:'WLAN-Passwort: 8–63 Zeichen, bei offenem WLAN leer',duplicate:'Schon freigegeben',limit:'Maximal 100 Einträge',id:'Ungültiger Inhalt',title:'Titel fehlt oder ist zu lang',stream:'Stream-Adresse ungültig',no_spotify_playing:'Gerade läuft kein Spotify-Titel auf dem Lautsprecher',pin_format:'Die PIN braucht 4–8 Ziffern',wait:'Zu viele Versuche, bitte 1 Minute warten',wait_long:'Zu viele falsche Codes, bitte 15 Minuten warten',code:'Code stimmt nicht',pin:'PIN falsch',no_newer_version:'Keine neuere Version verfügbar',not_sonos:'Nur in der Betriebsart Sonos Direkt',speaker_unreachable:'Der Lautsprecher ist gerade nicht erreichbar',not_ha:'Nur mit Home Assistant (Modus Music Assistant)',peer_pin:'Die PIN des anderen Knopfs stimmt nicht',peer_wait:'Zu viele Versuche am anderen Knopf, bitte 1 Minute warten',peer_old:'Der andere Knopf braucht zuerst ein Firmware-Update',peer_offline:'Der andere Knopf antwortet nicht. Tippe ihn kurz an, damit er aufwacht, und suche noch einmal'};
 const msg=e=>ERR[e.message]||('Fehler: '+e.message);
 
 function showLogin(){
@@ -311,7 +326,9 @@ async function load(){
   $('#docs').href=S.docs;$('#docsSpotify').href=S.docs+'spotify/';
   // beta.9: setup access point (no Wi-Fi yet, or Wi-Fi lost): Wi-Fi first.
   // Without a PIN (first setup) no login; otherwise the parents' PIN.
-  if(S.wifi_setup){if(S.pin_set&&!S.authed)return showLogin();return showWifiSetup()}
+  // beta.14: the access point stays on for a minute after the knob joined; a
+  // phone that already uses the new address goes straight to the settings.
+  if(S.wifi_setup&&location.hostname!==S.wifi_ip){if(S.pin_set&&!S.authed)return showLogin();return showWifiSetup()}
   if(!S.pin_set||!S.authed)return showLogin();
   $('#login').classList.add('hidden');$('#wifiSetup').classList.add('hidden');$('#app').classList.remove('hidden');$('#nav').classList.remove('hidden');
   render();renderCatalog(await api('catalog'));renderWifi().catch(()=>{});
@@ -509,6 +526,52 @@ addEventListener('message',e=>{
   toast('Mit Spotify verbunden');spotifyHint();
 });
 
+// ---- beta.14 (PW-WEB-005): take over entries from another knob ----
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+let peer=null,peerItems=[];
+const peerShow=which=>['peerLogin','peerPick'].forEach(i=>$('#'+i).classList.toggle('hidden',i!==which));
+$('#peerBtn').onclick=async()=>{
+  const b=$('#peerBtn'),out=$('#peerText');b.disabled=true;peerShow('');$('#peers').innerHTML='';out.textContent='Suche im WLAN …';
+  try{
+    let r=await api('peers',{});for(let i=0;r.scanning&&i<12;i++){await pause(700);r=await api('peers')}
+    out.textContent=r.peers.length?'Von welchem Knopf möchtest du Einträge übernehmen?':'Kein anderer Orbit gefunden. Beide Knöpfe müssen im selben WLAN sein. Schläft der andere, tippe ihn kurz an und suche noch einmal.';
+    $('#peers').innerHTML=r.peers.map((p,i)=>`<li><div class="grow"><div class="title">${esc(p.name)}</div></div><button class="ghost" data-i="${i}">Wählen</button></li>`).join('');
+    $$('#peers button').forEach(x=>x.onclick=()=>{peer=r.peers[Number(x.dataset.i)];$('#peers').innerHTML='';peerShow('peerLogin');
+      out.innerHTML=`Eltern-PIN von <b>${esc(peer.name)}</b> eingeben. Sie wird nur für diese Übernahme verwendet und nicht gespeichert.`;$('#peerPin').value='';$('#peerPin').focus()});
+  }catch(e){out.textContent=msg(e)}finally{b.disabled=false}
+};
+$('#peerPin').onkeydown=e=>{if(e.key==='Enter')$('#peerLoad').click()};
+$('#peerLoad').onclick=async()=>{
+  const b=$('#peerLoad'),out=$('#peerText'),pin=$('#peerPin').value;b.disabled=true;
+  try{
+    await api('peers/catalog',{id:peer.id,pin});out.textContent=`Lese die Freigabe von ${peer.name} …`;
+    let r={loading:true};for(let i=0;r.loading&&i<30;i++){await pause(600);r=await api('peers/catalog')}
+    if(r.loading)throw new Error('peer_offline');if(r.error)throw new Error(r.error);
+    $('#peerPin').value='';
+    const have=new Set((lastCatalog.items||[]).map(it=>it.id));
+    peerItems=(r.catalog?.items||[]).map(it=>({...it,have:have.has(it.id)}));
+    renderPeerItems();
+  }catch(e){out.textContent=msg(e)}finally{b.disabled=false}
+};
+function renderPeerItems(){
+  const free=peerItems.filter(it=>!it.have).length;peerShow('peerPick');
+  $('#peerText').textContent=!peerItems.length?`Auf ${peer.name} ist nichts freigegeben.`:free?`Wähle aus, was du von ${peer.name} übernehmen möchtest.`:`Alles von ${peer.name} ist hier schon freigegeben.`;
+  $('#peerItems').innerHTML=peerItems.map((it,i)=>{const ma=String(it.id).startsWith('ma:');
+    return `<li><input type="checkbox" id="peer-${i}" data-i="${i}" style="width:22px;height:22px;flex:none" ${it.have?'checked disabled':''}><div class="cover"${cover(it.cover)}></div><label class="grow" for="peer-${i}"><div class="title">${esc(it.title)}</div><div class="sub">${KIND[it.kind]||(ma?'Music Assistant':'Spotify-Playlist')}${it.have?'<span class="tag">schon da</span>':''}${ma||it.routes===2?'<span class="tag">nur Music Assistant</span>':''}</div></label></li>`}).join('');
+  $('#peerAll').classList.toggle('hidden',!free);peerCount();
+}
+const peerChosen=()=>$$('#peerItems input:checked:not(:disabled)').map(x=>peerItems[Number(x.dataset.i)]);
+function peerCount(){const n=peerChosen().length;$('#peerAdd').disabled=!n;$('#peerAdd').textContent=n?`${n} übernehmen`:'Übernehmen'}
+$('#peerItems').onchange=peerCount;
+$('#peerAll').onclick=()=>{$$('#peerItems input:not(:disabled)').forEach(x=>x.checked=true);peerCount()};
+$('#peerAdd').onclick=async()=>{
+  $('#peerAdd').disabled=true;
+  try{const r=await api('catalog/import',{items:peerChosen().map(({have,...it})=>it)});
+    renderCatalog(await api('catalog'));peerShow('');
+    $('#peerText').textContent=`${r.added} von ${peer.name} übernommen`+(r.skipped?`, ${r.skipped} übersprungen (Freigabe voll oder ungültig)`:'')+'.';
+  }catch(e){$('#peerText').textContent=msg(e);peerCount()}
+};
+
 // ---- beta.7: back up, load and add many entries at once ----
 $('#backupBtn').onclick=async()=>{
   try{const c=await api('catalog');const a=document.createElement('a');
@@ -632,13 +695,15 @@ $('#rebootBtn').onclick=async()=>{if(confirm('Knob neu starten?')){await api('re
 
 // ---- Wi-Fi (beta.9) ----
 const bars=r=>r>=-55?'▂▄▆█':r>=-67?'▂▄▆':r>=-78?'▂▄':'▂';
-let W={}, wsTimer=0, wsSent='';
+let W={}, wsTimer=0, wsSent='', wsLost=0, wsDone=false;
+const WIFI_ERR={password:'Das Passwort stimmt nicht. Bitte noch einmal eingeben.',not_found:'Das Netz wurde nicht gefunden. Der Knopf braucht 2,4 GHz und muss in Reichweite sein.',no_address:'Das Passwort stimmt, aber der Router vergibt keine Adresse. Starte den Router neu oder prüfe den Gerätefilter.',other:'Der Router hat nicht geantwortet. Passwort prüfen und noch einmal versuchen.'};
 function showWifiSetup(){
   $('#login').classList.add('hidden');$('#app').classList.add('hidden');$('#nav').classList.add('hidden');$('#wifiSetup').classList.remove('hidden');
   if(!wsTimer){wsTimer=setInterval(()=>pollWifi().catch(wifiGone),2000);pollWifi().catch(wifiGone)}
 }
 async function pollWifi(){
-  W=await api('wifi');
+  W=await api('wifi');wsLost=0;
+  if(W.connected)return wifiDone();
   $('#wsTitle').textContent=W.saved.length?'Neues WLAN einrichten':'WLAN einrichten';
   $('#wsIntro').innerHTML=W.saved.length
     ?`Der Knopf findet ${W.saved.length>1?'keines seiner gespeicherten Netze':'sein WLAN <b>'+esc(W.saved[0].ssid)+'</b> nicht'}. Wähle das WLAN hier vor Ort; die gespeicherten Netze bleiben erhalten.`
@@ -648,8 +713,7 @@ async function pollWifi(){
   $$('#wsScan button').forEach(b=>b.onclick=()=>{const n=W.scan[Number(b.dataset.i)];pickWifi(n.ssid,n.lock)});
   $('#ws-1').classList.toggle('done',!!$('#wsSsid').value);
   if(wsSent){
-    if(W.attempt==='failed'&&W.attempt_ssid===wsSent){wsSent='';$('#wsGo').disabled=false;$('#ws-2').classList.remove('done');$('#wsState').innerHTML=`<span class="bad">Keine Verbindung mit ${esc(W.attempt_ssid)}.</span> Passwort prüfen und noch einmal versuchen.`}
-    else if(W.connected){wifiDone()}
+    if(W.attempt==='failed'&&W.attempt_ssid===wsSent){wsSent='';$('#wsGo').disabled=false;$('#ws-2').classList.remove('done');$('#wsState').innerHTML=`<span class="bad">Nicht verbunden mit ${esc(W.attempt_ssid)}.</span> ${WIFI_ERR[W.reason]||WIFI_ERR.other}`}
   }
 }
 function pickWifi(ssid,lock){
@@ -665,19 +729,38 @@ $('#wsGo').onclick=async()=>{
   const ssid=$('#wsSsid').value.trim(),password=$('#wsPass').parentElement.classList.contains('hidden')?'':$('#wsPass').value;
   if(!ssid)return toast('WLAN-Name fehlt');
   try{await api('wifi/connect',{ssid,password});wsSent=ssid;$('#wsGo').disabled=true;$('#ws-2').classList.add('done');
-    $('#wsState').innerHTML=`Verbinde mit <b>${esc(ssid)}</b> … Klappt es, beendet der Knopf sein Einrichtungs-WLAN und dein Handy verliert diese Seite – das ist richtig so. Auf dem Display steht dann „WLAN verbunden“.`}
+    $('#wsState').innerHTML=`Verbinde mit <b>${esc(ssid)}</b> … Das dauert bis zu 30 Sekunden. Bleib auf dieser Seite, das Ergebnis erscheint hier und auf dem Display.`}
   catch(e){toast(msg(e))}
 };
 function wifiGone(){
-  // The phone lost the setup access point: after a connect the knob joined
-  // the new Wi-Fi and closed it (the success case).
-  if(!wsSent)return;
-  clearInterval(wsTimer);wsTimer=0;$('#ws-3').classList.add('done');
-  $('#wsState').innerHTML='<span class="ok">Der Knopf ist jetzt in deinem WLAN.</span> Verbinde dein Handy wieder mit deinem WLAN. Die Bridge übernimmt das WLAN automatisch. Für die weiteren Einstellungen: fünfmal schnell auf den Knopf tippen und den QR-Code scannen.';
+  // The access point moves to the channel of the new Wi-Fi and the phone has
+  // to join it again. Keep asking; a phone that went home meanwhile finds the
+  // knob under its name there.
+  if(!wsSent||wsDone)return;
+  if(++wsLost<4){$('#wsState').textContent='Einen Moment, der Knopf wechselt das WLAN …';return}
+  const url='http://'+(S.name||'').toLowerCase()+'.local/';
+  $('#wsState').innerHTML='Dein Handy hat die Verbindung zum Knopf verloren. Steht auf dem Display <b>„WLAN verbunden“</b>, hat es geklappt: Verbinde dein Handy mit deinem WLAN und tippe auf „Weiter zum Knopf“ oder scanne den QR-Code auf dem Display. Steht dort <b>„Nicht verbunden“</b>, verbinde dein Handy wieder mit dem Knopf.';
+  nextKnob(url);
 }
 function wifiDone(){
-  clearInterval(wsTimer);wsTimer=0;$('#ws-3').classList.add('done');
-  $('#wsState').innerHTML=`<span class="ok">Verbunden mit ${esc(W.ssid)}.</span> ${W.ip?'Diese Seite findest du jetzt unter <b>http://'+esc(W.ip)+'/</b>.':''} Die Bridge übernimmt das WLAN automatisch.`;
+  if(wsDone)return;wsDone=true;wsSent='';
+  clearInterval(wsTimer);wsTimer=0;
+  ['#ws-1','#ws-2','#ws-3'].forEach(i=>$(i).classList.add('done'));
+  ['#wsForm','#wsScan','#wsRescan','#wsOther','#wsIntro'].forEach(i=>$(i).classList.add('hidden'));
+  $('#wsState').innerHTML=`<span class="ok">Verbunden mit ${esc(W.ssid)}.</span> Die Bridge übernimmt das WLAN automatisch. ${W.ip?'Diese Seite findest du ab jetzt unter <b>http://'+esc(W.ip)+'/</b> und öffnet sich gleich dort.':''}`;
+  if(W.ip)nextKnob('http://'+W.ip+'/');
+}
+// Opens the knob's new address as soon as this phone reaches it. The answer
+// is opaque (other origin), that it comes is enough.
+let nextTimer=0;
+function nextKnob(url){
+  const a=$('#wsNext');a.href=url;a.classList.remove('hidden');
+  a.onclick=()=>{fetch('/api/wifi/finish',{method:'POST',keepalive:true,headers:{'X-PW-Token':token},body:'{}'}).catch(()=>{})};
+  clearInterval(nextTimer);let hits=0;
+  nextTimer=setInterval(async()=>{
+    const stop=new AbortController(),t=setTimeout(()=>stop.abort(),1800);
+    try{await fetch(url+'api/status',{mode:'no-cors',cache:'no-store',signal:stop.signal});
+      if(++hits>=2){clearInterval(nextTimer);location.href=url}}catch(e){hits=0}finally{clearTimeout(t)}},2000);
 }
 async function renderWifi(){
   W=await api('wifi');
