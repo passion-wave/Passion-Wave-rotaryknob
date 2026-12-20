@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0-beta.13
+# Firmware and integration 4.1.0
 
-Release summary: Neu koppeln in Home Assistant nach Werksreset, Betriebsart als Einrichtungsschritt, Nachtmodus ab Werk an (20-7 Uhr, 5 %) mit dunkler Uhr, Display aus am Netzteil, Updates im Sonos-Modus ohne Abbruch
+Release summary: Erste Produktionsversion: Übernahme von Playlists anderer Orbits, Update ohne Versions-Unterschied zwischen Integration und Knopf, Regenradar für das eigene Zuhause ohne Zusatzskripte, dunkle Nachtuhr, Display aus am Netzteil, klarere Wetterseite, neue Website mit Betriebsanleitung und Problemmeldung
 
 ## Repository scope
 
