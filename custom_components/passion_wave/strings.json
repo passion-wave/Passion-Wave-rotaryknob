@@ -2,26 +2,26 @@
   "config": {
     "step": {
       "pair": {
-        "title": "RotaryKnob sicher verbinden",
-        "description": "Wähle den RotaryKnob anhand des Namens und der Einrichtungs-ID aus dem Web-Installer. PassionWave verbindet das Display und die Bridge sicher.",
+        "title": "Orbit sicher verbinden",
+        "description": "Wähle den Orbit anhand des Namens und der Einrichtungs-ID aus dem Web-Installer. Passion Wave verbindet das Display und die Bridge sicher.",
         "data": {
-          "onboarding_pair": "RotaryKnob"
+          "onboarding_pair": "Orbit"
         }
       },
       "connection": {
         "title": "Orbit by Passion Wave einrichten",
-        "description": "Wähle Music Assistant und das Wiedergabegerät für den ausgewählten RotaryKnob.",
+        "description": "Wähle Music Assistant und das Wiedergabegerät für den ausgewählten Orbit.",
         "data": {
           "music_assistant_config_entry_id": "Music-Assistant-Instanz",
           "media_player": "Wiedergabegerät"
         }
       },
       "confirm": {
-        "title": "RotaryKnob bestätigen",
-        "description": "PassionWave hat deinem RotaryKnob diese beiden Prozessoren zugeordnet.\n\nDisplay: {display}\n\nBridge: {bridge}"
+        "title": "Orbit bestätigen",
+        "description": "Passion Wave hat deinem Orbit diese beiden Prozessoren zugeordnet.\n\nDisplay: {display}\n\nBridge: {bridge}"
       },
       "lights": {
-        "title": "Lichter auf dem RotaryKnob anordnen",
+        "title": "Lichter auf dem Orbit anordnen",
         "description": "Wähle die vier Positionen in der Reihenfolge, in der sie auf dem Display erscheinen sollen. „Nicht belegt“ lässt eine Position frei. Namen werden automatisch aus Home Assistant übernommen.",
         "data": {
           "light_slot_1": "Lichtplatz 1",
@@ -32,7 +32,7 @@
       },
       "library": {
         "title": "Medien für den Drehknopf freigeben",
-        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy. Ab Firmware 4.1 verwaltest du Freigaben auf der Einstellungsseite des Knobs (QR-Code am Gerät). Diese Liste wird beim ersten Start mit 4.1 einmalig übernommen und gilt danach nur noch für Knobs mit älterer Firmware.",
+        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy. Ab Firmware 4.1 verwaltest du Freigaben auf der Einstellungsseite des Knopfs (QR-Code am Gerät). Diese Liste wird beim ersten Start mit 4.1 einmalig übernommen und gilt danach nur noch für Knöpfe mit älterer Firmware.",
         "data": {
           "playlist_approval_mode": "Modus für Playlists",
           "visible_playlists": "Freigegebene Playlists",
@@ -46,55 +46,55 @@
         }
       },
       "pair_wait": {
-        "title": "Auf den RotaryKnob warten",
-        "description": "Home Assistant wartet auf beide Prozessoren. Lass den RotaryKnob eingeschaltet und bestätige, um es erneut zu versuchen."
+        "title": "Auf den Orbit warten",
+        "description": "Home Assistant wartet auf beide Prozessoren. Lass den Orbit eingeschaltet und bestätige, um es erneut zu versuchen."
       },
       "repair": {
-        "title": "Reinstalled or reset RotaryKnob: pair again",
-        "description": "{name} was installed again through the website or reset to factory settings on the knob. Pair both processors again; media player, lights and approvals stay as they are. Keep the RotaryKnob switched on (pairing is possible for 20 minutes after power-on)."
+        "title": "Reinstalled or reset Orbit: pair again",
+        "description": "{name} was installed again through the website or reset to factory settings on the knob. Pair both processors again; media player, lights and approvals stay as they are. Keep the Orbit switched on (pairing is possible for 20 minutes after power-on)."
       }
     },
     "error": {
       "endpoint_unavailable": "Mindestens ein ausgewählter Prozessor ist nicht mehr erreichbar. Öffne die Einrichtung erneut.",
-      "provisioning_window_closed": "Das sichere Einrichtungsfenster ist abgelaufen. Schalte den RotaryKnob aus und wieder ein und starte die Einrichtung innerhalb von 20 Minuten erneut.",
+      "provisioning_window_closed": "Das sichere Einrichtungsfenster ist abgelaufen. Schalte den Orbit aus und wieder ein und starte die Einrichtung innerhalb von 20 Minuten erneut.",
       "pairing_failed": "Die sichere Kopplung konnte nicht abgeschlossen werden. Prüfe, ob beide Prozessoren online sind, und versuche es erneut.",
-      "invalid_s3_device": "Das gewählte Display stellt die benötigten PassionWave-Zielentitäten nicht bereit.",
-      "invalid_bridge_registration_entity": "Die gewählte Entität ist nicht die PassionWave-Registrierungsentität einer ESPHome-Bridge.",
+      "invalid_s3_device": "Das gewählte Display stellt die benötigten Passion-Wave-Zielentitäten nicht bereit.",
+      "invalid_bridge_registration_entity": "Die gewählte Entität ist nicht die Passion-Wave-Registrierungsentität einer ESPHome-Bridge.",
       "invalid_product_name": "Gib einen Produktnamen mit höchstens 32 Zeichen ein.",
-      "s3_already_owned": "Dieses Display ist bereits einem anderen PassionWave RotaryKnob zugeordnet.",
-      "bridge_already_owned": "Diese Bridge ist bereits einem anderen PassionWave RotaryKnob zugeordnet und wird nicht überschrieben.",
+      "s3_already_owned": "Dieses Display ist bereits einem anderen Orbit zugeordnet.",
+      "bridge_already_owned": "Diese Bridge ist bereits einem anderen Orbit zugeordnet und wird nicht überschrieben.",
       "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut.",
-      "pair_incomplete": "Es wurde kein vollständiger, freier RotaryKnob gefunden. Beide Prozessoren müssen online sein und dieselbe Einrichtungs-ID aus dem Web-Installer haben. Bestätige, um erneut zu suchen."
+      "pair_incomplete": "Es wurde kein vollständiger, freier Orbit gefunden. Beide Prozessoren müssen online sein und dieselbe Einrichtungs-ID aus dem Web-Installer haben. Bestätige, um erneut zu suchen."
     },
     "abort": {
-      "already_configured": "Dieser PassionWave RotaryKnob ist bereits konfiguriert.",
-      "bridge_transport": "Die Bridge wird automatisch hinter der PassionWave-Komponente eingerichtet.",
+      "already_configured": "Dieser Orbit ist bereits konfiguriert.",
+      "bridge_transport": "Die Bridge wird automatisch hinter der Orbit-Integration eingerichtet.",
       "setup_identity_missing": "Die Einrichtungs-ID fehlt. Bereite beide Prozessoren in derselben Sitzung des Web-Installers vor.",
-      "repair_started": "The RotaryKnob has to be paired again. Open the PassionWave entry and follow the request there.",
-      "repair_successful": "RotaryKnob paired again. All settings were kept."
+      "repair_started": "The Orbit has to be paired again. Open the Passion Wave entry and follow the request there.",
+      "repair_successful": "Orbit paired again. All settings were kept."
     }
   },
   "options": {
     "error": {
       "orbit_profile_unavailable": "The Orbit profile is unavailable. Try again when the display is connected.",
-      "invalid_s3_device": "Das gewählte Display stellt die benötigten PassionWave-Zielentitäten nicht bereit.",
-      "invalid_bridge_registration_entity": "Die gewählte Entität ist nicht die PassionWave-Registrierungsentität einer ESPHome-Bridge.",
+      "invalid_s3_device": "Das gewählte Display stellt die benötigten Passion-Wave-Zielentitäten nicht bereit.",
+      "invalid_bridge_registration_entity": "Die gewählte Entität ist nicht die Passion-Wave-Registrierungsentität einer ESPHome-Bridge.",
       "invalid_product_name": "Gib einen Produktnamen mit höchstens 32 Zeichen ein.",
-      "s3_already_owned": "Dieses Display ist bereits einem anderen PassionWave RotaryKnob zugeordnet.",
-      "bridge_already_owned": "Diese Bridge ist bereits einem anderen PassionWave RotaryKnob zugeordnet und wird nicht überschrieben.",
+      "s3_already_owned": "Dieses Display ist bereits einem anderen Orbit zugeordnet.",
+      "bridge_already_owned": "Diese Bridge ist bereits einem anderen Orbit zugeordnet und wird nicht überschrieben.",
       "library_unavailable": "Die Music-Assistant-Bibliothek konnte gerade nicht geladen werden. Speichere die Auswahl und öffne diesen Schritt später erneut.",
       "pin_format": "Die PIN braucht 4–8 Ziffern.",
       "pin_mismatch": "Die beiden PINs stimmen nicht überein.",
-      "pin_unsupported": "Der Knob ist nicht erreichbar oder seine Firmware kann das noch nicht. Update installieren und erneut versuchen."
+      "pin_unsupported": "Der Knopf ist nicht erreichbar oder seine Firmware kann das noch nicht. Update installieren und erneut versuchen."
     },
     "step": {
       "confirm": {
         "title": "Geänderte Prozessor-Zuordnung bestätigen",
-        "description": "Prüfe die beiden Identitäten am Gerät, bevor PassionWave die Änderung speichert.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBeide Prozessoren müssen zum selben RotaryKnob gehören."
+        "description": "Prüfe die beiden Identitäten am Gerät, bevor Passion Wave die Änderung speichert.\n\nDisplay: {display}\n\nBridge: {bridge}\n\nBeide Prozessoren müssen zum selben Orbit gehören."
       },
       "lights": {
         "title": "Lichtplätze ändern",
-        "description": "Die Reihenfolge entspricht der Anzeige auf diesem RotaryKnob. Namen werden nach dem Speichern erneut aus Home Assistant übernommen.",
+        "description": "Die Reihenfolge entspricht der Anzeige auf diesem Orbit. Namen werden nach dem Speichern erneut aus Home Assistant übernommen.",
         "data": {
           "light_slot_1": "Lichtplatz 1",
           "light_slot_2": "Lichtplatz 2",
@@ -105,7 +105,7 @@
       },
       "library": {
         "title": "Medien für den Drehknopf freigeben",
-        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy. Ab Firmware 4.1 verwaltest du Freigaben auf der Einstellungsseite des Knobs (QR-Code am Gerät). Diese Liste wird beim ersten Start mit 4.1 einmalig übernommen und gilt danach nur noch für Knobs mit älterer Firmware.",
+        "description": "Wähle pro Kategorie einen Modus. Im Freigabemodus gilt die Liste der Freigaben. Im Modus „Alles erlauben“ gilt die Liste der Ausnahmen. Diese Auswahl gilt in jedem Profil einschließlich Buddy. Ab Firmware 4.1 verwaltest du Freigaben auf der Einstellungsseite des Knopfs (QR-Code am Gerät). Diese Liste wird beim ersten Start mit 4.1 einmalig übernommen und gilt danach nur noch für Knöpfe mit älterer Firmware.",
         "data": {
           "playlist_approval_mode": "Modus für Playlists",
           "visible_playlists": "Freigegebene Playlists",
@@ -120,11 +120,11 @@
       },
       "connection": {
         "title": "Orbit konfigurieren",
-        "description": "Ändere die Zuordnung dieses RotaryKnob. Im nächsten Schritt folgen die vier Lichtplätze und danach die Medienfreigaben.",
+        "description": "Ändere die Zuordnung dieses Orbit. Im nächsten Schritt folgen die vier Lichtplätze und danach die Medienfreigaben.",
         "data": {
           "product_name": "Produktname / Standort (z. B. Wohnzimmer)",
           "s3_config_entry_id": "Display / S3",
-          "bridge_registration_entity": "Bridge – PassionWave Integration Entry ID",
+          "bridge_registration_entity": "Bridge – Passion Wave Integration Entry ID",
           "music_assistant_config_entry_id": "Music-Assistant-Instanz",
           "media_player": "Wiedergabegerät"
         }
@@ -138,7 +138,7 @@
       },
       "parent_pin": {
         "title": "Eltern-PIN neu setzen",
-        "description": "Für eine vergessene PIN: Die neue PIN gilt sofort auf der Einstellungsseite des Knobs; dort angemeldete Geräte melden sich neu an. Den Wiederherstellungscode erzeugst du danach auf der Einstellungsseite unter Gerät → Eltern-PIN.",
+        "description": "Für eine vergessene PIN: Die neue PIN gilt sofort auf der Einstellungsseite des Knopfs; dort angemeldete Geräte melden sich neu an. Den Wiederherstellungscode erzeugst du danach auf der Einstellungsseite unter Gerät → Eltern-PIN.",
         "data": {
           "pin": "Neue PIN (4–8 Ziffern)",
           "pin_confirm": "PIN wiederholen"

@@ -142,7 +142,7 @@ class PassionWaveFirmwareUpdate(PassionWaveEntity, UpdateEntity):
         UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
     )
     _attr_translation_key = "firmware"
-    _attr_title = "PassionWave RotaryKnob"
+    _attr_title = "Orbit by Passion Wave"
     _attr_should_poll = True
 
     def __init__(self, entry: PassionWaveConfigEntry) -> None:

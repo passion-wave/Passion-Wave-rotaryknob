@@ -18,7 +18,7 @@ const PEER = [{ id: 'spotify:playlist:AAAAAAAAAAAAAAAAAAAAAA', kind: 'playlist',
 let peerReads = 0;
 
 function status() {
-  return { name: 'passionwave-test', firmware: '4.1.0-test', pin_set: !k.setup, recovery_set: true, authed: true, docs: 'https://example.org/',
+  return { name: 'passionwave-test', firmware: '4.1.0-test', pin_set: !k.setup, recovery_set: true, authed: true, docs: 'https://example.org/docs/',
     wifi_setup: k.setup, wifi_ip: k.connected ? '127.0.0.1:8792' : '', wifi_saved: 0, mode: 'sonos', mode_chosen: true, configured: true,
     speaker: { uuid: '', name: '', reachable: false }, sn: -1, learned_sn: -1, theme: 0, catalog: k.catalog.length, ip: '127.0.0.1', ha: '', playing: '',
     update: { latest: '', state: 'current', progress: -1 }, weather_place: '', integration: '', boot: 'poweron' };
@@ -106,6 +106,11 @@ try {
   await js(`document.querySelector('#peerAdd').click()`);
   check('only the ticked entry is taken over', await until(`document.querySelector('#peerText').textContent.includes('1 von Büro übernommen')`) && k.imported?.length === 1 && k.imported[0].title === 'Kinderlieder <b>' && !('have' in k.imported[0]), k.imported);
   check('PIN field is empty', await js(`document.querySelector('#peerPin').value===''`));
+  // PW-WEB-006: help and bug report open on the website with version and mode filled in.
+  await js(`document.querySelector('#nav button[data-tab=device]').click();document.querySelector('#helpBug').scrollIntoView()`);
+  check('manual link', await js(`document.querySelector('#helpDocs').href==='https://example.org/docs/'`), await js(`document.querySelector('#helpDocs').href`));
+  check('bug report link', await js(`document.querySelector('#helpBug').href==='https://example.org/support/?v=4.1.0-test&mode=sonos#melden'`), await js(`document.querySelector('#helpBug').href`));
+  await shot('help.png');
   check('no script errors', errors.length === 0, errors);
 } catch (e) { check('run', false, String(e)); } finally {
   const gone = new Promise(r => chrome.once('exit', r)); chrome.kill(); await Promise.race([gone, wait(5000)]);

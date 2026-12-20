@@ -19,7 +19,8 @@ case "${version}" in
   *-alpha.*) integration_version="${version/-alpha./a}" ;;
   *-beta.*) integration_version="${version/-beta./b}" ;;
   *-rc.*) integration_version="${version/-rc./rc}" ;;
-  *) echo "Unsupported prerelease version: ${version}" >&2; exit 3 ;;
+  *-*) echo "Unsupported prerelease version: ${version}" >&2; exit 3 ;;
+  *) integration_version="${version}" ;;
 esac
 has_scope() { [[ ",${scope}," == *",$1,"* || "${scope}" == "all" ]]; }
 run() {

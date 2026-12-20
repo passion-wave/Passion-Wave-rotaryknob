@@ -221,7 +221,7 @@ def _connection_schema(
         {
             vol.Required(
                 CONF_PRODUCT_NAME,
-                default=values.get(CONF_PRODUCT_NAME, "RotaryKnob"),
+                default=values.get(CONF_PRODUCT_NAME, "Orbit"),
             ): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
             ),
@@ -524,7 +524,7 @@ class PassionWaveConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialize the two-step flow."""
         self._pending_data: dict[str, Any] = {}
-        self._entry_title = "PassionWave RotaryKnob"
+        self._entry_title = "Orbit"
         self._catalogs: dict[str, list[dict[str, str]]] = {}
         self._library_error = False
         self._suggested_pair_hash: str | None = None
@@ -948,7 +948,7 @@ class PassionWaveOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             try:
                 user_input[CONF_PRODUCT_NAME] = normalized_product_name(
-                    user_input.get(CONF_PRODUCT_NAME, "RotaryKnob")
+                    user_input.get(CONF_PRODUCT_NAME, "Orbit")
                 )
             except ValueError:
                 errors["base"] = "invalid_product_name"

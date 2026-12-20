@@ -9,7 +9,7 @@ output_dir="${repo_dir}/release/public"
 log_dir="${repo_dir}/.release-pipeline/qualify"
 
 usage() {
-  echo "Usage: $0 --channel alpha|beta|rc [--output DIR] [--log-dir DIR]" >&2
+  echo "Usage: $0 --channel alpha|beta|rc|stable [--output DIR] [--log-dir DIR]" >&2
 }
 
 while [[ $# -gt 0 ]]; do
@@ -21,14 +21,15 @@ while [[ $# -gt 0 ]]; do
     *) usage; exit 2 ;;
   esac
 done
-case "${channel}" in alpha|beta|rc) ;; *) usage; exit 2 ;; esac
+case "${channel}" in alpha|beta|rc|stable) ;; *) usage; exit 2 ;; esac
 
 version="$(tr -d '[:space:]' < "${repo_dir}/VERSION")"
 case "${version}" in
   *-alpha.*) version_channel="alpha"; integration_version="${version/-alpha./a}" ;;
   *-beta.*) version_channel="beta"; integration_version="${version/-beta./b}" ;;
   *-rc.*) version_channel="rc"; integration_version="${version/-rc./rc}" ;;
-  *) echo "Unsupported prerelease version: ${version}" >&2; exit 3 ;;
+  *-*) echo "Unsupported prerelease version: ${version}" >&2; exit 3 ;;
+  *) version_channel="stable"; integration_version="${version}" ;;
 esac
 if [[ "${version_channel}" != "${channel}" ]]; then
   echo "VERSION ${version} does not match channel ${channel}." >&2
@@ -206,7 +207,7 @@ python3 -m json.tool "${output_dir}/esp32/manifest.json" >/dev/null
 [[ "$(jq -r '.version' "${output_dir}/esp32/manifest.json")" == "${version}" ]]
 (cd "${output_dir}" && shasum -a 256 -c SHA256SUMS >/dev/null)
 
-if [[ "${channel}" == "rc" ]]; then
+if [[ "${channel}" == "rc" || "${channel}" == "stable" ]]; then
   run_logged reproducibility "${log_dir}/reproducibility.log" \
     "${repo_dir}/tools/reproducible-public-release.sh" --canonical "${output_dir}"
 fi
