@@ -1746,3 +1746,27 @@ nachvollziehbar, im Selbsttest geprüft; Akkulaufzeit-Optimierung für beta.6.
 - Akkumessung am Büro-Knopf läuft seit 20:46 (ohne Strommessgerät, über die
   Akkuspannung in Home Assistant).
 - Offen: Release-Build, OTA und die Prüfungen am Gerät.
+
+### 45m. Akkumessung am Büro-Knopf abgeschlossen (2026-12-20)
+
+Knopf mit beta.13, HA-Modus, ohne Netzteil und ohne Strommessgerät. Die
+Prozentwerte sind aus der Spannung gerechnet, keine echte Ladung; sie taugen
+nur für den groben Vergleich der Phasen.
+
+| Phase | Zeit | Spannung | Anzeige | Punkte/h |
+|---|---|---|---|---|
+| A wach, Display 5 % | 20:46–22:46 | 4,126 → 3,846 V | 96,3 → 74,6 % | rund 11 |
+| B wach, Display 100 % | 22:47–00:47 | 3,846 → 3,570 V | 74,6 → 38,0 % | rund 18 |
+| C Tiefschlaf des S3 | 00:49–04:16 | ab 3,550 V | 36,7 % → leer | höchstens rund 11 |
+
+- Laufzeit zusammen rund 7,5 h. Die Bridge verschwand um 04:16:32 aus dem
+  Netz, die beiden anderen Bridges liefen weiter. Am 20.12. blieb der Knopf
+  beim Antippen ohne Netzteil dunkel (Eigentümer): Akku leer.
+- Unsicher: 3,55 V unter Last entsprechen vermutlich weniger als 36,7 %
+  Ladung. Phase C ist deshalb eine Obergrenze, keine genaue Rate.
+- Befund im Code: Nur der S3 hat Tiefschlaf. Die Bridge bleibt mit WLAN an
+  und ist damit im Ruhezustand vermutlich der größte Verbraucher (nicht
+  einzeln gemessen). Der S3 läuft wach fest mit 240 MHz.
+- Reihenfolge für die Optimierung: 1. Bridge schläft mit dem S3 und wacht mit
+  ihm auf, 2. Frequenzregelung des S3 im Leerlauf, 3. seltenere Abfragen im
+  Akkubetrieb. Danach dieselbe Messung wiederholen.
