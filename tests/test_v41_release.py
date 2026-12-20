@@ -1,6 +1,8 @@
 """4.1.0 regressions: what a customer sees without the owner's own scripts."""
 
+import math
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).parents[1]
@@ -32,6 +34,21 @@ class RadarWithoutScriptsTest(unittest.TestCase):
     def test_shown_distance_matches_the_map(self) -> None:
         self.assertIn('{"264 km", "132 km", "66 km"}', UI)
         self.assertIn("{132.0, 66.0, 33.0}", (ESPHOME / "pw_cover_url.h").read_text())
+
+
+class WeatherLabelsTest(unittest.TestCase):
+    """PW-UI-016: the lower arc labels stay clear of the forecast row."""
+
+    def test_lower_labels_end_above_the_row(self) -> None:
+        buddy, low = map(int, re.search(r"low_angle = this->profile_.buddy\(\) \? (\d+) : (\d+);", ORBIT).groups())
+        end = int(re.search(r"end_at = polar\(radius - 24, right_end - (\d+)\)", ORBIT)[1])
+        buddy_row, row = (int(y) for y in re.findall(r"if \(available\) this->weather_row\(draw, weather, (\d+)\)", ORBIT))
+        for radius, angle, line in ((134, 140 + low, row), (134, 140 + buddy, buddy_row), (136, 400 - end, row)):
+            y = 180 + radius * math.sin(math.radians(angle))
+            self.assertGreaterEqual(line - y, 18, f"label at {y:.0f} touches the row at {line}")
+
+    def test_drop_only_with_an_amount(self) -> None:
+        self.assertIn("if (today) this->icon(draw, Icon::DROP, at.x", ORBIT)
 
 
 class HouseOnlyWithFloorPlanTest(unittest.TestCase):

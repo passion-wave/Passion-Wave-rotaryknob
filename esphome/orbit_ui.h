@@ -1406,7 +1406,10 @@ class Display {
       arc(draw, center, center, radius, left_start, mid, width, this->temperature_colour(weather.low), true);
       arc(draw, center, center, radius, mid, left_end, width, this->temperature_colour(weather.high), true);
       char value[8];
-      const auto low_at = polar(radius - 26, left_start + 4), high_at = polar(radius - 26, left_end - 4);
+      // 4.1.0 (PW-UI-016): both lower labels stay clear of the row below,
+      // in Buddy the left one also of the figure.
+      const int low_angle = this->profile_.buddy() ? 13 : 20;
+      const auto low_at = polar(radius - 26, left_start + low_angle), high_at = polar(radius - 26, left_end - 4);
       snprintf(value, sizeof(value), "%d°", weather.low);
       this->text(draw, value, low_at.x, low_at.y, this->type().caption, color.fg2, 48);
       snprintf(value, sizeof(value), "%d°", weather.high);
@@ -1438,7 +1441,7 @@ class Display {
     char caption[16] = "—";
     if (known) format_rain(caption, sizeof(caption), total);
     const auto at = polar(radius - 42, (right_start + right_end) / 2);
-    this->icon(draw, Icon::DROP, at.x, at.y - 12, 16, color.fg2);
+    if (today) this->icon(draw, Icon::DROP, at.x, at.y - 12, 16, color.fg2);
     this->text(draw, today ? caption : "", at.x, at.y + 10, this->type().caption, color.fg2, 74);
     if (today) {
       // beta.5: where "now" is. The rain arc runs clockwise from now (top)
@@ -1446,7 +1449,7 @@ class Display {
       tick_mark(draw, radius - width / 2 - 5, radius + width / 2 + 3, right_start, 3, white);
       const auto now_at = polar(radius - 24, right_start + 7);
       this->text(draw, "jetzt", now_at.x, now_at.y, this->type().caption, color.fg1, 56);
-      const auto end_at = polar(radius - 24, right_end - 6);
+      const auto end_at = polar(radius - 24, right_end - 20);
       this->text(draw, "+3 h", end_at.x, end_at.y, this->type().caption, color.fg3, 48);
     }
   }

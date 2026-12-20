@@ -433,6 +433,14 @@ the chosen profile stay. The clock redraws when the window starts or ends.
 Tests: `tests/orbit_model_test.cpp`, `tests/test_v41_beta13.py`. Physical
 check on the knob open.
 
+### PW-UI-016: Labels on the weather page overlapped
+
+Found on 2026-12-20 while checking the website pictures, which are drawn with
+the same geometry as the display. "+3 h" lay on the day's rain amount and the
+minimum touched the maximum in the row below the temperature. Both arc labels
+now sit 20 degrees above the arc ends. Fixed for 4.1.0, covered by
+`tests/test_v41_release.py`. Physical check open.
+
 ### PW-UI-015: Rain amount and profile name were cut off
 
 Found on 2026-12-20 while drawing the manual from the firmware code. The rain
