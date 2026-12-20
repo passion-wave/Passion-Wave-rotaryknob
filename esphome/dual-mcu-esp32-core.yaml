@@ -1090,6 +1090,19 @@ sensor:
             id(bridge_weather_precipitation_valid) = true;
             id(send_bridge_weather_state).execute();
 
+  # 4.1.0 (PW-HA-008): the radar needs no script in Home Assistant. Its home
+  # zone gives the place; a local radar script still wins when it exists.
+  - platform: homeassistant
+    id: bridge_home_latitude
+    entity_id: zone.home
+    attribute: latitude
+    internal: true
+  - platform: homeassistant
+    id: bridge_home_longitude
+    entity_id: zone.home
+    attribute: longitude
+    internal: true
+
   - platform: homeassistant
     id: bridge_radar_eta
     entity_id: sensor.rain_warner_rain_starts_in
@@ -3334,7 +3347,12 @@ interval:
                       zoom_marker + 2, extension - (zoom_marker + 2),
                       std::to_string(zoom));
                   } else {
-                    url = "${rain_radar_image_url}";
+                    char home[40] = "";
+                    if (id(bridge_home_latitude).has_state() && id(bridge_home_longitude).has_state())
+                      snprintf(home, sizeof(home), "%.4f,%.4f", id(bridge_home_latitude).state,
+                               id(bridge_home_longitude).state);
+                    url = pw_cover_url::direct_radar_url(home, zoom, millis() / 300000UL);
+                    if (url.empty()) url = "${rain_radar_image_url}";
                   }
                 } else if (kind == dual_mcu::AssetKind::MEDIA_COVER) {
                   url = id(bridge_media_cover_url);

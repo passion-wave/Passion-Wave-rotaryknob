@@ -1313,6 +1313,10 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  - id: house_known  # 4.1.0: Home Assistant has a floor plan for the House page
+    type: bool
+    restore_value: yes
+    initial_value: 'false'
   - id: house_floorplan_ready
     type: bool
     restore_value: no
@@ -4546,7 +4550,11 @@ script:
                 } else if (eta > 0) {
                   snprintf(headline, sizeof(headline), "Regen in %d min", eta);
                 } else {
-                  snprintf(headline, sizeof(headline), "Kein Regen erwartet");
+                  // 4.1.0: without a forecast of the minutes, the next three
+                  // hours decide; no data must not read "no rain".
+                  const int tenths = orbit::display.rain_total();
+                  snprintf(headline, sizeof(headline), "%s", tenths < 0 ? "Regenradar" :
+                           tenths > 0 ? "Regen möglich" : "Kein Regen erwartet");
                 }
                 const bool offline = id(demo_mode_active) ||
                   (!id(wifi_connected) && !id(dual_mcu_ha_bridge_ready));
@@ -4566,7 +4574,7 @@ script:
                     snprintf(direction, sizeof(direction), "aus %s", names[bearing]);
                   }
                 } else {
-                  snprintf(direction, sizeof(direction), "Richtung nicht verfügbar");
+                  direction[0] = 0;
                 }
                 lv_label_set_text(rain_radar_status_label, offline ? "" : direction);
                 static const char *ranges[] = {"264 km", "132 km", "66 km"};
@@ -16681,7 +16689,7 @@ lvgl:
             y: 74
             width: 160
             height: 16
-            text: "Richtung nicht verfügbar"
+            text: ""
             text_font: roboto_12
             text_color: 0xD8E7F8
         - button:

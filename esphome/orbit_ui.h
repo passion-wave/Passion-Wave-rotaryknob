@@ -433,6 +433,8 @@ class Display {
           if (!this->profile_.buddy() && near(180, 284, 34)) return Input::Profiles;
           return Input::None;
         }
+        if (!this->house_ && near(center, 207, touch_radius + 12)) return Input::Settings;
+        if (!this->house_ && y > 170 && y <= 250) return Input::None;
         if (x >= 75 && x <= 145 && y >= 91 && y <= 250)
           return y <= 170 ? Input::Radar : Input::House;
         if (x >= 215 && x <= 285 && y >= 91 && y <= 250)
@@ -537,6 +539,21 @@ class Display {
     this->radar_direct_ = available;
     this->focus_ = std::clamp(this->focus_, 0, this->menu_size() - 1);
     this->dirty();
+  }
+  // 4.1.0 (PW-HA-008): the House page only with a floor plan in Home Assistant.
+  void house(bool available) {
+    if (this->house_ == available) return;
+    this->house_ = available;
+    this->dirty();
+  }
+  // Rain of the next three hours in tenths of mm, -1 = unknown.
+  int rain_total() const {
+    int total = 0;
+    for (const int value : this->rain_hours_) {
+      if (value < 0) return -1;
+      total += value;
+    }
+    return total;
   }
   bool has_cover() const { return this->disc_small_.ready || this->disc_large_.ready; }
   // Screensaver with the playing cover: a horizontal swipe skips tracks
@@ -757,6 +774,7 @@ class Display {
   uint32_t day_tick_{0};
   bool ha_{true};
   bool radar_direct_{false};  // beta.6: Sonos Direkt radar (weather place set)
+  bool house_{false};         // 4.1.0: Home Assistant has a floor plan
   SystemInfo system_{};
   std::string place_;
   mutable int marquee_y_{-1};
@@ -1361,7 +1379,7 @@ class Display {
       const int width = text_width(buffer, font, this->letter_space(font));
       const int start = x - (22 + width) / 2;
       this->icon(draw, icon, start + 9, y, 18, color.fg2);
-      this->text(draw, buffer, start + 22, y, font, color.fg1, 55, true);
+      this->text(draw, buffer, start + 22, y, font, color.fg1, 74, true);
     };
     number(Icon::UP, 107, weather.high);
     number(Icon::DOWN, 180, weather.low);
@@ -1419,9 +1437,9 @@ class Display {
     }
     char caption[16] = "—";
     if (known) format_rain(caption, sizeof(caption), total);
-    const auto at = polar(radius - 30, (right_start + right_end) / 2);
+    const auto at = polar(radius - 42, (right_start + right_end) / 2);
     this->icon(draw, Icon::DROP, at.x, at.y - 12, 16, color.fg2);
-    this->text(draw, today ? caption : "", at.x, at.y + 10, this->type().caption, color.fg2, 60);
+    this->text(draw, today ? caption : "", at.x, at.y + 10, this->type().caption, color.fg2, 74);
     if (today) {
       // beta.5: where "now" is. The rain arc runs clockwise from now (top)
       // through the next three hours; a white tick marks its start.
@@ -1749,8 +1767,10 @@ class Display {
     }
     for (const auto &link : links) {
       if (!this->ha_) break;
-      this->button(draw, link.x, link.y, touch_radius, link.icon, 27);
-      this->text(draw, link.label, link.x, link.y + 42, this->type().caption, color.fg1, 112);
+      if (!this->house_ && link.icon == Icon::HOME) continue;
+      const int x = !this->house_ && link.icon == Icon::PLUG ? center : link.x;
+      this->button(draw, x, link.y, touch_radius, link.icon, 27);
+      this->text(draw, link.label, x, link.y + 42, this->type().caption, color.fg1, 112);
     }
     // beta.11 (PW-UI-009): Buddy has no time button here any more;
     // Timer/Wecker is its own swipe page.
@@ -1896,7 +1916,9 @@ class Display {
       const bool selected = i == this->profile_focus_;
       const int y = 180 + 64 * (i - this->profile_focus_);
       this->text(draw, profiles[i].data(), center, y,
-                 selected ? this->type().title : this->type().caption,
+                 !selected ? this->type().caption
+                 : text_width(profiles[i].data(), this->type().title, this->letter_space(this->type().title)) <= 200
+                     ? this->type().title : this->type().label,
                  selected ? color.fg1 : color.fg2, 220);
       if (i == this->profile_.index)
         circle(draw, 69, y, 4, color.accent);

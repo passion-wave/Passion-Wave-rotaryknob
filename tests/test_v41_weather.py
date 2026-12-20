@@ -45,6 +45,20 @@ class RainInMillimetresTest(unittest.TestCase):
         self.assertIn('"%d,%d mm"', ORBIT)
         self.assertNotIn('rain ? "%d%%"', ORBIT)
 
+    def test_the_amount_is_never_cut_off(self) -> None:
+        # PW-UI-015: "8,8 mm" is up to 71.2 px wide (Glass); 55 and 60 px
+        # turned it into "1,8…" in every theme but Drive.
+        row = re.search(r"start \+ 22, y, font, color\.fg1, (\d+), true\)", ORBIT)
+        arc = re.search(r'today \? caption : "", at\.x, at\.y \+ 10, this->type\(\)\.caption, color\.fg2, (\d+)\)', ORBIT)
+        self.assertGreaterEqual(int(row.group(1)), 72)
+        self.assertGreaterEqual(int(arc.group(1)), 72)
+
+
+class ProfileNameTest(unittest.TestCase):
+    def test_long_profile_names_use_the_smaller_font(self) -> None:
+        # PW-UI-015: "Precision · Nacht" read "Precision · Na…" in Glass.
+        self.assertIn("? this->type().title : this->type().label", ORBIT)
+
 
 
 class SonosDirectWeatherTest(unittest.TestCase):

@@ -97,7 +97,7 @@ inline std::string thumbnail(const std::string &url, int size, size_t max_length
 // decoder cannot read, so the image goes through weserv as baseline JPEG.
 // `bucket` changes every few minutes and keeps both caches fresh.
 inline constexpr int RADAR_PX = 320;
-inline constexpr double RADAR_HALF_KM[] = {150.0, 60.0, 25.0};  // zoom 0..2
+inline constexpr double RADAR_HALF_KM[] = {132.0, 66.0, 33.0};  // zoom 0..2, shown as 264/132/66 km
 
 inline bool parse_place(const std::string &text, double *lat, double *lon) {
   char *end = nullptr;

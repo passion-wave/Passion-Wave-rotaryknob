@@ -1445,6 +1445,9 @@ interval:
                 }
                 break;
               case dual_mcu::MessageType::FLOORPLAN_INVALIDATED:
+                // 4.1.0 (PW-HA-008): only sent when Home Assistant has a floor plan.
+                id(house_known) = true;
+                orbit::display.house(true);
                 if (id(current_page) == 10 && !id(display_sleeping)) {
                   id(house_floorplan_ready) = false;
                   id(house_floorplan_error) = false;

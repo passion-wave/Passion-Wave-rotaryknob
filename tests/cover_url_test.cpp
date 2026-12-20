@@ -41,8 +41,8 @@ int main() {
            "ok", "radar through weserv");
     expect(url.find("Niederschlagsradar") != std::string::npos && url.find("pw%3D42") != std::string::npos &&
            url.size() < 500 && url.substr(url.size() - 16) == "&output=jpg&q=80" ? "ok" : url, "ok", "radar layers");
-    // 60 km half width at 48.14 deg: 89.9 km in Web Mercator around x=1288572.
-    expect(url.find("bbox%3D1198") != std::string::npos ? "ok" : url, "ok", "radar box");
+    // 66 km half width at 48.14 deg: 98.9 km in Web Mercator around x=1288572.
+    expect(url.find("bbox%3D1189") != std::string::npos ? "ok" : url, "ok", "radar box");
     expect(pw_cover_url::direct_radar_url("nowhere", 1, 1), "", "no place, no radar");
     expect(pw_cover_url::direct_radar_url("48.1,11.5", 9, 1) == pw_cover_url::direct_radar_url("48.1,11.5", 2, 1) ? "ok" : "no",
            "ok", "zoom clamped");

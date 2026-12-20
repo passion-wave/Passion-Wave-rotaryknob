@@ -1,0 +1,47 @@
+"""4.1.0 regressions: what a customer sees without the owner's own scripts."""
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).parents[1]
+ESPHOME = ROOT / "esphome"
+BRIDGE = (ESPHOME / "dual-mcu-esp32-core.yaml").read_text()
+S3 = (ESPHOME / "dual-mcu-s3-core.yaml").read_text()
+UI = (ESPHOME / "rotaryknob-s3-ui-core.yaml").read_text()
+ORBIT = (ESPHOME / "orbit_ui.h").read_text()
+APP = (ESPHOME / "v41-app.yaml").read_text()
+
+
+class RadarWithoutScriptsTest(unittest.TestCase):
+    """PW-HA-008: the radar uses the home zone of Home Assistant."""
+
+    def test_bridge_reads_the_home_zone(self) -> None:
+        for axis in ("latitude", "longitude"):
+            self.assertIn(f"entity_id: zone.home\n    attribute: {axis}", BRIDGE)
+
+    def test_local_script_first_then_dwd_then_fixed_file(self) -> None:
+        block = BRIDGE[BRIDGE.index("url = id(bridge_radar_image_path);"):]
+        block = block[: block.index("AssetKind::MEDIA_COVER")]
+        self.assertLess(block.index("url.replace("), block.index("direct_radar_url(home, zoom"))
+        self.assertLess(block.index("direct_radar_url(home, zoom"), block.index("${rain_radar_image_url}"))
+
+    def test_missing_data_never_reads_no_rain(self) -> None:
+        self.assertIn('tenths < 0 ? "Regenradar"', UI)
+        self.assertFalse("Richtung nicht verfügbar" in UI)
+
+    def test_shown_distance_matches_the_map(self) -> None:
+        self.assertIn('{"264 km", "132 km", "66 km"}', UI)
+        self.assertIn("{132.0, 66.0, 33.0}", (ESPHOME / "pw_cover_url.h").read_text())
+
+
+class HouseOnlyWithFloorPlanTest(unittest.TestCase):
+    def test_hidden_until_home_assistant_offers_one(self) -> None:
+        self.assertIn("bool house_{false};", ORBIT)
+        self.assertIn("if (!this->house_ && link.icon == Icon::HOME) continue;", ORBIT)
+        self.assertIn("if (!this->house_ && near(center, 207, touch_radius + 12)) return Input::Settings;", ORBIT)
+        self.assertIn("id(house_known) = true;", S3)
+        self.assertIn("orbit::display.house(id(house_known));", APP)
+
+
+if __name__ == "__main__":
+    unittest.main()

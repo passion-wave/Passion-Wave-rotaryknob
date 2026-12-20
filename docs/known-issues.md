@@ -433,6 +433,14 @@ the chosen profile stay. The clock redraws when the window starts or ends.
 Tests: `tests/orbit_model_test.cpp`, `tests/test_v41_beta13.py`. Physical
 check on the knob open.
 
+### PW-UI-015: Rain amount and profile name were cut off
+
+Found on 2026-12-20 while drawing the manual from the firmware code. The rain
+amount read "1,8…" in four of five themes and "Precision · Nacht" read
+"Precision · Na…" in the profile list. The text boxes are now wide enough, a
+long profile name uses the smaller font. Fixed for 4.1.0, covered by
+`tests/test_v41_weather.py`. Physical check open.
+
 ### PW-UI-014: "Display aus am Netzteil" is unknown in Home Assistant
 
 Found on 2026-12-19 on all three knobs with beta.13. The number shows
@@ -501,6 +509,22 @@ removal release. They are warnings, not a current runtime failure.
 
 Move final weather-source selection from firmware configuration into the
 PassionWave Config Entry.
+
+### PW-HA-008: Radar and House depended on private scripts
+
+Found on 2026-12-20 while writing the manual. In Music Assistant mode the
+radar image came from a Pyscript in the owner's Home Assistant, so a customer
+saw "Radar Timeout". The House page needs a floor plan image from another
+script. For 4.1.0 the Bridge reads latitude and longitude of `zone.home` and
+loads the DWD radar itself (a local script still wins), the headline says
+"Regenradar" instead of "Kein Regen erwartet" without data, and House appears
+only after Home Assistant has offered a floor plan. The shown distances now
+match the map in both modes. Tests: `tests/test_v41_release.py`,
+`tests/cover_url_test.cpp`. Physical check open.
+
+Still open for 4.1.1: the weather comes from the fixed entity
+`weather.forecast_home`. The manual tells customers with another entity name
+how to rename it.
 
 ### PW-HA-007: Historical MQTT registry entries
 

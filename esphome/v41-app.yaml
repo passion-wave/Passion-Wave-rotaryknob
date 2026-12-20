@@ -842,6 +842,7 @@ interval:
               if (place_set) snprintf(place, sizeof(place), "%.4f,%.4f", settings.weather_lat, settings.weather_lon);
               dual_mcu::radar_client.set_place(place);
               orbit::display.radar_direct(place_set);
+              orbit::display.house(id(house_known));
             }
             if (sonos) {
               pw_weather::fetcher.place(settings.weather_lat, settings.weather_lon);
