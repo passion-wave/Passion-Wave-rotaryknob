@@ -1789,3 +1789,16 @@ nur für den groben Vergleich der Phasen.
   Prüfung an der eigenen Ausgabe in `release/public`. Behoben. Im Hosted CI
   läuft der Doppelbau jetzt auf zwei Runnern (`rc-reproducibility.yml`, Gate
   `two-runner-repro`), nicht zusätzlich im Kandidatenlauf.
+
+### 45o. 4.1.0 auf dem Büro-Knopf (2026-12-20)
+
+- Doppel-Build auf zwei Runnern bitgleich (Lauf 50634950442). Der erste
+  Kandidatenlauf 50635848471 fiel am Ende durch, weil die Manifeste von 4.1.0
+  im Web-Repo fehlten; der Ablauf prüft das jetzt vor dem Bau.
+- Büro-Knopf über das Netz: beta.13 auf 4.1.0 (15:44 bis 15:46), zurück auf
+  beta.13 (15:48 bis 15:50), wieder auf 4.1.0 (15:52 bis 15:54). PIN, WLAN,
+  Player, Licht und Anzeige-Einstellungen blieben erhalten.
+- Prüfung durch den Eigentümer am Gerät (Musik, Playlist, Licht, Wetter, Haus,
+  Timer, Nachtuhr, Webseite des Knopfs, Akku mit Schiebeschalter): alles in
+  Ordnung. Einziger Wunsch: normale Helligkeit unter 10 % (PW-UI-017).
+- Neu erfasst: PW-HA-015, PW-FW-010.

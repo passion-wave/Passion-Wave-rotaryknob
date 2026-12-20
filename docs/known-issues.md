@@ -548,6 +548,38 @@ how to rename it.
 The runtime is MQTT-free. Remove old registry entities only through an explicit
 reviewed migration with user authorization.
 
+### PW-UI-017: Display brightness below 10 % (next version)
+
+Requested by the owner on 2026-12-20 after the 4.1.0 check on the office
+knob. The normal brightness stops at 10 %: `orbit::brightness_minimum` on the
+knob and in the Home Assistant number, and the range 10-100 in `pw_web.h`.
+Only the night brightness goes down to 1 % (PW-UI-012). Planned: the same
+range and steps for the normal brightness (1 % steps up to 5 %, 5 % steps
+above), on the knob, the web page and in Home Assistant. Update the manual
+chapter `site/manual/15-display.html` ("von 10 bis 100 Prozent") together
+with it. Not part of 4.1.0; the 4.1.0 manual describes the current limits.
+
+### PW-HA-015: Error log while the Bridge is away
+
+Found on 2026-12-20. While the Bridge of a paired knob is offline, every
+change of a configured light or the player logs "Task exception was never
+retrieved" (401 entries in eleven hours): the tasks around
+`_async_push_runtime_snapshot` in `__init__.py` do not catch
+`HomeAssistantError`. No function is lost; the state is sent again after the
+reconnect. Planned: catch it in one place and log once per outage. Also
+replace `device_registry.async_get_device` in `device_link.py` (removed in
+Home Assistant 2027.8).
+
+### PW-FW-010: Bridge without Wi-Fi after an empty battery (unclear)
+
+Seen once on 2026-12-20. The battery of the office knob was empty, then the
+knob was plugged into a Mac. The S3 answered after ten seconds, the Bridge
+was still missing after more than five minutes and came back with the reset
+caused by opening its serial port. Possible causes: the serial chip held the
+Bridge in reset or boot mode (only on a computer), or the Bridge did not start
+after the empty battery (would also affect customers). Check: empty the
+battery, connect a plain power supply, watch the Bridge.
+
 ## Evidence update rule
 
 For each test record device, wall-clock time, installed integration/S3/Bridge
