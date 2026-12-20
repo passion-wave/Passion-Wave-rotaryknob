@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Problem mit Orbit melden
+    url: https://www.passion-wave.com/support/
+    about: Formular ohne Konto, mit Ticketnummer. Der richtige Weg für Kunden.
   - name: Passion Wave documentation
     url: https://www.passion-wave.com/docs/
     about: Check installation steps and troubleshooting before opening a report.

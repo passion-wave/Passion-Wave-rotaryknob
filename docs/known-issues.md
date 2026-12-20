@@ -433,6 +433,15 @@ the chosen profile stay. The clock redraws when the window starts or ends.
 Tests: `tests/orbit_model_test.cpp`, `tests/test_v41_beta13.py`. Physical
 check on the knob open.
 
+### PW-WEB-006: Website and manual described an earlier product
+
+The site still spoke English, named the device RotaryKnob, explained HACS and
+sent customers to GitHub. Rebuilt for 4.1.0 in German for Orbit, with one
+source for the web manual and the PDF. A problem report becomes an issue in a
+private repository; the customer only sees the ticket number. The site
+validator rejects the old terms. Open: provider details and the form's key,
+both entered by the owner.
+
 ### PW-UI-016: Labels on the weather page overlapped
 
 Found on 2026-12-20 while checking the website pictures, which are drawn with

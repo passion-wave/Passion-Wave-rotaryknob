@@ -1770,3 +1770,17 @@ nur für den groben Vergleich der Phasen.
 - Reihenfolge für die Optimierung: 1. Bridge schläft mit dem S3 und wacht mit
   ihm auf, 2. Frequenzregelung des S3 im Leerlauf, 3. seltenere Abfragen im
   Akkubetrieb. Danach dieselbe Messung wiederholen.
+
+### 45n. Produktionsversion 4.1.0 vorbereitet (2026-12-20)
+
+- Auftrag: vollständige Produktionsversion, deutsche Betriebsanleitung, neue
+  Website, Problemmeldung ohne GitHub für Kunden. Kanal `stable`, Version ohne
+  Zusatz. Enthält alles aus beta.14 (nie gebaut) und die Punkte unten.
+- Website (PW-WEB-006): alles aus einer Quelle (`site/`), interaktive Anleitung
+  mit Suche und Orbit zum Ausprobieren, PDF mit 33 Seiten, Formular auf
+  `/support/`, 404-Seite. Die Prüfung lehnt alte Namen und Vorabhinweise ab.
+- Beim Nachzeichnen des Displays gefunden und behoben: PW-UI-015, PW-UI-016,
+  PW-HA-008. Testbuild von S3 und Bridge bestanden (S3: 98,9 % Flash).
+- Für 4.1.0 ist ein Neustart von Home Assistant nötig.
+- Offen: Angaben für das Impressum, Schlüssel für das Formular, Prüfungen am
+  Büro-Knopf, danach Veröffentlichung und OTA.
