@@ -1784,3 +1784,8 @@ nur für den groben Vergleich der Phasen.
 - Für 4.1.0 ist ein Neustart von Home Assistant nötig.
 - Offen: Angaben für das Impressum, Schlüssel für das Formular, Prüfungen am
   Büro-Knopf, danach Veröffentlichung und OTA.
+- Erster Produktions-Build lokal: alle Firmware-Schritte in 51 min bestanden,
+  danach stoppte die nur für RC und Produktion vorgeschriebene Doppelbau-
+  Prüfung an der eigenen Ausgabe in `release/public`. Behoben. Im Hosted CI
+  läuft der Doppelbau jetzt auf zwei Runnern (`rc-reproducibility.yml`, Gate
+  `two-runner-repro`), nicht zusätzlich im Kandidatenlauf.

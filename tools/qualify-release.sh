@@ -207,7 +207,14 @@ python3 -m json.tool "${output_dir}/esp32/manifest.json" >/dev/null
 [[ "$(jq -r '.version' "${output_dir}/esp32/manifest.json")" == "${version}" ]]
 (cd "${output_dir}" && shasum -a 256 -c SHA256SUMS >/dev/null)
 
-if [[ "${channel}" == "rc" || "${channel}" == "stable" ]]; then
+if [[ "${channel}" != "rc" && "${channel}" != "stable" ]]; then
+  :
+elif [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  # One hosted runner has neither the time nor the disk for two more clean
+  # builds. .github/workflows/rc-reproducibility.yml runs them on two runners;
+  # Control refuses promotion without its evidence (gate two-runner-repro).
+  echo "DELEGATED reproducibility: two-runner workflow"
+else
   run_logged reproducibility "${log_dir}/reproducibility.log" \
     "${repo_dir}/tools/reproducible-public-release.sh" --canonical "${output_dir}"
 fi

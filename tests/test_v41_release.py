@@ -36,6 +36,23 @@ class RadarWithoutScriptsTest(unittest.TestCase):
         self.assertIn("{132.0, 66.0, 33.0}", (ESPHOME / "pw_cover_url.h").read_text())
 
 
+class ReproducibilityGateTest(unittest.TestCase):
+    """4.1.0: the gate for production versions ran for the first time."""
+
+    def test_accepts_the_output_it_compares_with(self) -> None:
+        script = (ROOT / "tools/reproducible-public-release.sh").read_text()
+        self.assertIn("-- . ':(exclude)release/public'", script)
+
+    def test_two_runner_workflow_accepts_production_versions(self) -> None:
+        workflow = (ROOT / ".github/workflows/rc-reproducibility.yml").read_text()
+        pattern = re.compile(re.search(r"grep -Eq '([^']+)' VERSION", workflow)[1])
+        for version, allowed in (("4.1.0", True), ("4.1.0-rc.1", True), ("4.1.0-beta.13", False)):
+            self.assertEqual(bool(pattern.search(version)), allowed, version)
+
+    def test_hosted_build_names_the_delegated_gate(self) -> None:
+        self.assertIn("gate two-runner-repro", (ROOT / "tools/qualify-release.sh").read_text())
+
+
 class WeatherLabelsTest(unittest.TestCase):
     """PW-UI-016: the lower arc labels stay clear of the forecast row."""
 

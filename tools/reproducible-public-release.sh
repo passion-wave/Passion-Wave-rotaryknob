@@ -11,7 +11,9 @@ elif [[ $# -ne 0 ]]; then
   exit 2
 fi
 source "${repo_dir}/tools/release-toolchain.env"
-[[ -z "$(git -C "${repo_dir}" status --porcelain --untracked-files=no)" ]] || {
+# Both builds start from HEAD. The qualified output that this run is compared
+# with lies in release/public and is the only change that may be there.
+[[ -z "$(git -C "${repo_dir}" status --porcelain --untracked-files=no -- . ':(exclude)release/public')" ]] || {
   echo "RC reproducibility requires a clean tracked worktree." >&2; exit 6;
 }
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/passion-wave-repro.XXXXXX")"
