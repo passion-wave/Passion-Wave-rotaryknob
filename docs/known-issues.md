@@ -548,6 +548,41 @@ how to rename it.
 The runtime is MQTT-free. Remove old registry entities only through an explicit
 reviewed migration with user authorization.
 
+### PW-MEDIA-014: Shuffle and "repeat title" do not work reliably
+
+Reported by the owner on 2026-12-21, for the next version. Checked in the code
+and reproduced with tests; not yet checked on a knob. No fix yet.
+
+Direct Sonos mode: the two buttons have no function.
+
+- `media_toggle_shuffle` and `media_toggle_repeat_one` only send the bridge
+  action. The bridge is off in this mode and `media_route.h` has no command for
+  the play mode, so the button changes its colour and the speaker gets nothing.
+- `pw_sonos.h` never reads the mode (`GetTransportSettings`). The colour stays
+  through new playlists, and changes in the Sonos app are not shown.
+
+Music Assistant mode: the command is sent, but two cases go wrong.
+
+- `presentation_state` falls back to the native Sonos player while the Music
+  Assistant player is stale at "idle". Shuffle and repeat then also come from
+  the native player, which does not know the queue modes. The button jumps back
+  to off and the next tap sends "on" again, so it cannot be switched off.
+- Starting a playlist leaves the modes of the previous one. Music Assistant
+  (2.10.15 and 2.11.1 read) switches shuffle off only for media with its own
+  order (album, podcast, audiobook) and never resets repeat. With "one" left
+  over, a new playlist repeats its first title.
+
+Fix plan:
+
+- Sonos: a play mode command in `media_route.h`; `SetPlayMode` with NORMAL,
+  SHUFFLE_NOREPEAT, REPEAT_ONE or SHUFFLE_REPEAT_ONE; read the mode back with
+  the poll; grey the buttons out for radio.
+- Music Assistant: always take shuffle and repeat from the configured player;
+  switch both off before a new playlist starts, as the Sonos route already does,
+  including a start from the cover carousel.
+- Regression tests for all four cases. Physical check in both modes: on, off,
+  both together, new playlist, change from the Sonos or Music Assistant app.
+
 ### PW-UI-017: Display brightness below 10 % (next version)
 
 Requested by the owner on 2026-12-20 after the 4.1.0 check on the office
