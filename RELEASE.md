@@ -1,6 +1,6 @@
-# Firmware and integration 4.1.0
+# Firmware and integration 4.1.1-beta.1
 
-Release summary: Erste Produktionsversion: Übernahme von Playlists anderer Orbits, Update ohne Versions-Unterschied zwischen Integration und Knopf, Regenradar für das eigene Zuhause ohne Zusatzskripte, dunkle Nachtuhr, Display aus am Netzteil, klarere Wetterseite, neue Website mit Betriebsanleitung und Problemmeldung
+Release summary: Fehlerbehebung: Zufall und Titel wiederholen wirken jetzt auch bei Sonos Direkt, bleiben bei Music Assistant stehen und gelten nicht mehr für die nächste Playlist
 
 ## Repository scope
 
