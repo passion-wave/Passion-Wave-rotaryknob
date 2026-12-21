@@ -70,6 +70,24 @@ SERIAL_PORT=/dev/cu.usbmodem14101 ./tools/serial-logs.sh
 
 Die seriellen Logs sind der wichtigste Weg für Panic-/Watchdog-Auszüge, weil sie auch während Boot und Reconnect sichtbar bleiben.
 
+Für unbeaufsichtigte Mitschnitte, etwa während eines Tests oder einer Messung, schreibt `tools/serial-capture.py` die Ausgabe für eine feste Zeit in eine Datei (braucht `pyserial`):
+
+```bash
+python3 tools/serial-capture.py /dev/cu.usbserial-1130 60 bridge.log
+```
+
+Der Port öffnet mit DTR und RTS aus, die meisten Adapter setzen den Chip dabei nicht zurück. Manche CH340 tun es trotzdem einmal. Den Bridge-Port etwa eine Minute nach einem OTA nicht öffnen.
+
+## Update über das Netzwerk ohne Build
+
+`tools/ota-push.sh` spielt fertige öffentliche Binärdateien per ESPHome-OTA (Port 3232, ohne Passwort) auf einen Knopf, mit dem gepinnten ESPHome-Image. Die Bridge kommt zuerst, das Display erst, wenn die Bridge wieder auf ihrem API-Port antwortet:
+
+```bash
+./tools/ota-push.sh --bridge 192.0.2.11 --display 192.0.2.10 release/public "$(cat VERSION)"
+```
+
+Das Verzeichnis enthält `s3/` und `esp32/` mit `passion-wave-rotaryknob-<familie>-<version>.ota.bin`, zum Beispiel `release/public` oder `Passion-Wave-web/firmware/rotaryknob`. Mit einer älteren Version geht derselbe Weg zurück (Rollback-Test). Einstellungen und Name bleiben erhalten.
+
 ## Wichtige Marker
 
 - `esp_title_click_open_track_select`: Track-Auswahl wurde geöffnet.
