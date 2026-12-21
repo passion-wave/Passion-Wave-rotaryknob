@@ -546,6 +546,14 @@ class Framework {
       set_text_(light_popup_title_, light_detail_title_());
   }
 
+  // A radio station has no order and no titles: both buttons greyed out.
+  void media_modes(bool available) {
+    if (!built_ || available == media_modes_available_) return;
+    media_modes_available_ = available;
+    for (auto *button : {media_shuffle_button_, media_repeat_button_})
+      lv_obj_set_style_opa(button, available ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+  }
+
   void update_media(const char *title, const char *artist, int volume, bool playing,
                     int position_seconds, int duration_seconds, bool shuffle,
                     bool repeat_one) {
@@ -1442,6 +1450,7 @@ class Framework {
   std::array<std::string, kLightDetailMaxItems> light_detail_names_{};
   bool media_mode_valid_{false};
   bool last_media_shuffle_{false};
+  bool media_modes_available_{true};
   bool last_media_repeat_{false};
   int media_progress_value_{-1};
   bool media_position_valid_{false};

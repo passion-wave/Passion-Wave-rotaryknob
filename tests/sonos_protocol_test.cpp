@@ -212,6 +212,19 @@ int main() {
                std::string::npos,
            true);
 
+  // PW-MEDIA-014: shuffle and repeat are one value on the speaker.
+  for (const char *name : {"NORMAL", "REPEAT_ALL", "REPEAT_ONE", "SHUFFLE_NOREPEAT", "SHUFFLE", "SHUFFLE_REPEAT_ONE"}) {
+    PlayMode mode;
+    CHECK_EQ(parse_play_mode(name, &mode), true);
+    CHECK_EQ(std::string(play_mode_name(mode)), std::string(name));
+  }
+  PlayMode kept{true, Repeat::ALL};
+  CHECK_EQ(parse_play_mode("", &kept), false);  // no answer: nothing changes
+  CHECK_EQ(kept.shuffle && kept.repeat == Repeat::ALL, true);
+  CHECK_EQ(set_play_mode({}).body.find("<NewPlayMode>NORMAL</NewPlayMode>") != std::string::npos, true);
+  CHECK_EQ(set_play_mode({true, Repeat::ONE}).body.find("<NewPlayMode>SHUFFLE_REPEAT_ONE</NewPlayMode>") !=
+               std::string::npos, true);
+
   if (failures) {
     std::printf("%d failure(s)\n", failures);
     return 1;

@@ -6,7 +6,7 @@ substitutions:
   friendly_name: "Passion Wave RotaryKnob"
   device_description: "ESP32S3-1.8-inch JC3636K518C"
   project_name: "passion-wave.rotaryknob"
-  project_version: "4.1.0"
+  project_version: "4.1.1-beta.1"
   ui_next_enabled: "false"
   dual_mcu_ha_bridge_enabled: "true"
   # V3 has no direct S3 application-network fallback. The classic ESP32 owns
@@ -7440,11 +7440,16 @@ script:
       - lambda: |-
           id(ui_last_activity_ms) = millis();
           id(media_last_activity_ms) = millis();
-          id(media_shuffle_enabled) = !id(media_shuffle_enabled);
+          const bool wanted = !id(media_shuffle_enabled);
+          // Direct Sonos: the speaker takes the mode; refused = no change.
+          if (media_route::active() && !media_route::mode(media_route::Mode::SHUFFLE, wanted)) return;
+          id(media_shuffle_enabled) = wanted;
+          if (!media_route::active())
+            media_route::mode_hold.wish(millis(), id(media_shuffle_enabled), id(media_repeat_single_enabled));
           id(media_ui_dirty) = true;
       - if:
           condition:
-            lambda: 'return id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready) && id(dual_mcu_ha_bridge_extended_media);'
+            lambda: 'return !media_route::active() && id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready) && id(dual_mcu_ha_bridge_extended_media);'
           then:
             - lambda: |-
                 dual_mcu::link.send_ha_action(
@@ -7458,11 +7463,16 @@ script:
       - lambda: |-
           id(ui_last_activity_ms) = millis();
           id(media_last_activity_ms) = millis();
-          id(media_repeat_single_enabled) = !id(media_repeat_single_enabled);
+          const bool wanted = !id(media_repeat_single_enabled);
+          // Direct Sonos: the speaker takes the mode; refused = no change.
+          if (media_route::active() && !media_route::mode(media_route::Mode::REPEAT_ONE, wanted)) return;
+          id(media_repeat_single_enabled) = wanted;
+          if (!media_route::active())
+            media_route::mode_hold.wish(millis(), id(media_shuffle_enabled), id(media_repeat_single_enabled));
           id(media_ui_dirty) = true;
       - if:
           condition:
-            lambda: 'return id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready) && id(dual_mcu_ha_bridge_extended_media);'
+            lambda: 'return !media_route::active() && id(dual_mcu_ha_bridge_enabled) && id(dual_mcu_ha_bridge_ready) && id(dual_mcu_ha_bridge_extended_media);'
           then:
             - lambda: |-
                 dual_mcu::link.send_ha_action(
@@ -10645,6 +10655,10 @@ interval:
                   light_names, source, detail_kind, detail_names,
                   detail_count, id(light_detail_selected)[source]);
 
+                if (media_route::mode_hold.expired(millis())) {  // PW-MEDIA-014: never confirmed
+                  id(media_shuffle_enabled) = media_route::mode_hold.shuffle;
+                  id(media_repeat_single_enabled) = media_route::mode_hold.repeat_one;
+                }
                 id(refresh_ui_next_media_runtime).execute();
                 ui_next::framework.update_time(
                   id(timer_remaining_seconds), id(timer_running), id(timer_finished),

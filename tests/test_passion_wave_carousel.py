@@ -92,7 +92,7 @@ def make(queue, items, services_available=True):
         "s3": SimpleNamespace(data={"device_name": "passionwave-knob"}),
         "ma": SimpleNamespace(runtime_data=SimpleNamespace(mass=mass)),
     }
-    hass = SimpleNamespace(services=Services(),
+    hass = SimpleNamespace(services=Services(), states={},
                            config_entries=SimpleNamespace(async_get_entry=lambda eid: entries.get(eid)))
     entry = SimpleNamespace(entry_id="e1", options={}, data={
         "s3_config_entry_id": "s3", "music_assistant_config_entry_id": "ma",
@@ -356,6 +356,21 @@ def test_tapped_title_starts_the_queue_item():
     with patch.object(carousel.er, "async_get", return_value=registry):
         asyncio.run(carousel.async_handle_request(hass, entry, "p:10:qi3"))
     assert queues.played == [("q1", "qi3")]
+
+
+def test_catalog_start_resets_the_modes_of_the_previous_queue():
+    """PW-MEDIA-014: a left-over "repeat title" repeated the first one forever."""
+    hass, entry, _queues, calls, registry = make(QUEUE, [])
+    hass.states["media_player.kinderzimmer"] = SimpleNamespace(attributes={"shuffle": True, "repeat": "one"})
+
+    async def export(_hass, _entry):
+        return {"mode": "music_assistant", "items": [SUNSET]}
+
+    with patch.object(carousel.er, "async_get", return_value=registry), \
+            patch.object(carousel, "async_export", export):
+        asyncio.run(carousel.async_play_catalog(hass, entry, SUNSET["id"]))
+    services = [c[1] for c in calls]
+    assert services.index("shuffle_set") < services.index("repeat_set") < services.index("play_media")
 
 
 # beta.7 (2026-12-10): reading the catalog from the S3 before every start took

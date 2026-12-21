@@ -64,6 +64,7 @@ from .const import (
     SERVICE_GET_LIBRARY,
 )
 from .entity import entity_by_original_name
+from .media import async_reset_play_modes
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -368,6 +369,7 @@ async def async_play_catalog(hass: HomeAssistant, entry: Any, content_id: str) -
     if target is None:
         raise HomeAssistantError("The entry does not play with Music Assistant")
     media_id, media_type = target
+    await async_reset_play_modes(hass, _value(entry, CONF_MEDIA_PLAYER))
     await hass.services.async_call(
         "music_assistant",
         "play_media",

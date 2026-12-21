@@ -42,7 +42,7 @@ from .const import (
     SERVICE_GET_PLAYLIST_TRACKS,
 )
 from .entity import PassionWaveConfigEntry, entry_value, entity_by_original_name
-from .media import LatestPlaybackQueue, PlaybackCommand
+from .media import LatestPlaybackQueue, PlaybackCommand, async_reset_play_modes
 from .version import integration_version
 
 _LOGGER = logging.getLogger(__name__)
@@ -270,6 +270,10 @@ async def async_sync_runtime_state(
     """Push one ordered, complete media/light snapshot to the Bridge."""
     media = presentation_state(hass, entry_value(entry, CONF_MEDIA_PLAYER))
     attributes = media.attributes if media else {}
+    # PW-MEDIA-014: the buttons control the configured player, so its modes
+    # count even while the native twin supplies title and play state.
+    player = hass.states.get(entry_value(entry, CONF_MEDIA_PLAYER) or "")
+    modes = player.attributes if player and "shuffle" in player.attributes else attributes
     state_code = {
         "idle": 1,
         "paused": 2,
@@ -318,8 +322,8 @@ async def async_sync_runtime_state(
         "volume": _percentage(attributes.get("volume_level"), scale=100),
         "position": max(0, round(float(attributes.get("media_position") or 0))),
         "duration": max(0, round(float(attributes.get("media_duration") or 0))),
-        "shuffle": bool(attributes.get("shuffle")),
-        "repeat_one": attributes.get("repeat") == "one",
+        "shuffle": bool(modes.get("shuffle")),
+        "repeat_one": modes.get("repeat") == "one",
         "cover_url": cover_url(hass, attributes),
         "lights": lights,
     }
@@ -817,6 +821,7 @@ async def _async_execute_playback(
     command: PlaybackCommand,
 ) -> bool:
     """Replace the MA queue and confirm a track with one bounded retry."""
+    await async_reset_play_modes(hass, _validated_media_target(entry))
     for attempt in range(2):
         await hass.services.async_call(
             "music_assistant",

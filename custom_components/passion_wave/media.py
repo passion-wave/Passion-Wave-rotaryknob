@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+import logging
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +31,30 @@ class MediaApproval:
 
     def allows(self, uri: str) -> bool:
         return bool(uri) and (uri not in self.uris if self.allow_all else uri in self.uris)
+
+
+async def async_reset_play_modes(hass: Any, entity_id: str) -> None:
+    """Start new media in order and without repeating its first title.
+
+    PW-MEDIA-014: Music Assistant keeps shuffle and repeat of the previous
+    queue for a playlist. The direct Sonos route starts the same way. "Repeat
+    all" set in the app stays. A refusal must never stop the playback.
+    """
+    state = hass.states.get(entity_id)
+    if state is None:
+        return
+    calls: list[tuple[str, dict[str, Any]]] = []
+    if state.attributes.get("shuffle"):
+        calls.append(("shuffle_set", {"shuffle": False}))
+    if state.attributes.get("repeat") == "one":
+        calls.append(("repeat_set", {"repeat": "off"}))
+    for service, data in calls:
+        try:
+            await hass.services.async_call(
+                "media_player", service, {"entity_id": entity_id, **data}, blocking=True
+            )
+        except Exception as err:  # noqa: BLE001 - the player may refuse it
+            _LOGGER.warning("%s was not accepted by %s: %s", service, entity_id, err)
 
 
 class LatestPlaybackQueue:

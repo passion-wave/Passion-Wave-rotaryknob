@@ -112,3 +112,22 @@ def test_absolute_cover_stays_and_missing_base_keeps_the_path():
     with patch.object(broker, "get_url", side_effect=broker.NoURLAvailableError):
         assert broker.cover_url(None, {"entity_picture": PROXY}) == PROXY
     assert broker.cover_url(None, {}) == ""
+
+
+def test_modes_come_from_the_player_the_buttons_control():
+    """PW-MEDIA-014: the native twin does not know the queue's shuffle and repeat."""
+    ma = State(MA.entity_id, "idle", {"shuffle": True, "repeat": "one"})
+    twin = State(SONOS.entity_id, "playing", {"media_title": "Wackelkontakt", "shuffle": False, "repeat": "off"})
+    payload = snapshot(hass_with(ma, twin))
+    assert (payload["title"], payload["shuffle"], payload["repeat_one"]) == ("Wackelkontakt", True, True)
+    off = State(MA.entity_id, "idle", {"shuffle": False, "repeat": "off"})
+    native_on = State(SONOS.entity_id, "playing", {"shuffle": True, "repeat": "one"})
+    payload = snapshot(hass_with(off, native_on))
+    assert (payload["shuffle"], payload["repeat_one"]) == (False, False)
+
+
+def test_modes_fall_back_to_the_twin_without_a_music_assistant_state():
+    gone = State(MA.entity_id, "unavailable", {})
+    twin = State(SONOS.entity_id, "playing", {"shuffle": True, "repeat": "one"})
+    payload = snapshot(hass_with(gone, twin))
+    assert (payload["shuffle"], payload["repeat_one"]) == (True, True)

@@ -65,6 +65,8 @@ struct Snapshot {
   bool radio{false};            // a station the knob started plays
   int track_number{0};          // 1-based queue position (cover carousel), 0 unknown
   bool queue{false};            // a queue track plays (no station, no plain stream)
+  bool shuffle{false};          // play mode of the speaker, or the wish while it is pending
+  bool repeat_one{false};
 };
 
 // One page of the speaker queue for the cover carousel.
@@ -201,6 +203,30 @@ class Client {
     return true;
   }
 
+  // Shuffle or "repeat title" (PW-MEDIA-014). The wish shows at once; the
+  // command task confirms it with the speaker's own answer.
+  bool mode(media_route::Mode which, bool on) {
+    const bool is_shuffle = which == media_route::Mode::SHUFFLE;
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (this->snapshot_.radio) return false;  // a station has no order and no titles
+    int value = (is_shuffle ? on : this->snapshot_.shuffle) ? MODE_SHUFFLE : 0;
+    if (is_shuffle ? this->snapshot_.repeat_one : on) value |= MODE_REPEAT_ONE;
+    // Only the newest wish counts; it holds both values.
+    for (auto it = this->queue_.begin(); it != this->queue_.end();)
+      it = it->op == Op::MODE ? this->queue_.erase(it) : it + 1;
+    Command cmd;
+    cmd.op = Op::MODE;
+    cmd.value = value;
+    cmd.sequence = ++this->mode_sequence_;
+    this->mode_pending_ = true;
+    this->snapshot_.shuffle = (value & MODE_SHUFFLE) != 0;
+    this->snapshot_.repeat_one = (value & MODE_REPEAT_ONE) != 0;
+    this->snapshot_.version++;
+    this->queue_.push_back(cmd);
+    this->wake_.notify_all();
+    return true;
+  }
+
   // Reads the speaker's Sonos favorites on the command task. The result is
   // collected with take_favorites(). False while a read is still running.
   bool import_favorites() {
@@ -294,7 +320,7 @@ class Client {
   }
 
  private:
-  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME, FAVORITES, QUEUE_PAGE, PLAY_INDEX };
+  enum class Op : uint8_t { PLAY, VOLUME, TRANSPORT, CHIME, FAVORITES, QUEUE_PAGE, PLAY_INDEX, MODE };
   struct Command {
     Op op{Op::PLAY};
     Kind kind{Kind::UNKNOWN};
@@ -335,7 +361,7 @@ class Client {
   // it. Volume (RenderingControl) and Pause/Play (mute, see execute_) pass.
   static bool waits_for_append_(const Command &cmd) {
     return cmd.op == Op::PLAY || cmd.op == Op::CHIME || cmd.op == Op::FAVORITES || cmd.op == Op::QUEUE_PAGE ||
-           cmd.op == Op::PLAY_INDEX ||
+           cmd.op == Op::PLAY_INDEX || cmd.op == Op::MODE ||
            (cmd.op == Op::TRANSPORT && cmd.value != static_cast<int>(media_route::Transport::PLAY_PAUSE));
   }
 
@@ -623,6 +649,23 @@ class Client {
         ESP_LOGI(TAG, "Carousel: queue track %d %s", cmd.value + 1, ok ? "playing" : "failed");
         return;
       }
+      case Op::MODE: {
+        // "Repeat all" from the Sonos app stays unless a title repeats.
+        PlayMode mode;
+        this->read_mode_(&mode);
+        mode.shuffle = (cmd.value & MODE_SHUFFLE) != 0;
+        if ((cmd.value & MODE_REPEAT_ONE) != 0) mode.repeat = Repeat::ONE;
+        else if (mode.repeat == Repeat::ONE) mode.repeat = Repeat::OFF;
+        const bool ok = this->request_(set_play_mode(mode));
+        {
+          std::lock_guard<std::mutex> lock(this->mutex_);
+          if (this->mode_sequence_ == cmd.sequence) this->mode_pending_ = false;
+        }
+        const bool known = this->refresh_mode_();  // the speaker's answer counts, also after a refusal
+        ESP_LOGW(TAG, "Play mode %s: %s (%u ms)", play_mode_name(mode), ok ? "ok" : known ? "refused" : "failed",
+                 static_cast<unsigned>(esphome::millis() - started));
+        return;
+      }
       case Op::CHIME: {
         std::string answer;
         int actual = -1;
@@ -686,6 +729,31 @@ class Client {
   static constexpr const char *CHIME_URI = "x-rincon-buzzer:0";  // Sonos alarm chime
   static constexpr int DEFERRED_PAUSE = 100;
   static constexpr int RESTART = 101;  // Previous pressed once: current track from the start
+  static constexpr int MODE_SHUFFLE = 1, MODE_REPEAT_ONE = 2;
+  static constexpr uint32_t MODE_POLL_MS = 5000;
+
+  bool read_mode_(PlayMode *out) {
+    std::string answer;
+    return this->request_(avt("GetTransportSettings"), &answer, 1500) &&
+           parse_play_mode(xml_tag(answer, "PlayMode"), out);
+  }
+  // Takes the speaker's mode over, also a change from the Sonos app. A newer
+  // wish of the user stays until its own command ran.
+  bool refresh_mode_() {
+    PlayMode mode;
+    this->mode_read_at_ms_ = esphome::millis();
+    const bool known = this->read_mode_(&mode);
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (!known) return false;  // again after MODE_POLL_MS
+    if (this->mode_pending_) return true;
+    const bool one = mode.repeat == Repeat::ONE;
+    if (mode.shuffle != this->snapshot_.shuffle || one != this->snapshot_.repeat_one) {
+      this->snapshot_.shuffle = mode.shuffle;
+      this->snapshot_.repeat_one = one;
+      this->snapshot_.version++;
+    }
+    return true;
+  }
   static bool is_skip_(int value) {
     return value == static_cast<int>(media_route::Transport::NEXT) ||
            value == static_cast<int>(media_route::Transport::PREVIOUS) || value == RESTART;
@@ -722,7 +790,12 @@ class Client {
 
   bool start_queue_() {
     if (!this->request_(set_uri("x-rincon-queue:" + this->target_uuid_copy_() + "#0", ""))) return false;
-    this->request_(avt("SetPlayMode", "<NewPlayMode>NORMAL</NewPlayMode>"));  // shuffle off: episodes from part 1
+    this->request_(set_play_mode({}));  // shuffle and repeat off: episodes from part 1
+    this->mode_read_at_ms_ = esphome::millis() - MODE_POLL_MS;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      if (!this->mode_pending_) this->snapshot_.shuffle = this->snapshot_.repeat_one = false;
+    }
     this->request_(avt("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>"));
     return this->request_(pw_sonos::play());
   }
@@ -904,6 +977,7 @@ class Client {
         this->local_queue_ = is_local_queue(xml_unescape(xml_tag(media, "CurrentURI")));
       }
     }
+    if (ok && esphome::millis() - this->mode_read_at_ms_ >= MODE_POLL_MS) this->refresh_mode_();
     std::lock_guard<std::mutex> lock(this->mutex_);
     if (!ok && this->appending_) return true;  // append started meanwhile: speaker busy, not gone
     Snapshot next = this->snapshot_;
@@ -969,6 +1043,8 @@ class Client {
   bool append_pending_{false};
   bool appending_{false};  // background append running: new playlists wait
   int volume_retry_{-1};   // volume to apply again after the append
+  bool mode_pending_{false};  // a shuffle/repeat wish waits for the speaker
+  uint32_t mode_sequence_{0};
   bool deferred_pause_{false};  // muted during the append; pause when it is done
   std::deque<std::pair<std::string, std::vector<QueueTrack>>> learned_;  // to persist (loop thread)
   std::vector<Favorite> favorites_;
@@ -984,6 +1060,7 @@ class Client {
   std::mutex host_mutex_;
   std::string host_;
   // Command-task state.
+  uint32_t mode_read_at_ms_{0};  // last GetTransportSettings
   uint32_t position_base_{0};    // last polled position (seconds)
   uint32_t position_at_ms_{0};   // when it was polled
   std::string station_;
@@ -1007,6 +1084,7 @@ inline void install_route() {
   };
   media_route::route.volume = [](int pct) { return client.volume(pct); };
   media_route::route.transport = [](media_route::Transport action) { return client.transport(action); };
+  media_route::route.mode = [](media_route::Mode which, bool on) { return client.mode(which, on); };
   media_route::route.chime = [](int pct) { return client.chime(pct); };
 }
 

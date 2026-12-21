@@ -1207,6 +1207,9 @@ interval:
               if (id(media_runtime_artist_text).state != s.artist) id(media_runtime_artist_text).publish_state(s.artist);
             }
             orbit::display.media_skip(!s.radio);  // radio: Previous/Next greyed out
+            id(media_shuffle_enabled) = s.shuffle;  // PW-MEDIA-014: the speaker's mode
+            id(media_repeat_single_enabled) = s.repeat_one;
+            ui_next::framework.media_modes(!s.radio);
             {
               auto &carousel = pw_carousel::carousel;
               carousel.browsable = s.queue;

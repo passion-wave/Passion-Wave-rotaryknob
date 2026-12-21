@@ -550,8 +550,9 @@ reviewed migration with user authorization.
 
 ### PW-MEDIA-014: Shuffle and "repeat title" do not work reliably
 
-Reported by the owner on 2026-12-21, for the next version. Checked in the code
-and reproduced with tests; not yet checked on a knob. No fix yet.
+Reported by the owner on 2026-12-21. Fixed in the 4.1.1 beta; physical check on
+a knob open in both modes. Knobs with the previous release keep the bug until
+they update.
 
 Direct Sonos mode: the two buttons have no function.
 
@@ -572,16 +573,24 @@ Music Assistant mode: the command is sent, but two cases go wrong.
   order (album, podcast, audiobook) and never resets repeat. With "one" left
   over, a new playlist repeats its first title.
 
-Fix plan:
+Fix:
 
-- Sonos: a play mode command in `media_route.h`; `SetPlayMode` with NORMAL,
-  SHUFFLE_NOREPEAT, REPEAT_ONE or SHUFFLE_REPEAT_ONE; read the mode back with
-  the poll; grey the buttons out for radio.
-- Music Assistant: always take shuffle and repeat from the configured player;
-  switch both off before a new playlist starts, as the Sonos route already does,
-  including a start from the cover carousel.
-- Regression tests for all four cases. Physical check in both modes: on, off,
-  both together, new playlist, change from the Sonos or Music Assistant app.
+- Sonos: `media_route::mode` hands the wish to the client. It reads the mode,
+  sets the matching `SetPlayMode` value and shows what the speaker answers.
+  The poll reads the mode every 5 s, so changes in the Sonos app appear.
+  "Repeat all" from the app stays. For radio both buttons are greyed out.
+- Music Assistant: shuffle and repeat come from the configured player
+  (`broker.async_sync_runtime_state`). A playlist started on the knob or in the
+  carousel switches shuffle and "repeat title" off first
+  (`media.async_reset_play_modes`); "repeat all" stays.
+- Both: a state sent before the tap was applied no longer switches the button
+  back (`media_route::ModeHold`, at most 3 s).
+
+Checked: all six play modes on a stopped Sonos speaker, host tests
+`media_route` and `sonos_protocol`, integration tests `media_twin`,
+`playback_result` and `carousel`, rules in `test_v41_modes.py`. Open on a knob,
+in both modes: on, off, both together, new playlist, change from the app, radio,
+and a tap while a large playlist is still being loaded.
 
 ### PW-UI-017: Display brightness below 10 % (next version)
 

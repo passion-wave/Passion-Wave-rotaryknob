@@ -491,6 +491,31 @@ inline Soap seek_track(uint32_t track_number) {
   return avt("Seek", "<Unit>TRACK_NR</Unit><Target>" + std::to_string(track_number) + "</Target>");
 }
 inline Soap seek_start() { return avt("Seek", "<Unit>REL_TIME</Unit><Target>0:00:00</Target>"); }
+// Shuffle and repeat are one value on the speaker. "SHUFFLE" alone means
+// shuffled and repeating the whole queue.
+enum class Repeat : uint8_t { OFF, ONE, ALL };
+struct PlayMode {
+  bool shuffle{false};
+  Repeat repeat{Repeat::OFF};
+};
+inline bool parse_play_mode(const std::string &name, PlayMode *out) {
+  if (name == "NORMAL") *out = {false, Repeat::OFF};
+  else if (name == "REPEAT_ALL") *out = {false, Repeat::ALL};
+  else if (name == "REPEAT_ONE") *out = {false, Repeat::ONE};
+  else if (name == "SHUFFLE_NOREPEAT") *out = {true, Repeat::OFF};
+  else if (name == "SHUFFLE") *out = {true, Repeat::ALL};
+  else if (name == "SHUFFLE_REPEAT_ONE") *out = {true, Repeat::ONE};
+  else return false;
+  return true;
+}
+inline const char *play_mode_name(const PlayMode &mode) {
+  if (mode.repeat == Repeat::ONE) return mode.shuffle ? "SHUFFLE_REPEAT_ONE" : "REPEAT_ONE";
+  if (mode.repeat == Repeat::ALL) return mode.shuffle ? "SHUFFLE" : "REPEAT_ALL";
+  return mode.shuffle ? "SHUFFLE_NOREPEAT" : "NORMAL";
+}
+inline Soap set_play_mode(const PlayMode &mode) {
+  return avt("SetPlayMode", std::string("<NewPlayMode>") + play_mode_name(mode) + "</NewPlayMode>");
+}
 inline Soap set_volume(int pct) {
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
