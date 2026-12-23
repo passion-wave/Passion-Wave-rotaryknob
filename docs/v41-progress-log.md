@@ -1802,3 +1802,14 @@ nur für den groben Vergleich der Phasen.
   Timer, Nachtuhr, Webseite des Knopfs, Akku mit Schiebeschalter): alles in
   Ordnung. Einziger Wunsch: normale Helligkeit unter 10 % (PW-UI-017).
 - Neu erfasst: PW-HA-015, PW-FW-010.
+
+### 45p. 4.1.1-beta.1 auf Timos Knopf (2026-12-23)
+
+- Fix für PW-MEDIA-014 (Zufall und Titel wiederholen) als Beta. Lokal mit dem
+  festgelegten ESPHome-Image gebaut, nicht auf der Website veröffentlicht.
+- Timos Knopf über das Netz: Bridge 918d3c 14:21 bis 14:22, Display a13c8c
+  14:22 bis 14:27. Beide melden `project_version=4.1.1-beta.1`, PIN und WLAN
+  blieben erhalten.
+- Die Integration in HA läuft noch auf 4.1.0. Der Teil auf HA-Seite (Modi beim
+  Start einer neuen Playlist zurücksetzen) wirkt erst mit 4.1.1b1.
+- Physische Prüfung offen.
